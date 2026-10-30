@@ -10,7 +10,8 @@
   "scripts": {
     "dev": "pnpm --filter @edulink/client dev",
     "dev:client": "pnpm --filter @edulink/client dev",
-    "dev:portal": "pnpm --filter @edulink/portal dev",
+    "dev:portal": "cd portal && php artisan serve --host=127.0.0.1 --port=4322",
+    "dev:api": "cd backend && ../.venv/bin/uvicorn app.main:app --reload --port 8100",
     "build": "pnpm -r build",
     "preview": "pnpm --filter @edulink/client preview",
     "check": "pnpm -r check",

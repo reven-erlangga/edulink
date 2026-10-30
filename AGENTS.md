@@ -34,10 +34,10 @@ plans/        Dokumentasi produk & engineering — TIDAK di-commit (gitignore)
 
 ⚠️ Skema database portal **tetap dibuat Alembic** — Laravel **tidak pernah**
 `php artisan migrate` di `edulink_platform` (migrations default dibuang).
- 异 `portal/.env` → `DB_CONNECTION=pgsql`, `HASH_DRIVER=argon2id` (hash dari
-Python argon2-cffi diverifikasi Laravel fine).
+`portal/.env` → `DB_CONNECTION=pgsql`, `HASH_DRIVER=argon2id` (hash argon2id dari
+Python argon2-cffi diverifikasi fine oleh Laravel).
 
-Path alias di `client/` dan `portal/`:
+Path alias di `client/`:
 `@/` → `src/` · `@lib/` → `src/lib/` · `@components/` → `src/components/`
 
 UI bersama datang dari package `@edulink/ui` dengan subpath per layer:
