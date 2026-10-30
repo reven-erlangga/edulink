@@ -23,11 +23,19 @@ any feature — the code is not the source of truth for behavior.
 
 ```
 client/       Astro 7 SSR — aplikasi sekolah (tenant subdomain), port 4321
-portal/       Astro 7 SSR — aplikasi platform super-admin, port 4322
-packages/ui/  Shared design system (workspace package @edulink/ui)
-backend/      FastAPI + Strawberry GraphQL (belum dibangun)
-plans/        Dokumentasi produk & engineering
+portal/       **Laravel + Filament** — aplikasi platform super-admin, port 4322
+              → koneksi langsung `edulink_platform` (role `edulink_portal`) via Eloquent
+              → akses data tenant hanya lewat `/admin/graphql` (FastAPI)
+portal-astro-legacy/  Astro shell lama (deprecated, dipegang sebagai referensi UI)
+packages/ui/  Shared design system (workspace package @edulink/ui) — untuk `client/`
+backend/      FastAPI + Strawberry GraphQL (Fase 1 core selesai)
+plans/        Dokumentasi produk & engineering — TIDAK di-commit (gitignore)
 ```
+
+⚠️ Skema database portal **tetap dibuat Alembic** — Laravel **tidak pernah**
+`php artisan migrate` di `edulink_platform` (migrations default dibuang).
+ 异 `portal/.env` → `DB_CONNECTION=pgsql`, `HASH_DRIVER=argon2id` (hash dari
+Python argon2-cffi diverifikasi Laravel fine).
 
 Path alias di `client/` dan `portal/`:
 `@/` → `src/` · `@lib/` → `src/lib/` · `@components/` → `src/components/`

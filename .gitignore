@@ -14,6 +14,13 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
+# Laravel portal (vendor & cache di-import-into-repo? Tidak — ignore asel-asele)
+portal/vendor/
+portal/.env.orig-dev
+
+# Docs internal — tak di-commit (keputusan pemilik: plans/ di gitignore saja)
+plans/
+
 # Env & secrets
 .env
 !.env.example
@@ -21,6 +28,7 @@ __pycache__/
 # Logs & OS
 .logs/
 .DS_Store
+!plans/README.md
 
 # Local data dumps
 *.sql.gz
