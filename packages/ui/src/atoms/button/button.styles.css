@@ -1,0 +1,4 @@
+/* Component-scoped button utility styles if needed */
+.btn-loading {
+  cursor: wait !important;
+}

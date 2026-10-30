@@ -1,0 +1,109 @@
+---
+/**
+ * Page · Add New Parent
+ *
+ * Formulir pendaftaran orang tua siswa baru dengan detail kontak
+ * dan relasi siswa/anak yang terdaftar.
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+
+const MOCK_USER = { name: 'Herald Wijaya', role: 'Admin Sekolah' };
+const nav = navForRole('school_admin');
+const tenant = Astro.locals.tenant;
+---
+
+<DashboardShell
+  title="Add Parent"
+  tenantName={tenant?.name ?? 'Global International'}
+  tenant={tenant}
+  activePath="/parents"
+  navSections={nav.sections}
+  mobileNav={nav.mobile}
+  user={MOCK_USER}
+>
+  <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader
+      title="Add New Parent"
+      crumbs={[
+        { label: 'Dashboard', href: '/' },
+        { label: 'Peoples' },
+        { label: 'Parents', href: '/parents' },
+        { label: 'Add Parent' },
+      ]}
+    />
+
+    <form class="mt-5 space-y-6" onsubmit="return false;">
+      <!-- Section 1: Parent Details -->
+      <div class="rounded-2xl border border-neutral-200 bg-neutral-0 p-6 shadow-2xs">
+        <h3 class="text-sm font-bold text-neutral-900 border-b border-neutral-100 pb-3">
+          Parent Information
+        </h3>
+        <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <label class="block text-xs font-semibold text-neutral-700">Full Name <span class="text-danger-500">*</span></label>
+            <input type="text" required placeholder="e.g. Thomas Bennett" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-neutral-700">Parent Code / ID <span class="text-danger-500">*</span></label>
+            <input type="text" required placeholder="e.g. P124556" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-neutral-700">Relationship</label>
+            <select class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 cursor-pointer">
+              <option value="father">Father</option>
+              <option value="mother">Mother</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-neutral-700">Phone Number <span class="text-danger-500">*</span></label>
+            <input type="tel" required placeholder="e.g. +1 65738 58937" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-neutral-700">Email Address <span class="text-danger-500">*</span></label>
+            <input type="email" required placeholder="e.g. tom@example.com" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-neutral-700">Occupation</label>
+            <input type="text" placeholder="e.g. Software Engineer" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 2: Associated Child / Student -->
+      <div class="rounded-2xl border border-neutral-200 bg-neutral-0 p-6 shadow-2xs">
+        <h3 class="text-sm font-bold text-neutral-900 border-b border-neutral-100 pb-3">
+          Student Relationship
+        </h3>
+        <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label class="block text-xs font-semibold text-neutral-700">Student Name <span class="text-danger-500">*</span></label>
+            <input type="text" required placeholder="e.g. Janet Bennett" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-neutral-700">Student Roll / Admission No</label>
+            <input type="text" placeholder="e.g. AD9892434" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <div class="flex items-center justify-end gap-3 pt-2">
+        <a
+          href="/parents"
+          class="inline-flex h-10 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-0 px-5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 cursor-pointer"
+        >
+          Cancel
+        </a>
+        <button
+          type="submit"
+          class="inline-flex h-10 items-center justify-center rounded-lg bg-brand-600 px-6 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 cursor-pointer"
+        >
+          Save Parent
+        </button>
+      </div>
+    </form>
+  </div>
+</DashboardShell>

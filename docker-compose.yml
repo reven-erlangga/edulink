@@ -1,0 +1,41 @@
+# EduLink — dev infra via docker-compose (DIPINDAHN — untuk dockerization di kemudian hari)
+#
+# Untuk development hari ini, jangan jalan-layanan via di sini. Gunakan layanan **EnvKit**
+# (postgres :5432, redis :6379, mailpit :8025) — lihat Makefile (`make up`).
+# docker-compose ini disiapkan Fase "dockerization": image tanda dibangun saat itu,
+# dan port sudah beda dari EnvKit (5435 / 6380) supaya aman co-exist.
+#
+# 2 database fisik dalam 1 cluster: edulink_tenant + edulink_platform (plans/03 §3.3.1)
+name: edulink
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: edulink-postgres
+    environment:
+      POSTGRES_USER: edulink
+      POSTGRES_PASSWORD: edulink
+      # bootstrap database ada di db/init/*.sql (dipakai otomatis saat pertama kali)
+    ports:
+      - "5435:5432"     # 5435 — aman dari tabrakan Postgres EnvKit (5432)
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edulink"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: edulink-redis
+    ports:
+      - "6380:6379"   # host 6380 — 6379 dipakai redis EnvKit
+    volumes:
+      - redisdata:/data
+    command: ["redis-server", "--appendonly", "yes"]
+
+volumes:
+  pgdata:
+  redisdata:

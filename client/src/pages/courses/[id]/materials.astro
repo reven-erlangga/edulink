@@ -1,0 +1,64 @@
+---
+/**
+ * Page · Course Materials & Readings (Materi & Bahan Ajar).
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import Icon from '@edulink/ui/icons/Icon.svelte';
+import MaterialManager from '@/components/MaterialManager.svelte';
+
+import { MOCK_LEARNING_MATERIALS, MOCK_COURSE_SYLLABUS } from '@/lib/mock/academic-lms';
+import { navForRole } from '@/lib/nav';
+
+const MOCK_USER = { name: 'Ratna Sari, M.Pd.', role: 'Guru Pengampu · Matematika' };
+const nav = navForRole('teacher');
+const tenant = Astro.locals.tenant;
+const syllabus = MOCK_COURSE_SYLLABUS;
+const materials = MOCK_LEARNING_MATERIALS;
+---
+
+<DashboardShell
+  title={`Materi & Bahan Ajar · ${syllabus.courseName}`}
+  tenantName={tenant?.name ?? 'SMP Nusantara Unggul'}
+  tenant={tenant}
+  activePath="/schedule"
+  navSections={nav.sections}
+  mobileNav={nav.mobile}
+  user={MOCK_USER}
+>
+  <div class="mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader
+      title="Materi & Modul Bacaan KBM"
+      description={`${syllabus.courseName} · Teks Rangkuman, Tautan Referensi, & Status Publikasi`}
+    >
+      <Fragment slot="actions">
+        <div class="flex items-center gap-2">
+          <a
+            href={`/courses/${syllabus.courseId}/syllabus`}
+            class="bg-neutral-100 text-neutral-900 hover:bg-neutral-200 inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <Icon name="calendar" size="sm" />
+            Kembali ke Silabus
+          </a>
+          <a
+            href="/assignments"
+            class="bg-blue-600 text-white hover:bg-blue-700 inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+          >
+            <Icon name="content" size="sm" />
+            Tugas Mapel
+          </a>
+        </div>
+      </Fragment>
+    </PageHeader>
+
+    <div class="mt-6">
+      <MaterialManager
+        courseId={syllabus.courseId}
+        courseName={syllabus.courseName}
+        materials={materials}
+        isTeacher={true}
+        client:load
+      />
+    </div>
+  </div>
+</DashboardShell>

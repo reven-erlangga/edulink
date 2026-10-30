@@ -1,0 +1,19 @@
+{
+  "printWidth": 100,
+  "singleQuote": true,
+  "semi": true,
+  "trailingComma": "all",
+  "plugins": ["prettier-plugin-astro", "prettier-plugin-svelte", "prettier-plugin-tailwindcss"],
+  "overrides": [
+    {
+      "files": "*.astro",
+      "options": { "parser": "astro" }
+    },
+    {
+      "files": "*.svelte",
+      "options": { "parser": "svelte" }
+    }
+  ],
+  "tailwindStylesheet": "./client/src/ui/tokens.css",
+  "tailwindFunctions": ["clsx", "cva"]
+}

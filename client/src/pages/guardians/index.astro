@@ -1,0 +1,72 @@
+---
+/**
+ * Page · Guardians Grid (Peoples / Guardians).
+ *
+ * Uses reusable GridContent template with DataGrid and EntityCard (contact variant).
+ * Matching Preskool / EduLink UI reference.
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import GridContent from '@edulink/ui/templates/GridContent.astro';
+import { GUARDIANS_MOCK } from '@/lib/mock/peoples';
+import { navForRole } from '@/lib/nav';
+import type { DataGridItem } from '@edulink/ui/organisms';
+
+const MOCK_USER = { name: 'Herald Wijaya', role: 'Admin Sekolah' };
+const nav = navForRole('school_admin');
+const tenant = Astro.locals.tenant;
+
+const gridItems: DataGridItem[] = GUARDIANS_MOCK.map((g) => ({
+  id: g.id,
+  code: g.code,
+  title: g.name,
+  subtitle: `Added on ${g.dateAdded}`,
+  href: `/guardians/${g.id}`,
+  avatarUrl: g.avatarUrl,
+  cardVariant: 'contact',
+  email: g.email,
+  phone: g.phone,
+  child: {
+    name: g.childName,
+    avatarUrl: g.childAvatarUrl,
+  },
+  footerAction: {
+    label: 'View Details',
+    href: `/guardians/${g.id}`,
+  },
+  childName: g.childName,
+}));
+---
+
+<DashboardShell
+  title="Guardian"
+  tenantName={tenant?.name ?? 'Global International'}
+  tenant={tenant}
+  activePath={Astro.url.pathname}
+  navSections={nav.sections}
+  mobileNav={nav.mobile}
+  user={MOCK_USER}
+>
+  <GridContent
+    title="Guardian"
+    gridTitle="Guardian Grid"
+    crumbs={[
+      { label: 'Dashboard', href: '/' },
+      { label: 'Peoples' },
+      { label: 'Guardian' },
+    ]}
+    dateRange="15 May 2020 - 24 May 2024"
+    items={gridItems}
+    searchPlaceholder="Search guardian name, ID, phone, or child…"
+    searchKeys={['title', 'code', 'email', 'phone', 'childName']}
+    sortOptions={[
+      { label: 'Sort By A-Z', key: 'title', direction: 'asc' },
+      { label: 'Sort By Z-A', key: 'title', direction: 'desc' },
+      { label: 'ID Asc', key: 'code', direction: 'asc' },
+      { label: 'ID Desc', key: 'code', direction: 'desc' },
+    ]}
+    pageSize={12}
+    viewMode="grid"
+    addLabel="Add Guardian"
+    addHref="/guardians/new"
+  />
+</DashboardShell>

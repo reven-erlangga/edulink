@@ -1,0 +1,185 @@
+# AGENTS.md · EduLink
+
+Multi-tenant School Management SaaS for Indonesian schools (SD/SMP/SMA/SMK).
+
+**Product requirements live in `plans/`.** Read the relevant file before implementing
+any feature — the code is not the source of truth for behavior.
+
+| Working on | Read first |
+|---|---|
+| Any frontend code | `.opencode/skill/astro-frontend-rules/SKILL.md` |
+| Business rules, formulas | `plans/07-business-rules.md` |
+| Any hardcoded threshold? | `plans/17-dynamic-configuration.md` |
+| Permissions / who can see what | `plans/08-rbac-matrix.md` |
+| Feature acceptance criteria | `plans/09-user-stories.md` |
+| Offline behavior | `plans/12-offline-sync.md` |
+| Privacy, consent, retention | `plans/11-privacy-compliance.md` |
+| Data model | `plans/04-data-model.md` |
+| Roadmap / what to build now | `plans/06-implementation-plan.md` |
+
+---
+
+## Repo layout
+
+```
+client/       Astro 7 SSR — aplikasi sekolah (tenant subdomain), port 4321
+portal/       Astro 7 SSR — aplikasi platform super-admin, port 4322
+packages/ui/  Shared design system (workspace package @edulink/ui)
+backend/      FastAPI + Strawberry GraphQL (belum dibangun)
+plans/        Dokumentasi produk & engineering
+```
+
+Path alias di `client/` dan `portal/`:
+`@/` → `src/` · `@lib/` → `src/lib/` · `@components/` → `src/components/`
+
+UI bersama datang dari package `@edulink/ui` dengan subpath per layer:
+`@edulink/ui/atoms/*` · `/molecules/*` · `/organisms/*` · `/layout/*` · `/charts/*`
+· `/templates/*` · `/icons` · `/styles`.
+
+Dua app **tidak pernah** import source satu sama lain (tidak ada `../client/` dari
+`portal/`). Yang mereka lawfully berbagi hanya `packages/ui/`.
+
+---
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| Framework | Astro 7, `output: 'server'`, `@astrojs/node` standalone (client + portal) |
+| UI framework | **Svelte 5** (runes mode) — first and only choice |
+| Styling | Tailwind v4 via `@tailwindcss/vite`, tokens in `packages/ui/src/styles/index.css` |
+| API | FastAPI + Strawberry GraphQL |
+| Database | PostgreSQL with RLS for multi-tenancy |
+| Cache/Queue | Redis |
+| Monorepo | pnpm workspaces |
+| Language | TypeScript (strict), Indonesian for all UI copy |
+
+---
+
+## Non-negotiable rules
+
+### Frontend
+1. **Svelte-first.** Interactive UI → Svelte 5 island. Pure markup → `.astro`.
+2. **Zero JS by default.** Cheapest `client:*` directive that works.
+3. **Atomic Design is strictly per-folder.**
+   `packages/ui/src/` holds atoms → molecules → layout/charts/icons → organisms → templates.
+   Setiap komponen UI WAJIB berada dalam foldernya sendiri (co-location per folder):
+   - Contoh Atom: `/atoms/button/{Button.svelte, button.types.ts, button.styles.css, index.ts}`
+   - Contoh Molecule: `/molecules/dropdown-panel/{DropdownPanel.svelte, dropdown-panel.types.ts, index.ts}`
+   - Contoh Organism: `/organisms/topbar/{Topbar.svelte, topbar.types.ts, index.ts}`
+   Setiap folder komponen mengekspor API-nya melalui `index.ts`, dan layer index (`atoms/index.ts`, `molecules/index.ts`, `organisms/index.ts`) mere-ekspor semua komponen agar import clean dan modular.
+   Lower layers never import higher layers. Pages live in `client/src/pages/`.
+4. **No hardcoded design values.** Tokens only (`bg-brand-600`, `rounded-md`).
+   Brand color from `--tenant-brand`. Tokens live in `packages/ui/src/styles/index.css`.
+5. **Svelte 5 runes only.** `$props()`, `$state()`, `$derived()`, `$effect()`.
+   Never `export let`, never `$:`.
+6. **No secrets in the browser.** SSR only; tokens stay server-side.
+6b. **`.astro` may not use Astro directives.** `{#if}`, `{#each}`, `{#await}`,
+   `{#snippet}` all fail `astro build` with Astro 7's `@astrojs/compiler-rs`
+   (`Expected 'in' but found 'Identifier'`). Use expressions — `{cond && <…>}`,
+   `{cond ? <a/> : <b/>}`, `{rows.map(r => <Row key={r.id} />)}` — and
+   `<Fragment slot="…">` for named slots. Push real branching into Svelte
+   components. `astro check` does NOT catch this; `astro build` does.
+
+### Product
+7. **No business rule in code.** Thresholds (KKM, limits, weights, day counts) come from
+   the config layer. Components may only *display* resolved values. Adding a hardcoded
+   number is a defect.
+8. **Bahasa Indonesia first.** All user-facing strings. Dates `DD/MM/YYYY`, currency `Rp`.
+9. **Mobile-first.** Design for 360px. Teachers use cheap Android phones.
+10. **Every state handled.** Loading, empty, error. No blank screens.
+11. **Accessibility required.** Real elements, labels, keyboard paths.
+
+### Security
+12. Tenant identity comes from the server-validated subdomain only — never a
+    client-supplied header.
+13. Authorization is enforced in the API (RLS + permissions), never in the frontend.
+14. No PII in logs, in analytics events, or in error messages.
+
+---
+
+## Commands
+
+```bash
+pnpm dev                                        # client → http://localhost:4321
+pnpm dev:portal                                 # portal → http://localhost:4322
+pnpm check                                      # astro check for both (must be 0 errors)
+pnpm --filter @edulink/ui check                 # svelte-check design system (must be 0 errors)
+pnpm build                                      # build both apps — MUST pass
+pnpm format                                     # prettier
+```
+
+Per app: `pnpm --filter @edulink/client dev` · `pnpm --filter @edulink/portal dev`
+
+`pnpm build` is not optional — it is the only gate that catches rule 6b (Astro
+directives) and module-resolution problems. Run all three before claiming done.
+
+---
+
+## Agents & skills
+
+| Name | Type | Purpose |
+|---|---|---|
+| `astro-frontend-rules` | skill | Binding frontend conventions. Load before any frontend work. |
+| `astro-frontend-builder` | agent | Writes/edits Astro + Svelte code following those rules |
+| `astro-reviewer` | agent | Read-only reviewer for violations and accessibility |
+
+---
+
+## Current state
+
+- Monorepo (pnpm workspaces) scaffolded with Astro 7 + Svelte 5 + Tailwind 4.
+- `packages/ui/` — shared design system, green on `svelte-check` (0/0):
+  - atoms (10): `Avatar`, `Badge`, `Button`, `Divider`, `Dot`, `IconButton`,
+    `Progress`, `Spinner`, `Toggle`
+  - molecules (15): `TextField`, `SearchField`, `SelectMenu`, `TabBar`, `Card`,
+    `CardHeader`, `StatCard`, `AlertBanner`, `ListRow`, `ProgressRow`, `ActionTile`,
+    `NavItem`, `NavGroup`, `ScrollArea` (OverlayScrollbars, SSR-aman)
+  - layout (5): `Stack`, `Grid`, `Split`, `Box`, `Container`
+  - charts (4): `BarChart`, `DonutChart`, `LineChart`, `Sparkline` — via library
+    ECharts (SVG renderer, import modular dari `echarts/core`); warna selalu
+    dari token via `resolveToken()` di `charts/echarts.ts` (bukan hex)
+  - icons: own path registry + `<Icon>`; no icon library
+  - organisms (12): `Sidebar` (gelap→putih per referensi; minimize/maximize mandiri +
+    persist localStorage; scroll via OverlayScrollbars; grup nav animasi grid-rows),
+    `Topbar`, `MobileNav`, `PageHeader`, `DashboardGrid`,
+    `WelcomeCard`, `ChartCard`, `ListCard`, `TodoCard`, `SummaryTiles`, `QuickLinks`,
+    `MiniCalendar`, `AttendanceGrid`, `DataTable`, `GradeGrid`
+  - templates (3): `TenantShell`, `PortalShell`, `DashboardShell` (`.astro`)
+  - `styles/index.css` — `@theme` tokens + tenant branding vars
+- `client/` — SSR config, tenant middleware, `src/lib/nav.ts` (role → menu, serializable),
+  and a **UI slice** dashboard admin di `src/pages/index.astro` memakai data mock
+  `src/lib/mock/dashboard.ts`. Mock akan dihapus saat backend siap.
+- `portal/` — SSR config, own tokens, template `PortalShell`. Smoke page only.
+- Verified: `pnpm check` 0 errors, `pnpm --filter @edulink/ui check` 0/0,
+  `pnpm build` sukses kedua app, SSR 200 di dev.
+- **Backend Fase 0 jadi (2026-10-30).** `backend/` FastAPI: 2 endpoint GraphQL (`/graphql`
+  tenant, `/admin/graphql` platform), 2 database (`edulink_tenant` + `edulink_platform`),
+  core models + RLS aktif (organizations/schools/users/user_roles), RBAC matrix engine
+  `(app/core/permissions.py` + `rbac.py`, invariant delegasi D1–D6), config engine
+  (`services/config.py` + 20 key registry + plans seed), seed demo, 28 test unit hijau +
+  3 isolasi RLS level-DB. DEV memakai layanan **EnvKit** (postgres :5432 · redis :6379
+  · mailpit :8025; tanpa docker images — compose file kept untuk dockerization).
+  Jalankan: `make up && make db-test && make test && make dev` (:8100).
+  Next per `plans/06` Fase 1 lanjutan: wizard onboarding, admin schema CRUD,
+  activation codes siswa/ortu, `own_subject` narrowing.
+- **Fase 1 core jadi (2026-10-30).** JWT auth — access 15m HS256 (sub+org),
+  refresh rotate + **deteksi reuse → revoke semua session**, argon2 login;
+  migration `user_sessions` + `audit_logs`; context builder `compute_access()`
+  (union role → `accessible_school_ids`) + RLS-pin per request via `pinned_session`
+  (set_config); guards `require_permission`; GraphQL tenant: `authLogin /
+  authRefresh / authLogout`, `me`, `schools` (guarded `school.read`);
+  e2e auth-flow test hijau (login→guard→rotate→reuse→logout). Total test:
+  32 passed (DB) / 28 unit. Struktur baru: `app/domains/tenant/services/{auth,scope}.py`,
+  `app/api/graphql/{guards,tenant}.py`.
+- **Fase 1 lanjutan jadi (2026-10-30).** Wizard A (platform):
+  `platformLogin` + `createOrganization` (guard `platform.organization.create`,
+  superadmin-only; buat org + owner tepat-1 + org settings; audit di
+  `platform_audit_logs`); Wizard B: `createSchool` (guard `org.school.create`);
+  **RBAC loop utuh**: `assignRole`/`unassignRole` (invariant D1–D6, allowlist `it`
+  **dari config engine** — `school.it_assignable_roles` / `it_can_manage_admins`,
+  unassign → revoke sessions, last-admin D5, self-avoid D3) + **audit writer**
+  allow & deny (`audit.py` role.assign/role.unassign + denied). Seed
+  `seed_platform` (super@edulink.id). **37 test pass** (28 unit + 9 DB).
+  ⚠️ Activation codes siswa/ortu ditunda ke Fase 2 (butuh tabel
+  `students`/`guardians`); `own_subject` narrowing idem.

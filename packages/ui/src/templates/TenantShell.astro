@@ -1,0 +1,96 @@
+---
+/**
+ * TEMPLATE · TenantShell
+ *
+ * Application chrome: html/head/body, tenant branding, skip-link, basic a11y.
+ * HANYA APP SHELL. Tidak boleh:
+ *   - melakukan data fetching
+ *   - conditionally render halaman
+ *   - megamis business logic
+ *
+ * Import template ini hanya lewat `@edulink/ui/templates/...`.
+ *
+ * Token TIDAK di-import di sini — caller yang meng-import `@edulink/ui/styles`
+ * supaya ada satu titik masuk CSS per app, bukan dua.
+ */
+export interface Props {
+  title: string;
+  description?: string;
+  /** Nama sekolah — dari tenant, untuk branding */
+  tenantName: string;
+  /** CSS color untuk branding per tenant (plans/17 §17.8) */
+  brandColor?: string;
+  /** Logo tenant (URL absolut atau path) */
+  logoUrl?: string | undefined;
+  locale?: string;
+}
+
+const {
+  title,
+  description = 'Sistem manajemen sekolah',
+  tenantName,
+  brandColor,
+  logoUrl,
+  locale = 'id-ID',
+} = Astro.props;
+
+const currentPath = Astro.url.pathname;
+---
+
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · {tenantName}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="generator" content={Astro.generator} />
+    <!-- Tema awal sebelum paint: cegah kedip terang→gelap (FOUC) -->
+    <script is:inline>
+      (function () {
+        try {
+          const storedTheme = localStorage.getItem('edulink-theme');
+          const isSystemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          const isDark = storedTheme ? storedTheme === 'dark' : isSystemDark;
+          document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+          document.documentElement.classList.toggle('dark', isDark);
+          const savedLocale = localStorage.getItem('edulink-locale');
+          if (savedLocale) {
+            document.documentElement.lang = savedLocale;
+          }
+        } catch (e) {}
+      })();
+    </script>
+    {brandColor && <style is:global define:vars={{ brand: brandColor }}>
+      :root {
+        --tenant-brand: var(--brand);
+      }
+    </style>}
+  </head>
+  <body class="min-h-dvh">
+    <a href="#main" class="skip-link">
+      Lompat ke konten utama
+    </a>
+
+    <div class="flex min-h-dvh flex-col">
+      {logoUrl && (
+        <header class="border-neutral-200 border-b px-4 py-3">
+          <img src={logoUrl} alt={tenantName} class="h-8 w-auto" />
+        </header>
+      )}
+
+      <main id="main" class="flex-1" data-path={currentPath}>
+        <slot />
+      </main>
+
+      <footer class="border-neutral-200 text-neutral-500 border-t px-4 py-6 text-sm">
+        <slot name="footer">
+          <p>
+            © {new Date().getFullYear()} {tenantName}
+          </p>
+        </slot>
+      </footer>
+    </div>
+  </body>
+</html>

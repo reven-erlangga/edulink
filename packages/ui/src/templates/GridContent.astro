@@ -1,0 +1,96 @@
+---
+/**
+ * TEMPLATE · GridContent
+ *
+ * Reusable layout wrapper for entity listing screens (Students, Parents,
+ * Guardians, Teachers, etc.) with:
+ * - Breadcrumbs / PageHeader
+ * - Header action slot (Refresh, Print, Export, Add Entity)
+ * - DashboardGrid container
+ * - DataGrid (search, sort, filter, view switcher, numbered pagination)
+ */
+import PageHeader from '../organisms/PageHeader.svelte';
+import DashboardGrid from '../organisms/DashboardGrid.svelte';
+import { DataGrid, GridHeaderActions } from '../organisms/data-grid';
+import type { Crumb } from '../organisms/PageHeader.svelte';
+import type {
+  DataGridItem,
+  GridSortOption,
+  GridFilterGroup,
+} from '../organisms/data-grid/data-grid.types';
+
+export interface Props {
+  title: string;
+  gridTitle?: string;
+  crumbs?: Crumb[];
+  dateRange?: string;
+  items: DataGridItem[];
+  searchPlaceholder?: string;
+  searchKeys?: string[];
+  sortOptions?: GridSortOption[];
+  filterGroups?: GridFilterGroup[];
+  pageSize?: number;
+  viewMode?: 'grid' | 'list';
+  emptyMessage?: string;
+  emptyHint?: string;
+  addLabel?: string;
+  addHref?: string;
+  class?: string;
+}
+
+const {
+  title,
+  gridTitle = `${title} Grid`,
+  crumbs = [
+    { label: 'Dashboard', href: '/' },
+    { label: 'Peoples' },
+    { label: `${title} Grid` },
+  ],
+  dateRange = '15 May 2020 - 24 May 2024',
+  items = [],
+  searchPlaceholder,
+  searchKeys,
+  sortOptions,
+  filterGroups,
+  pageSize = 12,
+  viewMode = 'grid',
+  emptyMessage,
+  emptyHint,
+  addLabel = `Add ${title}`,
+  addHref = '#',
+  class: className = '',
+} = Astro.props;
+---
+
+<div class={`mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6 ${className}`.trim()}>
+  <PageHeader {title} {crumbs}>
+    <Fragment slot="actions">
+      <slot name="actions">
+        <GridHeaderActions
+          {addLabel}
+          {addHref}
+          client:load
+        />
+      </slot>
+    </Fragment>
+  </PageHeader>
+
+  <DashboardGrid class="mt-4">
+    <div class="col-span-12">
+      <DataGrid
+        title={gridTitle}
+        {dateRange}
+        {items}
+        {searchPlaceholder}
+        {searchKeys}
+        {sortOptions}
+        {filterGroups}
+        {pageSize}
+        {viewMode}
+        {emptyMessage}
+        {emptyHint}
+        client:load
+      />
+    </div>
+  </DashboardGrid>
+</div>

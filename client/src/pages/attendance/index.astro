@@ -1,0 +1,117 @@
+---
+/**
+ * Page · Daily Attendance (English Standardized).
+ *
+ * Daily roll call grid with locked session preview and attendance rules.
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import DashboardGrid from '@edulink/ui/organisms/DashboardGrid.svelte';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import AttendanceGrid from '@edulink/ui/organisms/AttendanceGrid.svelte';
+import SelectMenu from '@edulink/ui/molecules/SelectMenu.svelte';
+import ListCard from '@edulink/ui/organisms/ListCard.svelte';
+import ListRow from '@edulink/ui/molecules/ListRow.svelte';
+import Icon from '@edulink/ui/icons/Icon.svelte';
+
+import { ATTENDANCE_SESSION_MOCK, ATTENDANCE_LOCKED_MOCK } from '@/lib/mock/attendance';
+import { CLASSES_MOCK } from '@/lib/mock/students';
+import { navForRole } from '@/lib/nav';
+
+const MOCK_USER = { name: 'Ratna Sari', role: 'Teacher · Homeroom 7-A' };
+const nav = navForRole('teacher');
+const tenant = Astro.locals.tenant;
+const session = ATTENDANCE_SESSION_MOCK;
+const locked = ATTENDANCE_LOCKED_MOCK;
+---
+
+<DashboardShell
+  title="Attendance"
+  tenantName={tenant?.name ?? 'School'}
+  tenant={tenant}
+  activePath={Astro.url.pathname}
+  navSections={nav.sections}
+  mobileNav={nav.mobile}
+  user={MOCK_USER}
+>
+  <div class="mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader
+      title="Daily Attendance"
+      description={`${session.className} · Homeroom Teacher: ${session.homeroomTeacher}`}
+    >
+      <Fragment slot="actions">
+        <a
+          href="/schedule"
+          class="bg-neutral-100 text-neutral-900 hover:bg-neutral-200 inline-flex h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold transition-colors cursor-pointer"
+        >
+          <Icon name="schedule" size="sm" />
+          Today's Schedule
+        </a>
+      </Fragment>
+    </PageHeader>
+
+    <DashboardGrid class="mt-4">
+      <div class="col-span-12 lg:col-span-8">
+        <div class="mb-3 flex flex-wrap items-end gap-2">
+          <div class="min-w-44 flex-1">
+            <SelectMenu
+              label="Class Roster"
+              value={session.classId}
+              options={CLASSES_MOCK.map((c) => ({
+                value: c.id,
+                label: `${c.name} — ${c.studentCount} students`,
+              }))}
+              size="sm"
+              client:load
+            />
+          </div>
+          <p class="text-neutral-500 pb-2 text-xs tabular">
+            Date: {session.date}
+          </p>
+        </div>
+
+        <AttendanceGrid
+          title={`Attendance · ${session.className}`}
+          subtitle="Tap each student's status. All default to Present."
+          rows={session.rows}
+          client:load
+        />
+      </div>
+
+      <div class="col-span-12 flex flex-col gap-4 lg:col-span-4">
+        <ListCard
+          title="Locked Session"
+          subtitle="Preview of sessions older than 24h."
+          itemCount={1}
+        >
+          <ListRow
+            title={`Class ${locked.className} — ${locked.date}`}
+            subtitle={locked.lockMessage}
+            leadingIcon="calendar"
+          />
+        </ListCard>
+
+        <ListCard
+          title="Attendance Guidelines"
+          subtitle="Applies to all daily attendance sessions."
+          itemCount={3}
+        >
+          <ListRow
+            title="Default to Present"
+            subtitle="All students start as Present; only modify absences."
+            leadingIcon="check"
+          />
+          <ListRow
+            title="Reason Required"
+            subtitle="Excused absences require an accompanying remark."
+            leadingIcon="info"
+          />
+          <ListRow
+            title="24-Hour Resubmission Window"
+            subtitle="Corrections within 24h overwrite previous roll call."
+            leadingIcon="clock"
+          />
+        </ListCard>
+      </div>
+    </DashboardGrid>
+  </div>
+</DashboardShell>

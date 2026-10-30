@@ -1,0 +1,97 @@
+---
+/**
+ * Page · Teachers Grid (Peoples / Teachers).
+ *
+ * Uses reusable GridContent template with DataGrid and EntityCard (teacher variant).
+ * Matching Preskool / EduLink UI reference.
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import GridContent from '@edulink/ui/templates/GridContent.astro';
+import { TEACHERS_MOCK } from '@/lib/mock/peoples';
+import { navForRole } from '@/lib/nav';
+import type { DataGridItem } from '@edulink/ui/organisms';
+
+const MOCK_USER = { name: 'Herald Wijaya', role: 'Admin Sekolah' };
+const nav = navForRole('school_admin');
+const tenant = Astro.locals.tenant;
+
+const gridItems: DataGridItem[] = TEACHERS_MOCK.map((t) => ({
+  id: t.id,
+  code: t.code,
+  title: t.name,
+  subtitle: t.classes,
+  href: `/teachers/${t.id}`,
+  avatarUrl: t.avatarUrl,
+  status: {
+    label: t.status === 'active' ? 'Active' : 'Inactive',
+    tone: t.status === 'active' ? 'success' : 'danger',
+  },
+  cardVariant: 'contact',
+  email: t.email,
+  phone: t.phone,
+  subject: {
+    label: t.subject,
+    tone: t.subjectTone ?? 'danger',
+  },
+  footerAction: {
+    label: 'View Details',
+    href: `/teachers/${t.id}`,
+  },
+  subjectName: t.subject,
+  statusRaw: t.status === 'active' ? 'Active' : 'Inactive',
+}));
+
+const subjectOptions = Array.from(new Set(TEACHERS_MOCK.map((t) => t.subject))).map((s) => ({
+  value: s,
+  label: s,
+}));
+---
+
+<DashboardShell
+  title="Teachers"
+  tenantName={tenant?.name ?? 'Global International'}
+  tenant={tenant}
+  activePath={Astro.url.pathname}
+  navSections={nav.sections}
+  mobileNav={nav.mobile}
+  user={MOCK_USER}
+>
+  <GridContent
+    title="Teachers"
+    gridTitle="Teachers Grid"
+    crumbs={[
+      { label: 'Dashboard', href: '/' },
+      { label: 'Peoples' },
+      { label: 'Teachers' },
+    ]}
+    dateRange="15 May 2020 - 24 May 2024"
+    items={gridItems}
+    searchPlaceholder="Search teacher name, ID, phone, or subject…"
+    searchKeys={['title', 'code', 'email', 'phone', 'subjectName']}
+    sortOptions={[
+      { label: 'Sort By A-Z', key: 'title', direction: 'asc' },
+      { label: 'Sort By Z-A', key: 'title', direction: 'desc' },
+      { label: 'ID Asc', key: 'code', direction: 'asc' },
+      { label: 'ID Desc', key: 'code', direction: 'desc' },
+    ]}
+    filterGroups={[
+      {
+        label: 'Subject',
+        key: 'subjectName',
+        options: subjectOptions,
+      },
+      {
+        label: 'Status',
+        key: 'statusRaw',
+        options: [
+          { value: 'Active', label: 'Active' },
+          { value: 'Inactive', label: 'Inactive' },
+        ],
+      },
+    ]}
+    pageSize={12}
+    viewMode="grid"
+    addLabel="Add Teacher"
+    addHref="/teachers/new"
+  />
+</DashboardShell>

@@ -1,0 +1,33 @@
+{
+  "name": "@edulink/portal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "start": "node ./dist/server/entry.mjs",
+    "astro": "astro",
+    "check": "astro check",
+    "typecheck": "astro check",
+    "svelte-check": "svelte-check --threshold error --output human"
+  },
+  "dependencies": {
+    "@astrojs/node": "^11.1.6",
+    "@astrojs/svelte": "^9.0.1",
+    "@edulink/ui": "workspace:*",
+    "@tailwindcss/vite": "^4.3.3",
+    "astro": "^7.3.5",
+    "graphql": "^16.14.2",
+    "graphql-request": "^7.4.0",
+    "svelte": "^5.57.1",
+    "tailwindcss": "^4.3.3"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.10",
+    "sharp": "^0.35.5",
+    "svelte-check": "^4.7.6",
+    "typescript": "^5.9.3"
+  }
+}

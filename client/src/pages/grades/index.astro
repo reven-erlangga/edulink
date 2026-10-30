@@ -1,0 +1,105 @@
+---
+/**
+ * Page · Academic Grades (English Standardized).
+ *
+ * Gradebook input and assessment review grid.
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import DashboardGrid from '@edulink/ui/organisms/DashboardGrid.svelte';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import GradeGrid from '@edulink/ui/organisms/GradeGrid.svelte';
+import ListCard from '@edulink/ui/organisms/ListCard.svelte';
+import ListRow from '@edulink/ui/molecules/ListRow.svelte';
+import Icon from '@edulink/ui/icons/Icon.svelte';
+
+import { ASSESSMENTS_MOCK, GRADES_MOCK } from '@/lib/mock/grades';
+import { navForRole } from '@/lib/nav';
+
+const MOCK_USER = { name: 'Hendra Kusuma', role: 'Mathematics Teacher' };
+const nav = navForRole('teacher');
+const tenant = Astro.locals.tenant;
+const assessment = ASSESSMENTS_MOCK[0]!;
+const others = ASSESSMENTS_MOCK.slice(1);
+---
+
+<DashboardShell
+  title="Grades"
+  tenantName={tenant?.name ?? 'School'}
+  tenant={tenant}
+  activePath={Astro.url.pathname}
+  navSections={nav.sections}
+  mobileNav={nav.mobile}
+  user={MOCK_USER}
+>
+  <div class="mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader
+      title="Academic Gradebook"
+      description={`${assessment.subject} · Class ${assessment.className} · Teacher: ${assessment.teacher}`}
+    >
+      <Fragment slot="actions">
+        <span
+          class="border-neutral-200 text-neutral-600 inline-flex h-10 items-center gap-2 rounded-md border px-3 text-xs font-medium"
+        >
+          <Icon name="calendar" size="sm" />
+          Due {assessment.dueDate}
+        </span>
+      </Fragment>
+    </PageHeader>
+
+    <DashboardGrid class="mt-4">
+      <div class="col-span-12 lg:col-span-8">
+        <GradeGrid
+          title={assessment.title}
+          subtitle={`${assessment.weight ?? ''} · Range: 0–${assessment.maxScore}`}
+          rows={GRADES_MOCK}
+          maxScore={assessment.maxScore}
+          client:load
+        />
+      </div>
+
+      <div class="col-span-12 flex flex-col gap-4 lg:col-span-4">
+        <ListCard
+          title="Related Assessments"
+          subtitle="Mathematics · Class 7-A"
+          itemCount={others.length}
+          emptyMessage="No other assessments available."
+        >
+          {
+            others.map((a) => (
+              <ListRow
+                title={a.title}
+                subtitle={`${a.weight ?? ''} · Due ${a.dueDate} · Max ${a.maxScore}`}
+                leadingIcon="grades"
+                href="/grades"
+              >
+                <Fragment slot="trailing">
+                  <span class="text-neutral-400 shrink-0 text-2xs tabular">
+                    {a.state === 'draft' ? 'Draft' : 'Closed'}
+                  </span>
+                </Fragment>
+              </ListRow>
+            ))
+          }
+        </ListCard>
+
+        <ListCard title="Scoring Rules" subtitle="Standard grading policies." itemCount={3}>
+          <ListRow
+            title="Range: 0 to Max Score"
+            subtitle={`Scores outside 0–${assessment.maxScore} trigger validation errors.`}
+            leadingIcon="info"
+          />
+          <ListRow
+            title="Real-time Autosave"
+            subtitle="Every score cell persists automatically on change."
+            leadingIcon="check"
+          />
+          <ListRow
+            title="Empty vs Zero"
+            subtitle="Empty cells indicate pending grading and are distinct from a score of 0."
+            leadingIcon="warning"
+          />
+        </ListCard>
+      </div>
+    </DashboardGrid>
+  </div>
+</DashboardShell>

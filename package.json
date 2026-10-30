@@ -1,0 +1,28 @@
+{
+  "name": "edulink",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.19.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @edulink/client dev",
+    "dev:client": "pnpm --filter @edulink/client dev",
+    "dev:portal": "pnpm --filter @edulink/portal dev",
+    "build": "pnpm -r build",
+    "preview": "pnpm --filter @edulink/client preview",
+    "check": "pnpm -r check",
+    "typecheck": "pnpm -r typecheck",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "codegen": "pnpm --filter @edulink/client codegen"
+  },
+  "devDependencies": {
+    "prettier": "^3.9.9",
+    "prettier-plugin-astro": "^1.1.0",
+    "prettier-plugin-svelte": "^4.1.1",
+    "prettier-plugin-tailwindcss": "^0.8.1"
+  }
+}

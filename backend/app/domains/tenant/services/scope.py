@@ -1,0 +1,121 @@
+"""Scope resolution — `08` §8.4 (accessible_school_ids).
+
+Dipanggil SEKALI (per login-verified identity) lalu snapshot untuk RLS.
+Resolver TIDAK melakukan query scope sendiri. Penurunan own_subject /
+own_class menyusul Fase 2 (butuh class_subjects).
+"""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from typing import AsyncIterator
+from uuid import UUID
+
+from sqlalchemy import create_engine, text as sa_text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.core.config import settings
+from app.core.permissions import ORG_LEVEL_ROLES
+from app.core.rbac import Context as AuthzContext
+from app.core.rbac import UserRoleRow
+
+
+def owner_engine():
+    return create_engine(settings().migration_url_tenant)
+
+
+class Access:
+    """Pasca-login identitas + scope; authz = rbac.Context (permissions union)."""
+
+    def __init__(self, user_id, organization_id, roles, roles_rows, org_schools) -> None:
+        self.user_id = user_id
+        self.organization_id = organization_id
+        self.roles: list[str] = roles
+        self.authz = AuthzContext(user_id=user_id, organization_id=organization_id, user_roles=roles_rows)
+        # org-level role → scope semua sekolah org; school-level → sekolahnya saja
+        schools: set[UUID] = set()
+        if any(r in ORG_LEVEL_ROLES for r in roles):
+            schools |= org_schools
+        for row in roles_rows:
+            if row.school_id is not None:
+                # batasi ke sekolah aktif org-nya sama
+                if row.school_id in org_schools:
+                    schools.add(row.school_id)
+        self.accessible_schools = schools
+
+    @property
+    def permissions(self) -> frozenset[str]:
+        return self.authz.effective_permissions()
+
+    @property
+    def has_org_role(self) -> bool:
+        return any(r in ORG_LEVEL_ROLES for r in self.roles)
+
+
+def compute_access(user_id: UUID, organization_id: UUID) -> Access:
+    """Bootstrap per request (owner conn; Redis cache menyusul Fase 2)."""
+    engine = owner_engine()
+    try:
+        with engine.connect() as conn:
+            roles_rows = [
+                UserRoleRow(
+                    user_id=user_id,
+                    organization_id=organization_id,
+                    role=r,
+                    school_id=sid,
+                )
+                for r, sid in conn.execute(
+                    sa_text(
+                        "SELECT role, school_id FROM user_roles "
+                        "WHERE user_id = :u AND organization_id = :o AND is_active"
+                    ),
+                    {"u": user_id, "o": organization_id},
+                )
+            ]
+            org_schools = {
+                r[0]
+                for r in conn.execute(
+                    sa_text(
+                        "SELECT id FROM schools WHERE organization_id = :o AND is_active"
+                    ),
+                    {"o": organization_id},
+                )
+            }
+        return Access(
+            user_id=user_id,
+            organization_id=organization_id,
+            roles=[row.role for row in roles_rows],
+            roles_rows=roles_rows,
+            org_schools=org_schools,
+        )
+    finally:
+        engine.dispose()
+
+
+@asynccontextmanager
+async def pinned_session(
+    engine: AsyncEngine, organization_id: UUID, accessible_schools: set[UUID]
+) -> AsyncIterator:
+    """Koneksi runtime role (edulink_api) + pin RLS context dalam satu transaksi.
+
+    set_config(...) dipasang SEKALI transaksi; commit/rollback menghapusnya —
+    jadi tidak ada kebocoran antar-group resolvers."""
+    async with engine.connect() as conn:
+        await conn.execute(
+            sa_text("SELECT set_config('app.current_organization', :o, false)"),
+            {"o": str(organization_id)},
+        )
+        await conn.execute(
+            sa_text("SELECT set_config('app.accessible_schools', :s, false)"),
+            {"s": ",".join(str(s) for s in sorted(accessible_schools))},
+        )
+        yield conn
+
+
+def runtime_engine() -> AsyncEngine:
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    return create_async_engine(settings().database_url_tenant.replace("+psycopg", "+asyncpg"))
+
+
+def session_factory(engine) -> async_sessionmaker:
+    return async_sessionmaker(bind=engine, expire_on_commit=False)

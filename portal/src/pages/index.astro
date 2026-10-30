@@ -1,0 +1,20 @@
+---
+/**
+ * Halaman smoke test Portal.
+ * Verifikasi toolchain: Astro SSR + Svelte island + Tailwind v4 + tokens.
+ */
+import PortalShell from '@edulink/ui/templates/PortalShell.astro';
+import '@edulink/ui/styles';
+---
+
+<PortalShell title="Beranda">
+  <div class="mx-auto max-w-3xl space-y-6 px-4 py-10">
+    <header class="space-y-2">
+      <p class="text-brand-600 text-sm font-medium">Toolchain OK</p>
+      <h1 class="text-3xl font-bold tracking-tight">EduLink Portal</h1>
+      <p class="text-neutral-600">
+        Aplikasi platform (super admin). Astro SSR + Svelte 5 islands + Tailwind v4.
+      </p>
+    </header>
+  </div>
+</PortalShell>

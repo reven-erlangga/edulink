@@ -1,0 +1,68 @@
+---
+/**
+ * TEMPLATE · PortalShell
+ *
+ * App shell untuk Portal (super admin platform). Sengaja dipisah dari
+ * `TenantShell.astro`: portal tidak white-label dan tidak punya konsep tenant.
+ *
+ * HANYA APP SHELL — tanpa data fetching, tanpa business logic.
+ *
+ * Token TIDAK di-import di sini — caller yang meng-import `@edulink/ui/styles`
+ * supaya ada satu titik masuk CSS per app, bukan dua.
+ */
+export interface Props {
+  title: string;
+  description?: string;
+  locale?: string;
+}
+
+const { title, description = 'Portal Administrasi Platform', locale = 'id-ID' } = Astro.props;
+const currentPath = Astro.url.pathname;
+---
+
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · EduLink Portal</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="generator" content={Astro.generator} />
+    <!-- Tema awal sebelum paint: cegah kedip terang→gelap (FOUC) -->
+    <script is:inline>
+      (function () {
+        try {
+          const storedTheme = localStorage.getItem('edulink-theme');
+          const isSystemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          const isDark = storedTheme ? storedTheme === 'dark' : isSystemDark;
+          document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+          document.documentElement.classList.toggle('dark', isDark);
+          const savedLocale = localStorage.getItem('edulink-locale');
+          if (savedLocale) {
+            document.documentElement.lang = savedLocale;
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="min-h-dvh">
+    <a href="#main" class="skip-link">
+      Lompat ke konten utama
+    </a>
+
+    <div class="flex min-h-dvh flex-col">
+      <header class="bg-neutral-900 text-neutral-100 px-4 py-3">
+        <p class="text-sm font-semibold">EduLink Portal</p>
+      </header>
+
+      <main id="main" class="flex-1" data-path={currentPath}>
+        <slot />
+      </main>
+
+      <footer class="border-neutral-300 text-neutral-500 border-t px-4 py-6 text-sm">
+        <p>© {new Date().getFullYear()} EduLink Platform</p>
+      </footer>
+    </div>
+  </body>
+</html>

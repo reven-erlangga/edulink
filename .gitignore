@@ -1,0 +1,26 @@
+# Node / pnpm / Astro / Orbit
+node_modules/
+pnpm-debug.log*
+dist/
+.astro/
+.svelte-kit/
+
+# Python backend
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Env & secrets
+.env
+!.env.example
+
+# Logs & OS
+.logs/
+.DS_Store
+
+# Local data dumps
+*.sql.gz

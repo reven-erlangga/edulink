@@ -1,0 +1,57 @@
+---
+/**
+ * Page · Assignments & Submissions (Tugas, Batas Waktu, Pengumpulan, Late Status, & Grading).
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import Icon from '@edulink/ui/icons/Icon.svelte';
+import AssignmentManager from '@/components/AssignmentManager.svelte';
+
+import { MOCK_ASSIGNMENTS } from '@/lib/mock/academic-lms';
+import { navForRole } from '@/lib/nav';
+
+const MOCK_USER = { name: 'Ratna Sari, M.Pd.', role: 'Guru Pengampu · Matematika' };
+const nav = navForRole('teacher');
+const tenant = Astro.locals.tenant;
+const assignments = MOCK_ASSIGNMENTS;
+---
+
+<DashboardShell
+  title="Tugas & Pengumpulan Siswa"
+  tenantName={tenant?.name ?? 'SMP Nusantara Unggul'}
+  tenant={tenant}
+  activePath="/assignments"
+  navSections={nav.sections}
+  mobileNav={nav.mobile}
+  user={MOCK_USER}
+>
+  <div class="mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader
+      title="Manajemen Tugas & Pengumpulan"
+      description="Evaluasi instruksi penugasan, batas waktu, pengumpulan berkas siswa, status telat, dan pemberian nilai & umpan balik guru."
+    >
+      <Fragment slot="actions">
+        <div class="flex items-center gap-2">
+          <a
+            href="/courses/mat-7a/syllabus"
+            class="bg-neutral-100 text-neutral-900 hover:bg-neutral-200 inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <Icon name="calendar" size="sm" />
+            Silabus KBM
+          </a>
+          <a
+            href="/attendance/subject/att-jp-09"
+            class="bg-neutral-100 text-neutral-900 hover:bg-neutral-200 inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <Icon name="attendance" size="sm" />
+            Presensi Mapel
+          </a>
+        </div>
+      </Fragment>
+    </PageHeader>
+
+    <div class="mt-6">
+      <AssignmentManager assignments={assignments} currentRole="teacher" client:load />
+    </div>
+  </div>
+</DashboardShell>

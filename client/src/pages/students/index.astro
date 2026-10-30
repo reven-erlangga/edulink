@@ -1,0 +1,107 @@
+---
+/**
+ * Halaman · Daftar Siswa (plans/09 US-10).
+ *
+ * SLICE UI — data dari `client/src/lib/mock/students.ts`.
+ * Menggunakan organism `DataGrid` (Grid Pagination dengan Search, Filter, Sort,
+ * dan Switcher Grid/List sesuai referensi UI Preskool / EduLink).
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import GridContent from '@edulink/ui/templates/GridContent.astro';
+
+import {
+  STUDENTS_MOCK,
+  CLASSES_MOCK,
+} from '@/lib/mock/students';
+import { navForRole } from '@/lib/nav';
+import type { DataGridItem } from '@edulink/ui/organisms';
+
+const MOCK_USER = { name: 'Herald Wijaya', role: 'Admin Sekolah' };
+const nav = navForRole('school_admin');
+const tenant = Astro.locals.tenant;
+
+const gridItems: DataGridItem[] = STUDENTS_MOCK.map((s, idx) => ({
+  id: s.id,
+  code: `AD9892${String(434 - idx).padStart(3, '0')}`,
+  title: s.fullName,
+  subtitle: `Class ${s.className}`,
+  href: `/students/${s.id}`,
+  avatarUrl: `https://images.unsplash.com/photo-${1534528741775 + (idx % 10) * 100}?auto=format&fit=crop&w=160&h=160&q=80`,
+  status: {
+    label: s.status === 'aktif' ? 'Active' : 'Inactive',
+    tone: s.status === 'aktif' ? 'success' : 'danger',
+  },
+  meta: [
+    { label: 'Roll No', value: String(35013 - idx) },
+    { label: 'Gender', value: s.gender === 'L' ? 'Male' : 'Female' },
+    { label: 'Joined On', value: '10 Jan 2015' },
+  ],
+  quickActions: [
+    { icon: 'chat', label: 'Chat', href: `mailto:guardian-${s.id}@example.com` },
+    { icon: 'phone', label: 'Call', href: s.phone ? `tel:${s.phone}` : undefined },
+    { icon: 'mail', label: 'Message', href: `mailto:${s.phone ?? 'info'}@example.com` },
+  ],
+  footerAction: {
+    label: 'Add Fees',
+    href: `/students/${s.id}`,
+  },
+  // Extra filter properties
+  className: s.className,
+  gender: s.gender === 'L' ? 'Male' : 'Female',
+  statusRaw: s.status === 'aktif' ? 'Active' : 'Inactive',
+}));
+
+const classFilterOptions = CLASSES_MOCK.map((c) => ({
+  value: c.name,
+  label: c.name,
+}));
+---
+
+<DashboardShell
+  title="Students"
+  tenantName={tenant?.name ?? 'Global International'}
+  tenant={tenant}
+  activePath={Astro.url.pathname}
+  navSections={nav.sections}
+  mobileNav={nav.mobile}
+  user={MOCK_USER}
+>
+  <GridContent
+    title="Students"
+    gridTitle="Students Grid"
+    crumbs={[
+      { label: 'Dashboard', href: '/' },
+      { label: 'Peoples' },
+      { label: 'Students Grid' },
+    ]}
+    dateRange="15 May 2020 - 24 May 2024"
+    items={gridItems}
+    searchPlaceholder="Search student name, roll no, or class…"
+    searchKeys={['title', 'code', 'subtitle', 'className']}
+    sortOptions={[
+      { label: 'Sort By A-Z', key: 'title', direction: 'asc' },
+      { label: 'Sort By Z-A', key: 'title', direction: 'desc' },
+      { label: 'Roll No Asc', key: 'code', direction: 'asc' },
+      { label: 'Roll No Desc', key: 'code', direction: 'desc' },
+    ]}
+    filterGroups={[
+      {
+        label: 'Class',
+        key: 'className',
+        options: classFilterOptions,
+      },
+      {
+        label: 'Status',
+        key: 'statusRaw',
+        options: [
+          { value: 'Active', label: 'Active' },
+          { value: 'Inactive', label: 'Inactive' },
+        ],
+      },
+    ]}
+    pageSize={12}
+    viewMode="grid"
+    addLabel="Add Student"
+    addHref="/students/new"
+  />
+</DashboardShell>

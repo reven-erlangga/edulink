@@ -1,0 +1,486 @@
+---
+/**
+ * Halaman · Dashboard Admin Sekolah
+ *
+ * SLICE UI — belum ada data nyata. Semua angka dari `client/src/lib/mock/`.
+ * Slice ini hanya untuk memvalidasi ritme visual, proporsi kartu, dan density
+ * di layar 360px (plans/18 §18.6).
+ *
+ * Aturan yang dijaga di halaman ini:
+ * - Data diambil di frontmatter (server), lalu dioper ke komponen.
+ *   Komponen tidak pernah fetching sendiri.
+ * - Semua ikon untuk data dari `.astro` ditulis sebagai `iconName`
+ *   (nama ikon), bukan Snippet — Snippet tidak bisa di-serialize ke island.
+ * - Konten statis (judul, legend, aksi header) tetap Astro. markup murni.
+ * - Setiap state tetap punya tempat: kartu punya loading/error/empty
+ *   di komponennya; halaman hanya mengoper flag-nya.
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import DashboardGrid from '@edulink/ui/organisms/DashboardGrid.svelte';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import WelcomeCard from '@edulink/ui/organisms/WelcomeCard.svelte';
+import ChartCard from '@edulink/ui/organisms/ChartCard.svelte';
+import ListCard from '@edulink/ui/organisms/ListCard.svelte';
+import TodoCard from '@edulink/ui/organisms/TodoCard.svelte';
+import SummaryTiles from '@edulink/ui/organisms/SummaryTiles.svelte';
+import QuickLinks from '@edulink/ui/organisms/QuickLinks.svelte';
+import MiniCalendar from '@edulink/ui/organisms/MiniCalendar.svelte';
+
+import StatCard from '@edulink/ui/molecules/StatCard.svelte';
+import ListRow from '@edulink/ui/molecules/ListRow.svelte';
+import ProgressRow from '@edulink/ui/molecules/ProgressRow.svelte';
+import AlertBanner from '@edulink/ui/molecules/AlertBanner.svelte';
+import SelectMenu from '@edulink/ui/molecules/SelectMenu.svelte';
+import TabBar from '@edulink/ui/molecules/TabBar.svelte';
+
+import BarChart from '@edulink/ui/charts/BarChart.svelte';
+import DonutChart from '@edulink/ui/charts/DonutChart.svelte';
+import Icon from '@edulink/ui/icons/Icon.svelte';
+
+import { DASHBOARD_MOCK } from '@/lib/mock/dashboard';
+import { navForRole } from '@/lib/nav';
+
+// TODO(Fase 1): ganti dengan session server (`Astro.locals.user`).
+const MOCK_USER = {
+  name: DASHBOARD_MOCK.greeting.userName,
+  role: DASHBOARD_MOCK.greeting.role,
+};
+
+// TODO(Fase 1): dari session server.
+const nav = navForRole('school_admin');
+
+const tenant = Astro.locals.tenant;
+const enrollment = DASHBOARD_MOCK.enrollment;
+const attendance = DASHBOARD_MOCK.attendance;
+const fees = DASHBOARD_MOCK.fees;
+
+// Kalender: Oktober 2026 (slice statis, tanpa state).
+const CAL = { year: 2026, month: 9 };
+
+const enrollmentBars = enrollment.map((d) => ({
+  label: d.label,
+  value: d.active,
+  value2: d.inactive,
+}));
+
+const feeBars = fees.map((d) => ({
+  label: d.label,
+  value: d.collected / 1_000_000,
+  value2: d.outstanding / 1_000_000,
+  hint: `${d.collected.toLocaleString('id-ID')} terkumpul`,
+}));
+
+const LEAVE_TONE = { Izin: 'info', Sakit: 'warning', Cuti: 'brand' } as const;
+const TODO_STATUS = {
+  pending: 'pending',
+  in_progress: 'in_progress',
+  done: 'done',
+  blocked: 'blocked',
+} as const;
+/** Kelas titik legenda — dipisah ke frontmatter karena `class` di Astro harus string. */
+const DOT_CLASS = {
+  brand: 'bg-brand-500',
+  success: 'bg-success-500',
+  warning: 'bg-warning-500',
+  danger: 'bg-danger-500',
+  info: 'bg-info-500',
+  accent: 'bg-accent-500',
+} as const;
+
+/** Tone ProgressRow — ProgressRow punya palette sendiri, jadi dipetakan di sini. */
+const SUBJECT_TONE = {
+  brand: 'brand',
+  accent: 'warning',
+  info: 'success',
+  success: 'success',
+  warning: 'warning',
+  danger: 'danger',
+  violet: 'brand',
+} as const;
+
+const EVENT_ACCENT = {
+  brand: 'brand',
+  success: 'success',
+  warning: 'warning',
+  danger: 'danger',
+  info: 'info',
+} as const;
+---
+
+<DashboardShell
+  title="Dasbor"
+  tenantName={tenant?.name ?? 'Sekolah'}
+  tenant={tenant}
+  activePath={Astro.url.pathname}
+  navSections={nav.sections}
+  mobileNav={nav.mobile}
+  user={MOCK_USER}
+>
+  <Fragment slot="periodPicker">
+    <SelectMenu
+      label="Tahun ajaran"
+      value="2026/2027"
+      options={[
+        { value: '2026/2027', label: 'Tahun Ajaran : 2026 / 2027' },
+        { value: '2025/2026', label: 'Tahun Ajaran : 2025 / 2026' },
+        { value: '2024/2025', label: 'Tahun Ajaran : 2024 / 2025' },
+      ]}
+      class="w-64"
+      client:load
+    >
+      <Fragment slot="leading">
+        <Icon name="calendar" />
+      </Fragment>
+    </SelectMenu>
+  </Fragment>
+  <div class="mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Dasbor" description="Ringkasan kondisi sekolah hari ini.">
+      <Fragment slot="actions">
+        <a
+          href="/students/new"
+          class="bg-brand-600 text-white hover:bg-brand-700 inline-flex h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold transition-colors cursor-pointer"
+        >
+          <Icon name="plus" size="sm" />
+          Add Student
+        </a>
+      </Fragment>
+
+      <Fragment slot="banner">
+        <AlertBanner tone={DASHBOARD_MOCK.alert.tone} message={DASHBOARD_MOCK.alert.message}>
+          <Fragment slot="icon">
+            <Icon name="success" />
+          </Fragment>
+          <Fragment slot="actions">
+            <a href="/keuangan" class="text-xs font-semibold underline underline-offset-2">
+              Lihat keuangan
+            </a>
+          </Fragment>
+        </AlertBanner>
+      </Fragment>
+    </PageHeader>
+
+    <DashboardGrid class="mt-4">
+      <!-- ── Sambutan ──────────────────────────────────────────────── -->
+      <div class="col-span-12">
+        <WelcomeCard
+          userName={MOCK_USER.name}
+          greeting={`${DASHBOARD_MOCK.greeting.role} · ${DASHBOARD_MOCK.greeting.period}`}
+        >
+          <Fragment slot="meta">
+            <p class="text-neutral-400 text-2xs">{DASHBOARD_MOCK.greeting.updatedAt}</p>
+          </Fragment>
+        </WelcomeCard>
+      </div>
+
+      <!-- ── KPI siswa / guru / kelas ──────────────────────────────── -->
+      {
+        DASHBOARD_MOCK.stats.map((stat) => (
+          <div class="col-span-12 sm:col-span-6 xl:col-span-3">
+            <StatCard
+              label={stat.label}
+              value={stat.value}
+              delta={stat.delta}
+              iconName={stat.icon}
+              breakdown={stat.breakdown}
+              progress={stat.progress}
+            />
+          </div>
+        ))
+      }
+
+      <!-- ── Absensi hari ini (donut) ──────────────────────────────── -->
+      <div class="col-span-12 lg:col-span-4">
+        <ListCard title="Absensi Hari Ini" subtitle="Rekap absensi siswa." itemCount={attendance.slices.length}>
+          <Fragment slot="actions">
+            <TabBar
+              items={attendance.tabs.map((t) => ({ value: t.value, label: t.label }))}
+              value={attendance.tabs[0]?.value}
+              size="sm"
+            />
+          </Fragment>
+
+          <div class="flex flex-col items-center gap-4 pt-2 sm:flex-row sm:items-start">
+            <div class="w-full max-w-[180px] shrink-0">
+              <DonutChart
+                client:visible
+                data={attendance.slices}
+                size={180}
+                centerLabel="Hadir"
+                centerValue={attendance.slices[0]?.value}
+                centerSub={`dari ${attendance.total.toLocaleString('id-ID')} siswa`}
+              />
+            </div>
+
+            <ul class="w-full min-w-0 flex-1 space-y-1.5">
+              {
+                attendance.slices.map((slice) => (
+                  <li class="flex items-center gap-2 text-xs">
+                    <span
+                      class={`size-2 shrink-0 rounded-full ${DOT_CLASS[slice.tone]}`}
+                      aria-hidden="true"
+                    />
+                    <span class="text-neutral-600 min-w-0 flex-1 truncate">{slice.label}</span>
+                    <span class="text-neutral-900 font-semibold tabular">
+                      {slice.value.toLocaleString('id-ID')}
+                    </span>
+                  </li>
+                ))
+              }
+            </ul>
+          </div>
+
+          <Fragment slot="footer">
+            <a href="/absensi" class="text-brand-600 text-xs font-semibold hover:underline">
+              Lihat detail absensi
+            </a>
+          </Fragment>
+        </ListCard>
+      </div>
+
+      <!-- ── Tren siswa (bar) ──────────────────────────────────────── -->
+      <div class="col-span-12 lg:col-span-8">
+        <ChartCard
+          title="Tren Siswa"
+          subtitle="Siswa aktif dan tidak aktif sepanjang tahun."
+          bodyHeight="h-64"
+        >
+          <Fragment slot="legend">
+            <div class="flex flex-wrap items-center gap-4">
+              <span class="text-neutral-500 flex items-center gap-1.5 text-2xs">
+                <span class="bg-brand-500 size-2 rounded-full" aria-hidden="true"></span>
+                Aktif
+              </span>
+              <span class="text-neutral-500 flex items-center gap-1.5 text-2xs">
+                <span class="bg-neutral-300 size-2 rounded-full" aria-hidden="true"></span>
+                Tidak aktif
+              </span>
+            </div>
+          </Fragment>
+
+          <BarChart
+            client:visible
+            data={enrollmentBars}
+            height={230}
+            yLabel="Siswa"
+            tone="brand"
+            tone2="neutral"
+            showTable
+          />
+        </ChartCard>
+      </div>
+
+      <!-- ── Tren keuangan ─────────────────────────────────────────── -->
+      <div class="col-span-12 lg:col-span-8">
+        <ChartCard
+          title="Tren Tagihan SPP"
+          subtitle="Nominal dalam juta rupiah."
+          bodyHeight="h-64"
+        >
+          <Fragment slot="legend">
+            <div class="flex flex-wrap items-center gap-4">
+              <span class="text-neutral-500 flex items-center gap-1.5 text-2xs">
+                <span class="bg-success-500 size-2 rounded-full" aria-hidden="true"></span>
+                Terkumpul
+              </span>
+              <span class="text-neutral-500 flex items-center gap-1.5 text-2xs">
+                <span class="bg-danger-500 size-2 rounded-full" aria-hidden="true"></span>
+                Belum terkumpul
+              </span>
+            </div>
+          </Fragment>
+
+          <BarChart
+            client:visible
+            data={feeBars}
+            height={230}
+            yLabel="Juta Rp"
+            tone="success"
+            tone2="danger"
+            showTable
+          />
+        </ChartCard>
+      </div>
+
+      <!-- ── Ringkasan keuangan (tiles) ────────────────────────────── -->
+      <div class="col-span-12 lg:col-span-4">
+        <div class="flex h-full flex-col gap-3">
+          {/* client:visible: berisi Sparkline ECharts (init saat hidrasi) */}
+          <SummaryTiles tiles={DASHBOARD_MOCK.feeSummary} cols={1} client:visible />
+        </div>
+      </div>
+
+      <!-- ── Nilai per mata pelajaran ─────────────────────────────── -->
+      <div class="col-span-12 lg:col-span-4">
+        <ListCard
+          title="Nilai Rata-rata Mapel"
+          subtitle="Rata-rata kelas aktif semester ini."
+          itemCount={DASHBOARD_MOCK.subjects.length}
+          emptyMessage="Belum ada nilai untuk semester ini."
+          emptyHint="Nilai muncul setelah guru memasukkan nilai."
+        >
+          {
+            DASHBOARD_MOCK.subjects.map((subject) => (
+              <ProgressRow
+                label={subject.label}
+                value={subject.value}
+                displayValue={String(subject.value)}
+                tone={SUBJECT_TONE[subject.tone]}
+                href={`/nilai/${subject.label.toLowerCase().replaceAll(' ', '-')}`}
+              />
+            ))
+          }
+
+          <Fragment slot="footer">
+            <a href="/nilai" class="text-brand-600 text-xs font-semibold hover:underline">
+              Lihat semua nilai
+            </a>
+          </Fragment>
+        </ListCard>
+      </div>
+
+      <!-- ── Pengajuan izin ───────────────────────────────────────── -->
+      <div class="col-span-12 lg:col-span-4">
+        <ListCard
+          title="Pengajuan Izin"
+          subtitle="Perlu persetujuan Anda."
+          itemCount={DASHBOARD_MOCK.leaveRequests.length}
+          emptyMessage="Tidak ada pengajuan izin."
+          emptyHint="Pengajuan baru akan muncul di sini."
+        >
+          {
+            DASHBOARD_MOCK.leaveRequests.map((leave) => (
+              <ListRow
+                title={leave.name}
+                subtitle={`${leave.role} · ${leave.dateRange}`}
+                accent={LEAVE_TONE[leave.type]}
+                href="/keuangan"
+              >
+                <Fragment slot="trailing">
+                  <span class="text-neutral-400 text-2xs tabular">{leave.submittedAt}</span>
+                </Fragment>
+              </ListRow>
+            ))
+          }
+        </ListCard>
+      </div>
+
+      <!-- ── Kalender + agenda ─────────────────────────────────────── -->
+      <div class="col-span-12 lg:col-span-4">
+        <MiniCalendar year={CAL.year} month={CAL.month} />
+      </div>
+
+      <div class="col-span-12 lg:col-span-4">
+        <ListCard
+          title="Agenda Terdekat"
+          subtitle="Jadwal minggu ini."
+          itemCount={DASHBOARD_MOCK.upcomingEvents.length}
+          emptyMessage="Belum ada agenda."
+          emptyHint="Agenda yang sudah dijadwalkan akan tampil di sini."
+        >
+          {
+            DASHBOARD_MOCK.upcomingEvents.map((event) => (
+              <ListRow
+                title={event.title}
+                subtitle={`${event.date}${event.time ? ` · ${event.time}` : ''}`}
+                accent={EVENT_ACCENT[event.accent]}
+                href="/jadwal"
+              >
+                <Fragment slot="trailing">
+                  <span class="text-neutral-500 shrink-0 text-2xs tabular">
+                    {event.attendeeCount} peserta
+                  </span>
+                </Fragment>
+              </ListRow>
+            ))
+          }
+        </ListCard>
+      </div>
+
+      <!-- ── Tugas admin ──────────────────────────────────────────── -->
+      <div class="col-span-12 lg:col-span-4">
+        <TodoCard
+          title="Tugas Anda"
+          items={DASHBOARD_MOCK.todo.map((t) => ({
+            id: t.id,
+            label: t.label,
+            meta: t.meta,
+            status: TODO_STATUS[t.status],
+          }))}
+        />
+      </div>
+
+      <!-- ── Papan pengumuman ─────────────────────────────────────── -->
+      <div class="col-span-12 lg:col-span-8">
+        <ListCard
+          title="Papan Pengumuman"
+          subtitle="Pengumuman terbaru sekolah."
+          itemCount={DASHBOARD_MOCK.noticeBoard.length}
+          emptyMessage="Belum ada pengumuman."
+          emptyHint="Buat pengumuman pertama untuk sekolah Anda."
+        >
+          <Fragment slot="actions">
+            <a href="/pengumuman" class="text-brand-600 text-2xs font-semibold hover:underline">
+              Lihat semua
+            </a>
+          </Fragment>
+
+          {
+            DASHBOARD_MOCK.noticeBoard.map((notice) => (
+              <ListRow
+                title={notice.title}
+                subtitle={`${notice.author} · ${notice.postedAt}`}
+                leadingIcon={notice.icon}
+                href={`/pengumuman/${notice.id}`}
+              >
+                <Fragment slot="trailing">
+                  <span class="text-neutral-400 shrink-0 text-2xs tabular">
+                    {notice.ageDays} hari lalu
+                  </span>
+                </Fragment>
+              </ListRow>
+            ))
+          }
+        </ListCard>
+      </div>
+
+      <!-- ── Aktivitas siswa ───────────────────────────────────────── -->
+      <div class="col-span-12 lg:col-span-4">
+        <ListCard
+          title="Aktivitas Siswa"
+          subtitle="Prestasi dan catatan siswa."
+          itemCount={DASHBOARD_MOCK.activity.length}
+          emptyMessage="Belum ada aktivitas."
+          emptyHint="Aktivitas siswa akan tampil di sini."
+        >
+          {
+            DASHBOARD_MOCK.activity.map((act) => (
+              <ListRow
+                title={act.name}
+                subtitle={`${act.title} · ${act.subtitle}`}
+                href="/students"
+              >
+                <Fragment slot="trailing">
+                  <span class="text-neutral-400 shrink-0 text-2xs tabular">{act.time}</span>
+                </Fragment>
+              </ListRow>
+            ))
+          }
+        </ListCard>
+      </div>
+
+      <!-- ── Aksi cepat ───────────────────────────────────────────── -->
+      <div class="col-span-12">
+        <QuickLinks
+          title="Aksi Cepat"
+          items={DASHBOARD_MOCK.quickLinks.map((link) => ({
+            label: link.label,
+            iconName: link.icon,
+            tone: link.tone,
+            href: link.href,
+          }))}
+          cols={3}
+        />
+      </div>
+    </DashboardGrid>
+  </div>
+</DashboardShell>
