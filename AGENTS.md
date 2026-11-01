@@ -189,6 +189,16 @@ directives) and module-resolution problems. Run all three before claiming done.
   TenantResolver jadi). Tenant migration `0004` = RLS helper `app_setting_uuid()`/
   `app_accessible_schools()` — missing/'' kontex → deny-by-default 0 row (bukan error).
   Sisa: PC-2 UI polish · PC-4 DNS dev · PC-5 billing gates + fan-out.
+- **PC-5 jadi (2026-11-02, commit `f57285f`).** Billing gates lengkap:
+  platform migration `0006` (`subscriptions` + `invoices`); Laravel `TenantBilling`
+  (rollover trial/période → past_due; dunning **D-7/D-1 email via Mailpit :1025**;
+  suspend-overdue grace-5d → tenants.suspended + audit + FastApi invalidate;
+  markPaid → active + perpanjang). Provisioner finalize — **ensureTrialSubscription**
+  (trial days dari `plans`); 3 cron harian (`tenants:rollover|dunning|;
+  `suspend-overdue`); `migrate_all_tenants.py` fan-out + drift report;
+  mutation `tenantCacheInvalidate` (platform, guard superadmin). Siklus nyata:
+  yadika expired → rollover → suspend → markPaid → active ✓ (+ Mailpit email verified).
+  Sisa: PC-2 kecil (progress widget/card health) · PC-4 opsional (header sudah).
 - **PC-3 jadi (2026-11-02, commit `da83ab8`).** `app/db/tenant_router.py`:
   TenantCatalog (cache 300s) + TenantRouter engine-LRU per tenant DB;
   GraphQL authenticate = catalog resolve + status gate (`TENANT_NOT_FOUND` /
