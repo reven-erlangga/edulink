@@ -16,16 +16,16 @@ export interface TenantSummary {
   };
 }
 
-/** Slug tenant yang dipakai untuk development lokal. */
-export const DEMO_TENANT_SLUG = 'smpn1';
+/** Slug tenant yang dipakai untuk development lokal. Sesuai catalog backend. */
+export const DEMO_TENANT_SLUG = 'demo';
 
 /** Placeholder sampai API FastAPI siap (Fase 1). */
 export async function resolveTenantFromHost(slug: string): Promise<TenantSummary | null> {
   if (slug === DEMO_TENANT_SLUG) {
     return {
-      id: '00000000-0000-0000-0000-000000000001',
+      id: 'e4552b82-2f7c-4607-9a67-58c813ff0390',
       slug,
-      name: 'SMP Negeri 1 Bandung',
+      name: 'Yayasan Demo EduLink',
       status: 'active',
       branding: {},
     };

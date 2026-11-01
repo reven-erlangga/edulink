@@ -162,6 +162,23 @@ class StudentActivationOK:
 
 
 @strawberry.type
+class GuardianOut:
+    id: strawberry.ID
+    full_name: str
+    phone: str | None
+    relationship: str | None
+
+
+@strawberry.type
+class TeacherOut:
+    id: strawberry.ID
+    user_id: strawberry.ID
+    full_name: str
+    email: str
+    nip: str | None
+
+
+@strawberry.type
 class RoleType:
     role: str
     school_id: strawberry.ID | None
@@ -761,6 +778,60 @@ class TenantQuery:
                         current_school_id=str(r[3]) if r[3] else None)
             for r in rows
         ]
+
+    @strawberry.field
+    async def guardians(self, info: "strawberry.Info") -> list[GuardianOut]:
+        """Guard `user.read` + staff-only (08 §8.5: parent/teacher = own-scope →
+        sampe list-all itu berbahaya; narrowing own-class menyusul P2)."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.USER_READ)
+        private = set(access.roles) & {"teacher", "student", "parent"}
+        if private:
+            raise strawberry.exceptions.GraphQLError(
+                "list wali untuk staff saja", extensions={"code": "PERMISSION_DENIED"}
+            )
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            rows = (await conn.execute(
+                sa_text(
+                    "SELECT id, full_name, phone, relationship FROM guardians "
+                    "WHERE deleted_at IS NULL ORDER BY full_name LIMIT 200"
+                )
+            )).all()
+        return [GuardianOut(id=str(r[0]), full_name=r[1], phone=r[2], relationship=r[3]) for r in rows]
+
+    @strawberry.field
+    async def teachers(self, info: "strawberry.Info") -> list[TeacherOut]:
+        """Guard `user.read`; school-level user hanya melihat teachers yang
+        memegang role teacher di sekolah dalam snapshot; org-level semua."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.USER_READ)
+        private = set(access.roles) & {"student", "parent", "teacher"}
+        if private:
+            raise strawberry.exceptions.GraphQLError(
+                "list guru untuk staff saja", extensions={"code": "PERMISSION_DENIED"}
+            )
+        engine = ctx.db
+        if access.has_org_role:
+            q = (
+                "SELECT t.id, t.user_id, u.full_name, u.email, t.nip FROM teachers t "
+                "JOIN users u ON u.id = t.user_id WHERE t.is_active ORDER BY u.full_name LIMIT 200"
+            )
+            params: dict[str, object] = {}
+        else:
+            q = (
+                "SELECT t.id, t.user_id, u.full_name, u.email, t.nip FROM teachers t "
+                "JOIN users u ON u.id = t.user_id WHERE t.is_active AND EXISTS ("
+                "SELECT 1 FROM user_roles ur WHERE ur.user_id = t.user_id AND ur.role = 'teacher' "
+                "AND ur.school_id = ANY(:sids) AND ur.is_active) ORDER BY u.full_name LIMIT 200"
+            )
+            params = {"sids": [str(s) for s in access.accessible_schools] or ["00000000-0000-0000-0000-000000000000"]}
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            rows = (await conn.execute(sa_text(q), params)).all()
+        return [TeacherOut(id=str(r[0]), user_id=str(r[1]), full_name=r[2],
+                           email=r[3], nip=r[4]) for r in rows]
 
     @strawberry.field
     async def schools(self, info: "strawberry.Info") -> list[SchoolType]:

@@ -1,0 +1,91 @@
+---
+/**
+ * PAGES · auth/masuk — login tenant (plans/10 §10.2).
+ * Pure SSR form → POST `/api/auth/login`. Zero client JS (§6 rules).
+ */
+import TenantShell from '@edulink/ui/templates/TenantShell.astro';
+import { DEMO_TENANT_SLUG } from '@/lib/tenant';
+
+interface Props {
+  error?: string;
+}
+
+const { error } = Astro.props ?? { error: undefined };
+const slug = DEMO_TENANT_SLUG;
+
+const ERROR_MAP: Record<string, string> = {
+  BAD_CREDENTIALS: 'Email atau password salah.',
+  TENANT_NOT_FOUND: 'Sekolah tidak ditemukan / tidak terdaftar.',
+  TENANT_SUSPENDED: 'Sekolah sedang ditangguhkan. Hubungi yayasan.',
+  TOKEN_EXPIRED: 'Sesi berakhir, coba masuk lagi.',
+  LOGIN_GAGAL: 'Masuk gagal. Coba lagi sebentar.',
+};
+const errMsg = error ? (ERROR_MAP[error] ?? 'Masuk gagal.') : null;
+---
+
+<TenantShell title="Masuk" tenantName="EduLink">
+  <main class="mx-auto flex min-h-[80dvh] flex-col items-center justify-center px-4">
+    <div class="w-full max-w-sm rounded-lg border border-neutral-200 bg-neutral-50 p-6 dark:border-neutral-700 dark:bg-neutral-800">
+      <h1 class="mb-1 text-xl font-semibold text-neutral-900 dark:text-neutral-100">
+        Masuk EduLink
+      </h1>
+      <p class="mb-4 text-sm text-neutral-500 dark:text-neutral-400">
+        Gunakan akun yang diberikan sekolah Anda.
+      </p>
+
+      {errMsg && (
+        <div
+          role="alert"
+          class="mb-3 rounded-md bg-danger-50 border border-danger-200 px-3 py-2 text-sm text-danger-600 dark:text-danger-300"
+        >
+          {errMsg}
+        </div>
+      )}
+
+      <form method="POST" action="/api/auth/login" class="flex flex-col gap-3">
+        <label for="subdomain" class="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+          Sekolah (subdomain)
+        </label>
+        <input
+          id="subdomain"
+          name="subdomain"
+          value={slug}
+          required
+          class="rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-600 dark:bg-neutral-900"
+          autocomplete="off"
+        />
+
+        <label for="email" class="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+          Email
+        </label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          required
+          autocomplete="email"
+          class="rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-600 dark:bg-neutral-900"
+        />
+
+        <label for="password" class="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+          Password
+        </label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          required
+          autocomplete="current-password"
+          class="rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-600 dark:bg-neutral-900"
+        />
+
+        <button
+          type="submit"
+          class="mt-2 rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-neutral-50 hover:bg-brand-700 focus-visible:ring-2 focus-visible:ring-brand-500"
+        >
+          Masuk
+        </button>
+      </form>
+    </div>
+  </main>
+</TenantShell>
