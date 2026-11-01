@@ -200,6 +200,13 @@ directives) and module-resolution problems. Run all three before claiming done.
   tanpa role cocok → `false` (deny). GraphQL `students` query memakai scope ini.
   55 test pass.
   Sisa Fase 2: guardian list/detail, import Excel (Arq), timetableSlots, UI.
+- **Fase 2 wrap-up + client wiring (2026-11-03, commit `d250575`).**
+  Backend: `guardians`/`teachers` list query (user.read; teacher/parent denied
+  karena own-scope — matrix 08 §8.5); Client Astro: `lib/gql/server.ts` (server
+  fetch + cookies httpOnly), `/api/auth/{login,logout}` (form POST zero-JS),
+  `/auth/masuk` (Indonesian error map), `/profil` (me + schools + students
+  scoped oleh students narrowing). Tenant dev bypass slug `demo` ( Riot catalog).
+  Validasi: login `owner@yadika` 303 → `/profil` 200 — pnpm build client OK.
 - **Provisioning PC-0/PC-1 jadi (2026-10-31, commit `558d0fe`).** Katalog
   `tenants` + jurnal `tenant_provisioning_jobs` (platform migration `0003`);
   template DB `edulink_tenant_template` (`make template`; schema-clean clone);
