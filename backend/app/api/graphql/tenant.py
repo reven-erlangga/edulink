@@ -735,23 +735,24 @@ class TenantQuery:
         require_permission(access, Permission.STUDENT_READ)
 
         engine = ctx.db
-        school_ids = list(access.accessible_schools)
-        # org-level access (owner/admin/treasurer) → semua school in org masih visible
-        if access.has_org_role:
-            q = (
-                "SELECT id, nis, full_name, current_school_id FROM students "
-                "WHERE deleted_at IS NULL AND (CAST(:q AS text) IS NULL OR full_name ILIKE :pat OR nis ILIKE :pat) "
-                "ORDER BY nis LIMIT :lim"
-            )
+        scope_sql, scope_params = access.students_scope()
+
+        base = (
+            "SELECT id, nis, full_name, current_school_id FROM students "
+            "WHERE deleted_at IS NULL AND (CAST(:q AS text) IS NULL OR full_name ILIKE :pat OR nis ILIKE :pat)"
+        )
+        if scope_sql:
+            # scope terbatas (teacher/student/parent) — school filter implisit di scope
+            q = base + " AND " + scope_sql + " ORDER BY nis LIMIT :lim"
+            params = {**scope_params, "q": search, "pat": f"%{search or ''}%", "lim": limit}
+        elif access.has_org_role:
+            # org-level: semua students dalam org (RLS org filter)
+            q = base + " ORDER BY nis LIMIT :lim"
             params = {"q": search, "pat": f"%{search or ''}%", "lim": limit}
         else:
-            q = (
-                "SELECT id, nis, full_name, current_school_id FROM students "
-                "WHERE deleted_at IS NULL AND current_school_id = ANY(:sids) "
-                "AND (CAST(:q AS text) IS NULL OR full_name ILIKE :pat OR nis ILIKE :pat) "
-                "ORDER BY nis LIMIT :lim"
-            )
-            params = {"sids": [str(s) for s in school_ids] or ["00000000-0000-0000-0000-000000000000"],
+            # school-staff: batasi ke sekolah dalam snapshot
+            q = base + " AND current_school_id = ANY(:sids) ORDER BY nis LIMIT :lim"
+            params = {"sids": [str(s) for s in access.accessible_schools] or ["00000000-0000-0000-0000-000000000000"],
                        "q": search, "pat": f"%{search or ''}%", "lim": limit}
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = (await conn.execute(sa_text(q), params)).all()

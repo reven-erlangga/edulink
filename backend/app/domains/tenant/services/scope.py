@@ -50,6 +50,45 @@ class Access:
     def has_org_role(self) -> bool:
         return any(r in ORG_LEVEL_ROLES for r in self.roles)
 
+    def students_scope(self) -> tuple[str, dict]:
+        """Narrowing row-level `students` — plans/08 §8.4–§8.5.
+
+        Return (where_sql, params). Lookup memakai tabel `students` tanpa alias.
+        - org-level (owner/admin/treasurer) & school-staff (principal/finance/
+          librarian/staff/it): tidak ada narrowing tambahan (RLS school snapshot
+          yang menahan) — sesuai matrix §8.5.
+        - teacher: siswa yang TER-ENROLL di kelas diajar (class_subjects) ATAU
+          kelas perwalian (classes.homeroom_teacher_id).
+        - student: self (students.user_id).
+        - parent: anak via student_guardians join guardians.user_id.
+        - tanpa role yang cocok → `false` (deny explicit).
+        """
+        roles = set(self.roles)
+        if self.has_org_role:
+            return "", {}
+        if roles & {"principal", "finance", "librarian", "staff", "it"}:
+            return "", {}
+        scope_sql: list[str] = []
+        params: dict = {"uid": str(self.user_id)}
+        if "teacher" in roles:
+            scope_sql.append(
+                "EXISTS (SELECT 1 FROM enrollments e JOIN classes c2 ON c2.id = e.class_id "
+                "WHERE e.student_id = students.id AND e.status = 'active' "
+                "AND (c2.homeroom_teacher_id = :uid OR c2.id IN ("
+                "SELECT cs.class_id FROM class_subjects cs "
+                "WHERE cs.teacher_id = :uid AND cs.school_id = c2.school_id)))"
+            )
+        if "student" in roles:
+            scope_sql.append("students.user_id = :uid")
+        if "parent" in roles:
+            scope_sql.append(
+                "EXISTS (SELECT 1 FROM student_guardians sg JOIN guardians g ON g.id = sg.guardian_id "
+                "WHERE sg.student_id = students.id AND g.user_id = :uid)"
+            )
+        if not scope_sql:
+            return "false", {}
+        return "(" + " OR ".join(scope_sql) + ")", params
+
 
 def owner_engine_for(db_name: str | None = None):
     """Owner engine untuk tenant DB tertentu (provisioning/auth bootstrap).
