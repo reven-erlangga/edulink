@@ -49,6 +49,7 @@ dockerization di kemudian hari (port beda: 5435/6380).
 
 ```bash
 make up          # db-init (idempotent, via psycopg) + migrate + seed-config + seed
+make template    # (re)create edulink_tenant_template utk provisioning per-org DB (plans/22)
 make test        # pytest unit (tanpa DB)
 make db-test     # pytest isolasi RLS level DB (EDULINK_DB_TESTS=1, butuh EnvKit postgres)
 make dev         # uvicorn :8100 → /docs, /graphql, /admin/graphql

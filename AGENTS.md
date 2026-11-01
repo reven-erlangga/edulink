@@ -180,6 +180,16 @@ directives) and module-resolution problems. Run all three before claiming done.
   e2e auth-flow test hijau (login→guard→rotate→reuse→logout). Total test:
   32 passed (DB) / 28 unit. Struktur baru: `app/domains/tenant/services/{auth,scope}.py`,
   `app/api/graphql/{guards,tenant}.py`.
+- **Provisioning PC-0/PC-1 jadi (2026-10-31, commit `558d0fe`).** Katalog
+  `tenants` + jurnal `tenant_provisioning_jobs` (platform migration `0003`);
+  template DB `edulink_tenant_template` (`make template`; schema-clean clone);
+  Portal Laravel: `TenantProvisioner` 7-step idempotent + job `ProvisionTenant`
+  + Filament resource Tenants + `tenants:provision` CLI. **Tenant nyata
+  pertama `yadika` = ACTIVE** (`edulink_org_yadika`, owner login-ready saat
+  TenantResolver jadi). Tenant migration `0004` = RLS helper `app_setting_uuid()`/
+  `app_accessible_schools()` — missing/'' kontex → deny-by-default 0 row (bukan error).
+  Sisa: PC-2 UI polish · PC-3 TenantResolver di FastAPI · PC-4 DNS dev ·
+  PC-5 billing gates + fan-out.
 - **Fase 1 lanjutan jadi (2026-10-30).** Wizard A (platform):
   `platformLogin` + `createOrganization` (guard `platform.organization.create`,
   superadmin-only; buat org + owner tepat-1 + org settings; audit di
