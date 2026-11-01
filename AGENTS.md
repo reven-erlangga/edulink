@@ -205,7 +205,7 @@ directives) and module-resolution problems. Run all three before claiming done.
   karena own-scope — matrix 08 §8.5); Client Astro: `lib/gql/server.ts` (server
   fetch + cookies httpOnly), `/api/auth/{login,logout}` (form POST zero-JS),
   `/auth/masuk` (Indonesian error map), `/profil` (me + schools + students
-  scoped oleh students narrowing). Tenant dev bypass slug `demo` ( Riot catalog).
+  scoped oleh students narrowing). Tenant dev bypass slug `demo` (catalog).
   Validasi: login `owner@yadika` 303 → `/profil` 200 — pnpm build client OK.
 - **Provisioning PC-0/PC-1 jadi (2026-10-31, commit `558d0fe`).** Katalog
   `tenants` + jurnal `tenant_provisioning_jobs` (platform migration `0003`);
