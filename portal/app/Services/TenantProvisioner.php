@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Tenant;
 use App\Models\TenantProvisioningJob;
+use App\Services\TenantBilling;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -234,6 +235,9 @@ class TenantProvisioner
         ]);
         $tenant->refresh();
         $this->audit($tenant, 'tenant.provisioned', ['subdomain' => $tenant->subdomain]);
+
+        // PC-5 — memastikan trial subscription (basic/premium/enterprise plan)
+        app(TenantBilling::class)->ensureTrialSubscription($tenant->id, $tenant->plan_code);
     }
 
     // ------------------------------------------------- connections (PDO)

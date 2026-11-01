@@ -12,6 +12,11 @@ class ViewTenant extends ViewRecord
 {
     protected static string $resource = TenantResource::class;
 
+    public function getHeaderActions(): array
+    {
+        return \App\Filament\Resources\Tenants\Actions\TenantActions::forTable();
+    }
+
     public function infolist(Schema $schema): Schema
     {
         return $schema->components([

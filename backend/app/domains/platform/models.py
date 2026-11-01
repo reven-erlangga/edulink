@@ -14,7 +14,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UuidPk, gen_uuid
 
-__all__ = ["PlatformUser", "PlatformAuditLog", "Plan", "ProductEvent", "ProductEventsDaily"]
+__all__ = [
+    "PlatformUser",
+    "PlatformAuditLog",
+    "Plan",
+    "Subscription",
+    "ProductEvent",
+]
 
 
 class PlatformUser(Base, UuidPk, TimestampMixin):
@@ -81,3 +87,19 @@ class Plan(Base, TimestampMixin):
     max_teacher_users: Mapped[int | None] = mapped_column(Integer)
     retention_days_after_terminate: Mapped[int] = mapped_column(Integer, default=90, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class Subscription(Base, TimestampMixin):
+    """Langganan tenant — plans/10 §10.5, gates di plans/22 §22.3."""
+
+    __tablename__ = "subscriptions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=gen_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True, nullable=False)
+    plan_code: Mapped[str] = mapped_column(String(30), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), server_default="trial", nullable=False)
+    billing_cycle: Mapped[str] = mapped_column(String(10), server_default="monthly", nullable=False)
+    trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    current_period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    current_period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    canceled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -47,6 +47,9 @@ class TenantActions
                 ->requiresConfirmation()
                 ->action(function (Tenant $record) {
                     self::setStatus($record, Tenant::STATUS_SUSPENDED, 'tenant.suspended', 'Suspended — tenant app akan menolak request (403)');
+                    \App\Models\Subscription::query()->where('tenant_id', $record->id)
+                        ->whereIn('status', ['trial', 'active'])->update(['status' => 'suspended']);
+                    app(\App\Services\FastApi::class)->invalidateTenantCache($record->id);
                 }),
             Action::make('activate')
                 ->label('Activate')
@@ -55,6 +58,9 @@ class TenantActions
                 ->requiresConfirmation()
                 ->action(function (Tenant $record) {
                     self::setStatus($record, Tenant::STATUS_ACTIVE, 'tenant.activated');
+                    \App\Models\Subscription::query()->where('tenant_id', $record->id)
+                        ->where('status', 'suspended')->update(['status' => 'active']);
+                    app(\App\Services\FastApi::class)->invalidateTenantCache($record->id);
                 }),
 
             // markPaid (P1 quick operations — sebelum payment gateway)
@@ -62,8 +68,27 @@ class TenantActions
                 ->label('Mark paid')
                 ->visible(fn (Tenant $record) => $record->status === Tenant::STATUS_ACTIVE)
                 ->action(function (Tenant $record) {
-                    self::auditAllMap($record, 'subscription.marked_paid');
-                    Notification::make()->title('Invoice ditandai lunas (manual)')->success()->send();
+                    $sub = \App\Models\Subscription::query()
+                        ->where('tenant_id', $record->id)->orderByDesc('created_at')->first();
+                    if ($sub) {
+                        app(\App\Services\TenantBilling::class)->markPaid($sub, 'manual');
+                        \App\Models\PlatformAuditLog::query()->create([
+                            'id' => (string) \Illuminate\Support\Str::uuid(),
+                            'actor_platform_user_id' => auth()->id(),
+                            'action' => 'subscription.marked_paid',
+                            'target_type' => 'tenant',
+                            'target_id' => $record->id,
+                            'payload' => json_encode(['tenant' => $record->subdomain]),
+                            'created_at' => now(),
+                        ]);
+                        Notification::make()->title('Invoice ditandai lunas (manual)')->success()->send();
+                    } else {
+                        app(\App\Services\TenantBilling::class)
+                            ->ensureTrialSubscription($record->id, $record->plan_code);
+                        app(\App\Services\TenantBilling::class)
+                            ->markPaid(\App\Models\Subscription::query()->where('tenant_id', $record->id)->firstOrFail(), 'manual');
+                        Notification::make()->title('Subscription dibuat + dibayar')->success()->send();
+                    }
                 }),
         ];
     }

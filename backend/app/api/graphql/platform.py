@@ -116,6 +116,18 @@ class PlatformMutation:
         )
 
 
+    @strawberry.mutation
+    async def tenant_cache_invalidate(self, info: "strawberry.Info", tenant_id: str) -> bool:
+        """PC-5 — dipanggil Laravel saat suspend/activate/markPaid (
+        supaya TenantCatalog cache TTL 300s tidak menunda status)."""
+        ctx: PlatformContext = info.context
+        ctx.protect("platform.organization.update")
+        from app.db.tenant_router import router
+
+        router.catalog.invalidate(tenant_id)
+        return True
+
+
 @strawberry.type
 class PlatformQuery:
     @strawberry.field

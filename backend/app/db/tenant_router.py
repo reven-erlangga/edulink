@@ -55,6 +55,11 @@ class TenantCatalog:
     def __init__(self) -> None:
         self._cache: dict[str, tuple[float, TenantRow | None]] = {}
 
+    def invalidate(self, tenant_key: str) -> None:
+        """PC-5: portal suspend/activate → clear 2 cache keys."""
+        self._cache.pop(f"id:{tenant_key}", None)
+        self._cache.pop(f"sd:{tenant_key}", None)
+
     def _platform_engine(self) -> AsyncEngine:
         return _shared_platform_engine()
 

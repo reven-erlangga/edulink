@@ -13,6 +13,8 @@ class PlatformAuditLog extends Model
 {
     protected $table = 'platform_audit_logs';
 
+    protected $guarded = [];
+
     protected $keyType = 'string';
 
     public $incrementing = false;
