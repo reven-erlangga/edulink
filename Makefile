@@ -28,6 +28,12 @@ migrate-tenant:
 migrate-platform:
 	$(VENV)/bin/python -m alembic -c backend/migrations/alembic-platform.ini upgrade head
 
+template:
+	cd backend && ../$(VENV)/bin/python scripts/create_template.py
+
+migrate-t-db:  # usage: make migrate-t-db db=edulink_org_yadika
+	cd backend && EDULINK_MIGRATION_URL_TENANT_BELEK=1 ../$(VENV)/bin/python scripts/migrate_tenant_db.py $(db)
+
 seed:
 	cd backend && ../$(VENV)/bin/python scripts/seed.py
 
