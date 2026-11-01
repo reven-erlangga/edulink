@@ -135,6 +135,7 @@ DEFAULT_ROLE_PERMISSIONS: Final[dict[str, frozenset[str]]] = {
         Permission.REPORT_CONSOLIDATED, Permission.EXPORT_ALL_SCHOOLS, Permission.EXPORT_THIS_SCHOOL,
         Permission.PAYMENT_REFUND, Permission.BILL_VOID, Permission.REPORT_CARD_PUBLISH,
         Permission.PROMOTION_RUN, Permission.SETTING_READ, Permission.SETTING_UPDATE,
+        Permission.ENROLLMENT_MANAGE, Permission.TEACHER_MANAGE,
     }) | ACADEMIC_READ_ONLY,
     Role.ADMIN: frozenset({
         Permission.ORG_READ, Permission.ORG_BRANDING_UPDATE, Permission.ORG_CONFIG_UPDATE,
@@ -146,6 +147,7 @@ DEFAULT_ROLE_PERMISSIONS: Final[dict[str, frozenset[str]]] = {
         Permission.EXPORT_ALL_SCHOOLS, Permission.EXPORT_THIS_SCHOOL, Permission.BILL_VOID,
         Permission.REPORT_CARD_PUBLISH, Permission.PROMOTION_RUN,
         Permission.SETTING_READ, Permission.SETTING_UPDATE,
+        Permission.ENROLLMENT_MANAGE, Permission.TEACHER_MANAGE,
     }) | ACADEMIC_READ_ONLY,
     Role.TREASURER: frozenset({
         Permission.ORG_BILLING_READ, Permission.REPORT_CONSOLIDATED, Permission.AUDIT_READ,

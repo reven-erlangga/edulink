@@ -126,6 +126,22 @@ class SchoolType:
 
 
 @strawberry.type
+class StudentType:
+    id: strawberry.ID
+    nis: str
+    full_name: str
+    current_school_id: strawberry.ID | None
+
+
+@strawberry.input
+class CreateStudentArgs:
+    nis: str
+    full_name: str
+    gender: str | None = None
+    school_id: strawberry.ID | None = None          # jika null = org-level pool
+
+
+@strawberry.type
 class RoleType:
     role: str
     school_id: strawberry.ID | None
@@ -245,6 +261,103 @@ class TenantMutation:
         return True
 
     @strawberry.mutation
+    async def create_student(self, info: "strawberry.Info", args: CreateStudentArgs) -> StudentType:
+        """`student.create` (school admin/principal/org) — RLS via pin session."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.STUDENT_CREATE)
+
+        if args.school_id is not None:
+            from uuid import UUID as UUID_
+            school = UUID_(str(args.school_id))
+            if school not in access.accessible_schools:
+                raise strawberry.exceptions.GraphQLError(
+                    "Sekolah di luar scope access", extensions={"code": "PERMISSION_DENIED"}
+                )
+        else:
+            school = None
+
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            dup = (await conn.execute(
+                sa_text("SELECT 1 FROM students WHERE organization_id = :o AND nis = :n"),
+                {"o": str(access.organization_id), "n": args.nis},
+            )).scalar()
+            if dup:
+                raise strawberry.exceptions.GraphQLError(
+                    f"NIS '{args.nis}' sudah digunakan", extensions={"code": "CONFLICT"}
+                )
+            student_id = uuid.uuid4()
+            await conn.execute(
+                sa_text(
+                    "INSERT INTO students (id, organization_id, current_school_id, nis, full_name, gender) "
+                    "VALUES (:id, :o, :s, :n, :fn, :g)"
+                ),
+                {"id": student_id, "o": str(access.organization_id),
+                 "s": str(school) if school else None, "n": args.nis,
+                 "fn": args.full_name, "g": args.gender},
+            )
+            await conn.commit()
+        return StudentType(id=str(student_id), nis=args.nis,
+                           full_name=args.full_name,
+                           current_school_id=str(school) if school else None)
+
+    @strawberry.mutation
+    async def create_enrollment(
+        self, info: "strawberry.Info",
+        student_id: strawberry.ID, class_id: strawberry.ID, academic_year_id: strawberry.ID,
+    ) -> bool:
+        """Enroll siswa → kelas (boundary data). Guard `enrollment.manage`."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.ENROLLMENT_MANAGE)
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            cls = (await conn.execute(
+                sa_text("SELECT school_id FROM classes WHERE id = :c"),
+                {"c": str(class_id)},
+            )).first()
+            if cls is None:
+                raise strawberry.exceptions.GraphQLError(
+                    "kelas tidak ditemukan/out-of-scope",
+                    extensions={"code": "NOT_FOUND"},
+                )
+            school_id = cls[0]
+            school_u = uuid.UUID(school_id) if not isinstance(school_id, uuid.UUID) else school_id
+            if school_u not in access.accessible_schools:
+                raise strawberry.exceptions.GraphQLError(
+                    "kelas di luar scope", extensions={"code": "PERMISSION_DENIED"}
+                )
+            stu = (await conn.execute(
+                sa_text("SELECT organization_id, current_school_id FROM students WHERE id = :s"),
+                {"s": str(student_id)},
+            )).first()
+            if stu is None or str(stu[0]) != str(access.organization_id):
+                raise strawberry.exceptions.GraphQLError(
+                    "siswa tidak ditemukan/out-of-scope",
+                    extensions={"code": "NOT_FOUND"},
+                )
+            await conn.execute(
+                sa_text(
+                    """
+                    INSERT INTO enrollments (id, school_id, student_id, class_id, academic_year_id)
+                    VALUES (:id, :school, :student, :class, :ay)
+                    ON CONFLICT (student_id, academic_year_id, school_id)
+                    DO UPDATE SET class_id = EXCLUDED.class_id, status = 'active'
+                    """
+                ),
+                {"id": uuid.uuid4(), "school": school_id, "student": str(student_id),
+                 "class": str(class_id), "ay": str(academic_year_id)},
+            )
+            # siswa.ident Plata perpindahan current_school_id → school yang terbaru
+            await conn.execute(
+                sa_text("UPDATE students SET current_school_id = :s WHERE id = :id"),
+                {"s": school_id, "id": str(student_id)},
+            )
+            await conn.commit()
+        return True
+
+    @strawberry.mutation
     async def auth_login(self, info: "strawberry.Info", args: LoginArgs) -> AuthPayload:
         req = info.context.request
         try:
@@ -289,6 +402,41 @@ class TenantMutation:
 @strawberry.type
 class TenantQuery:
     me: MeType = strawberry.field(resolver=_resolve_me)
+
+    @strawberry.field
+    async def students(self, info: "strawberry.Info", search: str | None = None, limit: int = 50) -> list[StudentType]:
+        """`student.read` — hasil dibatasi RLF pin (students berorg-scope)
+        + filter school aktif bila school-level roles berarti scope school saja."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.STUDENT_READ)
+
+        engine = ctx.db
+        school_ids = list(access.accessible_schools)
+        # org-level access (owner/admin/treasurer) → semua school in org masih visible
+        if access.has_org_role:
+            q = (
+                "SELECT id, nis, full_name, current_school_id FROM students "
+                "WHERE deleted_at IS NULL AND (CAST(:q AS text) IS NULL OR full_name ILIKE :pat OR nis ILIKE :pat) "
+                "ORDER BY nis LIMIT :lim"
+            )
+            params = {"q": search, "pat": f"%{search or ''}%", "lim": limit}
+        else:
+            q = (
+                "SELECT id, nis, full_name, current_school_id FROM students "
+                "WHERE deleted_at IS NULL AND current_school_id = ANY(:sids) "
+                "AND (CAST(:q AS text) IS NULL OR full_name ILIKE :pat OR nis ILIKE :pat) "
+                "ORDER BY nis LIMIT :lim"
+            )
+            params = {"sids": [str(s) for s in school_ids] or ["00000000-0000-0000-0000-000000000000"],
+                       "q": search, "pat": f"%{search or ''}%", "lim": limit}
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            rows = (await conn.execute(sa_text(q), params)).all()
+        return [
+            StudentType(id=str(r[0]), nis=r[1], full_name=r[2],
+                        current_school_id=str(r[3]) if r[3] else None)
+            for r in rows
+        ]
 
     @strawberry.field
     async def schools(self, info: "strawberry.Info") -> list[SchoolType]:

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
+from argon2.exceptions import VerifyMismatchError, InvalidHashError
 from jose import ExpiredSignatureError, JWTError, jwt
 from sqlalchemy import create_engine, text as sa_text
 
@@ -141,6 +141,8 @@ async def login(
                 ph.verify(row["password_hash"], password)
             except VerifyMismatchError as vme:
                 raise AuthError("email atau password salah", code="BAD_CREDENTIALS") from vme
+            except InvalidHashError as ih:
+                raise AuthError("email atau password salah", code="BAD_CREDENTIALS") from ih
             user_id = row["id"]
             organization_id = row["organization_id"]
 
