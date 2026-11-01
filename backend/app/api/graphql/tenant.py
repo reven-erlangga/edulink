@@ -141,6 +141,26 @@ class CreateStudentArgs:
     school_id: strawberry.ID | None = None          # jika null = org-level pool
 
 
+@strawberry.input
+class CreateGuardianArgs:
+    full_name: str
+    phone: str | None = None
+    relationship: str | None = None                  # ayah|ibu|wali
+    occupation: str | None = None
+
+
+@strawberry.type
+class ActivationIssued:
+    code: str
+    role: str
+
+
+@strawberry.type
+class StudentActivationOK:
+    ok: bool
+    user_id: strawberry.ID
+
+
 @strawberry.type
 class RoleType:
     role: str
@@ -303,6 +323,243 @@ class TenantMutation:
                            current_school_id=str(school) if school else None)
 
     @strawberry.mutation
+    async def create_guardian(self, info: "strawberry.Info", args: CreateGuardianArgs) -> strawberry.ID:
+        """Guardian (ortu/wali) — guard `student.create` (paired flow entri siswa)."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.STUDENT_CREATE)
+        engine = ctx.db
+        guardian_id = uuid.uuid4()
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            await conn.execute(
+                sa_text(
+                    "INSERT INTO guardians (id, organization_id, full_name, phone, relationship, occupation) "
+                    "VALUES (:id, :o, :n, :p, :r, :oc)"
+                ),
+                {"id": guardian_id, "o": str(access.organization_id), "n": args.full_name,
+                 "p": args.phone, "r": args.relationship, "oc": args.occupation},
+            )
+            await conn.commit()
+        return strawberry.ID(str(guardian_id))
+
+    @strawberry.mutation
+    async def issue_activation_code(
+        self, info: "strawberry.Info",
+        role: str,                                     # student|parent
+        student_id: strawberry.ID | None = None,
+        guardian_id: strawberry.ID | None = None,
+    ) -> ActivationIssued:
+        """Kartu aktivasi (`10` §10.3) — guard `student.create`; school scope dari siswa."""
+        if role not in ("student", "parent"):
+            raise strawberry.exceptions.GraphQLError(
+                "role harus student|parent", extensions={"code": "BAD_REQUEST"}
+            )
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.STUDENT_CREATE)
+
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            school_id = None
+            target_id = None
+            if role == "student":
+                if student_id is None:
+                    raise strawberry.exceptions.GraphQLError(
+                        "studentId wajib", extensions={"code": "BAD_REQUEST"}
+                    )
+                row = (await conn.execute(
+                    sa_text("SELECT current_school_id FROM students WHERE id = :s"),
+                    {"s": str(student_id)},
+                )).first()
+                if row is None:
+                    raise strawberry.exceptions.GraphQLError(
+                        "siswa tidak ditemukan/out-of-scope", extensions={"code": "NOT_FOUND"}
+                    )
+                target_id = uuid.UUID(str(student_id))
+                school_id = row[0]
+                if school_id is None:
+                    raise strawberry.exceptions.GraphQLError(
+                        "siswa belum ter-enroll di sekolah — enroll dulu",
+                        extensions={"code": "PRECONDITION_FAILED"},
+                    )
+                school_uuid = school_id if isinstance(school_id, uuid.UUID) else uuid.UUID(str(school_id))
+                if school_uuid not in access.accessible_schools:
+                    raise strawberry.exceptions.GraphQLError(
+                        "sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"}
+                    )
+            else:  # parent
+                if guardian_id is not None:
+                    row = (await conn.execute(
+                        sa_text("SELECT organization_id FROM guardians WHERE id = :g"),
+                        {"g": str(guardian_id)},
+                    )).first()
+                    if row is None or str(row[0]) != str(access.organization_id):
+                        raise strawberry.exceptions.GraphQLError(
+                            "guardian tidak ditemukan", extensions={"code": "NOT_FOUND"}
+                        )
+                    target_id = uuid.UUID(str(guardian_id))
+
+            import secrets
+            code = "EDU" + secrets.token_hex(3).upper()
+            await conn.execute(
+                sa_text(
+                    "INSERT INTO activation_codes (id, organization_id, school_id, code, role, target_id, issued_by) "
+                    "VALUES (:id, :o, :s, :c, :r, :t, :by)"
+                ),
+                {"id": uuid.uuid4(), "o": str(access.organization_id),
+                 "s": school_id, "c": code, "r": role,
+                 "t": str(target_id) if target_id else None,
+                 "by": str(access.user_id)},
+            )
+            await conn.commit()
+        return ActivationIssued(code=code, role=role)
+
+    @strawberry.mutation
+    async def activate_code(
+        self, info: "strawberry.Info", code: str, email: str, password: str,
+        full_name: str | None = None, phone: str | None = None,
+        subdomain: str | None = None,
+    ) -> StudentActivationOK:
+        """Self-service aktivasi kartu (TANPA auth) — `10` §10.3–10.4.
+
+        Routing DB: subdomain → catalog (provisioning PUTUS disini bila tidak ada)."""
+        from app.db.tenant_router import router as tenant_router
+        from app.domains.tenant.services.auth import (
+            AuthError, _owner_engine as auth_owner_engine,
+        )
+        from app.domains.tenant.services.scope import owner_engine_for
+
+        sd = (subdomain or info.context.subdomain_hint())
+        if not sd:
+            raise strawberry.exceptions.GraphQLError(
+                "subdomain diperlukan", extensions={"code": "BAD_REQUEST"}
+            )
+        row = None
+        try:
+            row = await tenant_router.catalog.get_by_subdomain(sd.strip().lower())
+        except Exception as e:
+            raise strawberry.exceptions.GraphQLError(
+                "tenant tidak dikenal", extensions={"code": "TENANT_NOT_FOUND"}
+            ) from e
+        if row is None or not row.is_active:
+            raise strawberry.exceptions.GraphQLError(
+                "tenant tidak aktif", extensions={"code": "TENANT_SUSPENDED"}
+            )
+
+        import secrets
+
+        engine = auth_owner_engine(row.db_name)  # owner conn (controlled bypass + audit)
+        user_id = uuid.uuid4()
+        with engine.begin() as conn:
+            code_row = conn.execute(
+                sa_text(
+                    "SELECT organization_id, school_id, role, target_id, status "
+                    "FROM activation_codes WHERE code = :c"
+                ),
+                {"c": code.strip().upper()},
+            ).first()
+            if code_row is None:
+                raise strawberry.exceptions.GraphQLError(
+                    "kode tidak valid", extensions={"code": "NOT_FOUND"}
+                )
+            org_id, school_id, role, target_id, status = code_row
+
+            if status != "unused":
+                raise strawberry.exceptions.GraphQLError(
+                    "kode sudah dipakai", extensions={"code": "CONFLICT"}
+                )
+
+            email_norm = email.strip().lower()
+            dup = conn.execute(
+                sa_text("SELECT 1 FROM users WHERE organization_id = :o AND email = :e"),
+                {"o": str(org_id), "e": email_norm},
+            ).scalar()
+            if dup:
+                raise strawberry.exceptions.GraphQLError(
+                    "email sudah digunakan", extensions={"code": "CONFLICT"}
+                )
+            fullname = full_name or "Pengguna Baru"
+            from argon2 import PasswordHasher as _Argon2Ph
+
+            pw_hash = _Argon2Ph().hash(password)
+
+            if role != "student":
+                conn.execute(
+                    sa_text(
+                        "INSERT INTO users (id, organization_id, email, password_hash, full_name, phone) "
+                        "VALUES (:id, :o, :e, :h, :n, :p)"
+                    ),
+                    {"id": user_id, "o": str(org_id), "e": email_norm,
+                     "h": pw_hash, "n": fullname, "p": phone},
+                )
+                conn.execute(
+                    sa_text("UPDATE guardians SET user_id = :u, phone = COALESCE(:p, phone) WHERE id = :id"),
+                    {"u": user_id, "p": phone, "id": str(target_id) if target_id else None},
+                )
+            else:  # student
+                school_id = school_id or conn.execute(
+                    sa_text("SELECT current_school_id FROM students WHERE id = :id"),
+                    {"id": str(target_id)},
+                ).scalar()
+                if school_id is None:
+                    raise strawberry.exceptions.GraphQLError(
+                        "siswa belum ter-enroll — tidak bisa meng-user-kan",
+                        extensions={"code": "PRECONDITION_FAILED"},
+                    )
+                conn.execute(
+                    sa_text(
+                        "INSERT INTO users (id, organization_id, email, password_hash, full_name, phone) "
+                        "VALUES (:id, :o, :e, :h, :n, :p)"
+                    ),
+                    {"id": user_id, "o": str(org_id), "e": email_norm,
+                     "h": pw_hash, "n": fullname, "p": phone},
+                )
+                conn.execute(
+                    sa_text("UPDATE students SET user_id = :u WHERE id = :id"),
+                    {"u": user_id, "id": str(target_id)},
+                )
+            if role == "parent":
+                conn.execute(
+                    sa_text(
+                        "INSERT INTO user_roles (id, organization_id, user_id, school_id, role, granted_by) "
+                        "VALUES (:id, :o, :u, NULL, 'parent', :u)"
+                    ),
+                    {"id": uuid.uuid4(), "o": str(org_id), "u": str(user_id)},
+                )
+            else:
+                if school_id is None:
+                    raise strawberry.exceptions.GraphQLError(
+                        "siswa belum ter-enroll — tidak bisa meng-user-kan",
+                        extensions={"code": "PRECONDITION_FAILED"},
+                    )
+                conn.execute(
+                    sa_text(
+                        "INSERT INTO user_roles (id, organization_id, user_id, school_id, role, granted_by) "
+                        "VALUES (:id, :o, :u, :s, 'student', :u)"
+                    ),
+                    {"id": uuid.uuid4(), "o": str(org_id), "u": str(user_id), "s": school_id},
+                )
+            conn.execute(
+                sa_text(
+                    "UPDATE activation_codes SET user_id = :u, status = 'used', used_at = now() "
+                    "WHERE code = :c"
+                ),
+                {"u": str(user_id), "c": code.strip().upper()},
+            )
+        # audit — TERPISAH dari txn utk FK (users row sudah commit)
+        from app.domains.tenant.services import audit as tenant_audit
+
+        tenant_audit.audit(
+            action="activation.used",
+            actor_user_id=user_id,
+            organization_id=org_id,
+            school_id=school_id,
+            entity_type="activation_codes",
+            after={"role": role, "user_id": str(user_id), "code": code.strip().upper()},
+        )
+        return StudentActivationOK(ok=True, user_id=strawberry.ID(str(user_id)))
+
+    @strawberry.mutation
     async def create_enrollment(
         self, info: "strawberry.Info",
         student_id: strawberry.ID, class_id: strawberry.ID, academic_year_id: strawberry.ID,
@@ -313,10 +570,12 @@ class TenantMutation:
         require_permission(access, Permission.ENROLLMENT_MANAGE)
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            print("DEBUG createEnrollment try class:", class_id, "accessible:", access.accessible_schools)
             cls = (await conn.execute(
                 sa_text("SELECT school_id FROM classes WHERE id = :c"),
                 {"c": str(class_id)},
             )).first()
+            print("DEBUG result:", cls)
             if cls is None:
                 raise strawberry.exceptions.GraphQLError(
                     "kelas tidak ditemukan/out-of-scope",
@@ -353,6 +612,70 @@ class TenantMutation:
             await conn.execute(
                 sa_text("UPDATE students SET current_school_id = :s WHERE id = :id"),
                 {"s": school_id, "id": str(student_id)},
+            )
+            await conn.commit()
+        return True
+
+    @strawberry.mutation
+    async def create_class_subject(
+        self, info: "strawberry.Info", class_id: strawberry.ID,
+        subject_id: strawberry.ID, teacher_id: strawberry.ID | None = None,
+        weekly_hours: int = 2, passing_grade: float | None = None,
+    ) -> bool:
+        """Guard `subject.manage`; validasi class/subject/teacher satu org + teacher role school."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.SUBJECT_MANAGE)
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            advance = await conn.execute(
+                sa_text("SELECT school_id FROM classes WHERE id = :c"),
+                {"c": str(class_id)},
+            )
+            cls = advance.first()
+            print("DEBUG createEnrollment class lookup:", class_id, "→", cls)
+            if cls is None:
+                raise strawberry.exceptions.GraphQLError(
+                    "kelas tidak ditemukan/out-of-scope", extensions={"code": "NOT_FOUND"}
+                )
+            school_id = cls[0]
+            if uuid.UUID(school_id) if not isinstance(school_id, uuid.UUID) else school_id not in access.accessible_schools:
+                raise strawberry.exceptions.GraphQLError(
+                    "kelas di luar scope", extensions={"code": "PERMISSION_DENIED"}
+                )
+
+            subj = (await conn.execute(
+                sa_text("SELECT organization_id FROM subjects WHERE id = :s"),
+                {"s": str(subject_id)},
+            )).first()
+            if subj is None or str(subj[0]) != str(access.organization_id):
+                raise strawberry.exceptions.GraphQLError(
+                    "subject tidak ditemukan/out-of-scope", extensions={"code": "NOT_FOUND"}
+                )
+
+            if teacher_id:
+                tr = (await conn.execute(
+                    sa_text(
+                        "SELECT 1 FROM user_roles "
+                        "WHERE user_id = :u AND school_id = :s AND role = 'teacher' AND is_active"
+                    ),
+                    {"u": str(teacher_id), "s": school_id},
+                )).scalar()
+                if not tr:
+                    raise strawberry.exceptions.GraphQLError(
+                        "teacher tidak memegang role teacher di sekolah itu",
+                        extensions={"code": "PERMISSION_DENIED"},
+                    )
+            await conn.execute(
+                sa_text(
+                    "INSERT INTO class_subjects (id, school_id, class_id, subject_id, teacher_id, weekly_hours, passing_grade) "
+                    "VALUES (:id, :s, :c, :su, :t, :wh, :pg) "
+                    "ON CONFLICT (class_id, subject_id) DO UPDATE "
+                    "SET teacher_id = EXCLUDED.teacher_id, weekly_hours = EXCLUDED.weekly_hours"
+                ),
+                {"id": uuid.uuid4(), "s": school_id, "c": str(class_id),
+                 "su": str(subject_id), "t": str(teacher_id) if teacher_id else None,
+                 "wh": weekly_hours, "pg": passing_grade},
             )
             await conn.commit()
         return True
