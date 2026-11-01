@@ -25,6 +25,10 @@ from argon2 import PasswordHasher
 from app.domains.tenant.services.auth import ph as password_hasher
 
 
+def _pooled_db_name() -> str:
+    return settings().database_url_tenant.rsplit("/", 1)[1].strip()
+
+
 def create_organization(
     name: str,
     subdomain: str,
@@ -86,9 +90,32 @@ def create_organization(
             reason=f"Wizard A — {name} ({plan_code or 'no-plan'})",
             payload={"subdomain": subdomain, "owner_email": owner_email},
         )
+
+        # PC-3: org yang dibuat FastAPI jatuh ke pooled DB — discoverable:
+        # wajib punya catalog row supaya TenantRouter bisa resolve (R10 hybrid).
+        _register_catalog_row(org_id, subdomain, name, owner_email, plan_code or "enterprise")
         return org_id, owner_id, role_id, None
     finally:
         engine.dispose()
+
+
+def _register_catalog_row(org_id, subdomain: str, name: str, owner_email: str, plan_code: str) -> None:
+    from sqlalchemy import create_engine, text as sa_text
+
+    pl = create_engine(settings().database_url_platform)
+    try:
+        with pl.begin() as c:
+            c.execute(
+                sa_text(
+                    "INSERT INTO tenants (id, subdomain, name, db_name, plan_code, status, owner_email, provisioned_at) "
+                    "VALUES (:i, :sd, :n, :db, :p, 'active', :oe, now()) "
+                    "ON CONFLICT (id) DO NOTHING"
+                ),
+                {"i": str(org_id), "sd": subdomain, "n": name,
+                 "db": _pooled_db_name(), "p": plan_code, "oe": owner_email},
+            )
+    finally:
+        pl.dispose()
 
 
 def create_school(

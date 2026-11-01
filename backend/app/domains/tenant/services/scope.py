@@ -10,13 +10,12 @@ from contextlib import asynccontextmanager
 from typing import AsyncIterator
 from uuid import UUID
 
-from sqlalchemy import create_engine, text as sa_text
-from sqlalchemy.ext.asyncio import AsyncEngine
-
 from app.core.config import settings
 from app.core.permissions import ORG_LEVEL_ROLES
 from app.core.rbac import Context as AuthzContext
 from app.core.rbac import UserRoleRow
+from sqlalchemy import create_engine, text as sa_text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 def owner_engine():
@@ -26,9 +25,10 @@ def owner_engine():
 class Access:
     """Pasca-login identitas + scope; authz = rbac.Context (permissions union)."""
 
-    def __init__(self, user_id, organization_id, roles, roles_rows, org_schools) -> None:
+    def __init__(self, user_id, organization_id, roles, roles_rows, org_schools, db_name: str | None = None) -> None:
         self.user_id = user_id
         self.organization_id = organization_id
+        self.db_name = db_name
         self.roles: list[str] = roles
         self.authz = AuthzContext(user_id=user_id, organization_id=organization_id, user_roles=roles_rows)
         # org-level role → scope semua sekolah org; school-level → sekolahnya saja
@@ -51,9 +51,21 @@ class Access:
         return any(r in ORG_LEVEL_ROLES for r in self.roles)
 
 
-def compute_access(user_id: UUID, organization_id: UUID) -> Access:
+def owner_engine_for(db_name: str | None = None):
+    """Owner engine untuk tenant DB tertentu (provisioning/auth bootstrap).
+
+    None = pooled `edulink_tenant` (dev/QA + template master)."""
+    base = settings().migration_url_tenant
+    if db_name is None:
+        return create_engine(base)
+    return create_engine(f"{base.rsplit('/', 1)[0]}/{db_name}")
+
+
+def compute_access(
+    user_id: UUID, organization_id: UUID, db_name: str | None = None
+) -> Access:
     """Bootstrap per request (owner conn; Redis cache menyusul Fase 2)."""
-    engine = owner_engine()
+    engine = owner_engine_for(db_name)
     try:
         with engine.connect() as conn:
             roles_rows = [
@@ -86,6 +98,7 @@ def compute_access(user_id: UUID, organization_id: UUID) -> Access:
             roles=[row.role for row in roles_rows],
             roles_rows=roles_rows,
             org_schools=org_schools,
+            db_name=db_name,
         )
     finally:
         engine.dispose()

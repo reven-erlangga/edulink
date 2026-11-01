@@ -37,11 +37,17 @@ class TokenPair:
     organization_id: uuid.UUID
 
 
-def _owner_engine():
-    # Kredensial owner dipakai untuk bootstrap auth reads (sebelum context RLS
-    # terpasang). Ada catatan jarak: dipakai SEKALI per login/refresh, bukan
-    # per request; Redis cache menyusul Fase 2.
-    return create_engine(settings().migration_url_tenant)
+def _owner_engine(db_name: str | None = None):
+    """Owner engine untuk tenant DB — PC-3: resolve per-db via TenantRouter.
+
+    None = pooled `edulink_tenant` (dev/QA/template)."""
+    from app.domains.tenant.services.scope import owner_engine_for
+
+    return owner_engine_for(db_name)
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def _issue_access(user_id: uuid.UUID, organization_id: uuid.UUID) -> str:
@@ -82,10 +88,35 @@ async def login(
     device: str | None,
     ip: str | None,
     user_agent: str | None,
-) -> TokenPair:  # noqa: C901
-    """Login — kembalikan access + refresh mengatur session row baru."""
+) -> TokenPair:
+    """Login — treat subdomain sebagai routing key (catalog `tenants`).
+
+    Tanpa subdomain = pooled `edulink_tenant` (dev fallback + hybrid R10)."""
     email = op_arg_email.strip().lower()
-    engine = _owner_engine()
+
+    db_name: str | None = None
+    if op_subdomain is not None:
+        from app.db.tenant_router import (
+            router as tenant_router,
+            TenantInactiveError,
+            TenantNotFoundError,
+        )
+
+        try:
+            row = await tenant_router.catalog.get_by_subdomain(op_subdomain.strip().lower())
+        except TenantNotFoundError as t:
+            raise AuthError(
+                f"subdomain `{op_subdomain}` tidak terdaftar", code="TENANT_NOT_FOUND"
+            ) from t
+        except TenantInactiveError as t:
+            raise AuthError(f"tenant `{op_subdomain}` tidak aktif", code="TENANT_SUSPENDED") from t
+        if row is None or not row.is_active:
+            raise AuthError(
+                f"tenant `{op_subdomain}` tidak aktif", code="TENANT_SUSPENDED"
+            )
+        db_name = row.db_name
+
+    engine = _owner_engine(db_name)
     try:
         with engine.begin() as conn:
             row = (
@@ -138,7 +169,36 @@ async def login(
         engine.dispose()
 
 
-async def refresh(op_refresh_token: str, device: str | None, ip: str | None, user_agent: str | None) -> TokenPair:
+async def refresh(
+    op_refresh_token: str,
+    subdomain: str | None,
+    device: str | None,
+    ip: str | None,
+    user_agent: str | None,
+) -> TokenPair:
+    """Rotate: validasi → revoke baris lama (rotated_from=parent) → pair baru.
+
+    Reuse token yang sudah rotated → revoke SEMUA session user.
+    Routing: subdomain (katalog) → db; None → pooled fallback."""
+    from app.db.tenant_router import (
+        router as tenant_router,
+        TenantInactiveError,
+        TenantNotFoundError,
+    )
+
+    db_name: str | None = None
+    if subdomain is not None:
+        try:
+            row = await tenant_router.catalog.get_by_subdomain(subdomain.strip().lower())
+        except TenantNotFoundError as t:
+            raise AuthError("subdomain tidak terdaftar", code="TENANT_NOT_FOUND") from t
+        except TenantInactiveError as t:
+            raise AuthError(f"tenant status={row.status}", code="TENANT_SUSPENDED") from t
+        if row is None or not row.is_active:
+            raise AuthError(f"tenant status={row.status}", code="TENANT_SUSPENDED")
+        db_name = row.db_name
+
+    engine = _owner_engine(db_name)
     """Rotate: validasi → revoke baris lama (rotated_from=parent) → pair baru.
 
     Reuse token yang sudah rotated → revoke SEMUA session user (plans/03 §3.5
@@ -211,7 +271,18 @@ async def refresh(op_refresh_token: str, device: str | None, ip: str | None, use
         engine.dispose()
 
 
-async def logout(op_refresh_token: str) -> None:
+async def logout(op_refresh_token: str, subdomain: str | None = None) -> None:
+    """Revoke 1 session (by refresh hash). Routing seperti refresh."""
+    from app.db.tenant_router import router
+
+    db_name: str | None = None
+    if subdomain is not None:
+        try:
+            row = await router.catalog.get_by_subdomain(subdomain.strip().lower())
+            db_name = row.db_name if row else None
+        except Exception:
+            db_name = None
+    engine = _owner_engine(db_name)
     """Revoke 1 session (by refresh hash). Tanpa verifikasi user — sessionless."""
     engine = _owner_engine()
     try:
@@ -227,7 +298,7 @@ async def logout(op_refresh_token: str) -> None:
         engine.dispose()
 
 
-def revoke_all(user_id: uuid.UUID) -> None:
+def revoke_all(user_id: uuid.UUID, db_name: str | None = None) -> None:
     """R7 (plans/21): unassign role / deactivate → revoke semua session user."""
     engine = _owner_engine()
     try:

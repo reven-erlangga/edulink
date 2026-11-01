@@ -151,7 +151,7 @@ def role_unassign(
         affected = res.rowcount or 0
 
     if affected:
-        revoke_all(target_user_id)  # R7 — session revoke
+        revoke_all(target_user_id, db_name=access.db_name)  # R7 — session revoke
         write_audit(
             action="role.unassign",
             actor_user_id=access.user_id,

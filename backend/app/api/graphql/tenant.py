@@ -13,6 +13,7 @@ from strawberry.fastapi import BaseContext, GraphQLRouter
 
 from app.core.permissions import Permission
 from app.core.rbac import PermissionDenied
+from app.db.tenant_router import TenantInactiveError, TenantNotFoundError, router
 from app.domains.tenant.services import auth as auth_service
 from app.domains.tenant.services import onboarding
 from app.domains.tenant.services.auth import AuthError
@@ -20,7 +21,6 @@ from app.domains.tenant.services.scope import (
     Access,
     compute_access,
     pinned_session,
-    runtime_engine,
     session_factory,
 )
 from app.api.graphql.guards import require_permission
@@ -34,7 +34,7 @@ async def _it_config(ctx: TenantContext):
     from app.services.config_repo import SqlConfigRepo
 
     access = await ctx.authenticate()
-    svc = make_service(SqlConfigRepo(runtime_engine()))
+    svc = make_service(SqlConfigRepo(ctx.db))
     c = Ctx(organization_id=str(access.organization_id))
     assignable = await svc.resolve(c, "school.it_assignable_roles")
     can_manage = await svc.resolve(c, "school.it_can_manage_admins")
@@ -62,10 +62,17 @@ class TenantContext(BaseContext):
     def __init__(self, request: Request) -> None:
         self.request = request
         self.access: Access | None = None
+        self.db = None  # engine tenant aktif (diisi saat authenticate)
 
     def _token(self) -> str | None:
         h = self.request.headers.get("authorization") or ""
         return h[7:] if h.lower().startswith("bearer ") else None
+
+    def subdomain_hint(self) -> str | None:
+        """PC-4: header testing `X-Tenant-Host` — dipakai hanya oleh resolver
+        yang butuh routing tanpa JWT (mis. login dari client)."""
+        v = self.request.headers.get("x-tenant-host")
+        return v.split(".")[0].lower() if v else None
 
     async def authenticate(self) -> Access:
         if self.access is not None:
@@ -73,11 +80,34 @@ class TenantContext(BaseContext):
         token = self._token()
         if token is None:
             raise strawberry.exceptions.GraphQLError(
-                "Autentikasi diperlukan",
-                extensions={"code": "UNAUTHENTICATED"},
+                "Autentikasi diperlukan", extensions={"code": "UNAUTHENTICATED"}
             )
         payload = auth_service.verify_access(token)
-        self.access = compute_access(uuid.UUID(payload["sub"]), uuid.UUID(payload["org"]))
+        org_id = uuid.UUID(payload["org"])
+        # PC-3: catalog resolve → status gating + engine per tenant
+        try:
+            tenant_row = await router.catalog.get_by_id(org_id)
+        except TenantNotFoundError:
+            raise strawberry.exceptions.GraphQLError(
+                "Tenant tidak terdaftar di katalog",
+                extensions={"code": "TENANT_NOT_FOUND"},
+            )
+        except TenantInactiveError as e:
+            raise strawberry.exceptions.GraphQLError(
+                f"Tenant tidak aktif (status={e.status})",
+                extensions={"code": "TENANT_SUSPENDED", "status": e.status},
+            )
+        try:
+            engine = router.acquire_by_row(tenant_row)
+        except TenantInactiveError as e:
+            raise strawberry.exceptions.GraphQLError(
+                f"Tenant tidak aktif (status={e.status})",
+                extensions={"code": "TENANT_SUSPENDED", "status": e.status},
+            )
+        self.db = engine
+        self.access = compute_access(
+            uuid.UUID(payload["sub"]), org_id, db_name=tenant_row.db_name
+        )
         return self.access
 
 
@@ -229,11 +259,14 @@ class TenantMutation:
         return AuthPayload(access_token=pair.access_token, refresh_token=pair.refresh_token)
 
     @strawberry.mutation
-    async def auth_refresh(self, info: "strawberry.Info", refresh_token: str) -> AuthPayload:
+    async def auth_refresh(
+        self, info: "strawberry.Info", refresh_token: str, subdomain: str | None = None
+    ) -> AuthPayload:
         req = info.context.request
         try:
             pair = await auth_service.refresh(
                 refresh_token,
+                subdomain=subdomain,
                 device=req.client.host if req.client else None,
                 ip=req.client.host if req.client else None,
                 user_agent=req.headers.get("user-agent"),
@@ -243,9 +276,11 @@ class TenantMutation:
         return AuthPayload(access_token=pair.access_token, refresh_token=pair.refresh_token)
 
     @strawberry.mutation
-    async def auth_logout(self, info: "strawberry.Info", refresh_token: str) -> bool:
+    async def auth_logout(
+        self, info: "strawberry.Info", refresh_token: str, subdomain: str | None = None
+    ) -> bool:
         try:
-            await auth_service.logout(refresh_token)
+            await auth_service.logout(refresh_token, subdomain=subdomain)
         except AuthError as e:
             raise _auth_error(e) from e
         return True
@@ -261,7 +296,7 @@ class TenantQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.SCHOOL_READ)
-        engine = runtime_engine()
+        engine = ctx.db  # PC-3: engine tenant dari router (bukan global)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             res = await conn.execute(
                 sa_text("SELECT id, name, code FROM schools WHERE is_active ORDER BY name")
