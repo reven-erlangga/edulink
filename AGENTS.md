@@ -193,6 +193,13 @@ directives) and module-resolution problems. Run all three before claiming done.
   **51 test pass** (28 unit + 23 DB e2e).
   Sisa Fase 2: guardian list/detail, import Excel (Arq), timetableSlots,
   config layer untuk passing_grade di class_subjects (config engine), UI.
+- **Fase 2 narrowing jadi (2026-11-02, commit `4105aff`).** `Access.students_scope()`:
+  row-level scope `students` sesuai `08` §8.4/§8.5 — teacher → siswa kelas diajar
+  (class_subjects) ATAU wali (homeroom_teacher_id); student → self; parent → anak
+  via `student_guardians`; org-level/school-staff → all (RLS snapshot menahan);
+  tanpa role cocok → `false` (deny). GraphQL `students` query memakai scope ini.
+  55 test pass.
+  Sisa Fase 2: guardian list/detail, import Excel (Arq), timetableSlots, UI.
 - **Provisioning PC-0/PC-1 jadi (2026-10-31, commit `558d0fe`).** Katalog
   `tenants` + jurnal `tenant_provisioning_jobs` (platform migration `0003`);
   template DB `edulink_tenant_template` (`make template`; schema-clean clone);
