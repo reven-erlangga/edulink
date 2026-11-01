@@ -180,6 +180,19 @@ directives) and module-resolution problems. Run all three before claiming done.
   e2e auth-flow test hijau (login→guard→rotate→reuse→logout). Total test:
   32 passed (DB) / 28 unit. Struktur baru: `app/domains/tenant/services/{auth,scope}.py`,
   `app/api/graphql/{guards,tenant}.py`.
+- **Fase 2 core jadi (2026-11-02, commits `6e457e5`+`195e312`).** Migration
+  `0005_data_master` (curricula, grade_levels, majors, academic_years/semesters,
+  classes/subjects/class_subjects, enrollments, students+current_school_id,
+  guardians/student_guardians, teachers, activation_codes — RLS org & school
+  scope); GraphQL `students` query (scope org/school), `createStudent`,
+  `createEnrollment`, `createGuardian`, **`issueActivationCode` + `activateCode`**
+  (self-service, kode `EDU+token`, parent=org-wide role school NULL — tenant
+  migration `0006` melonggarkan CHECK), `createClassSubject` (upsert + teacher
+  role check school sama); permissions org owner/admin += enrollment/teacher/
+  subject/class.manage; `auth.login` InvalidHashError → BAD_CREDENTIALS.
+  **51 test pass** (28 unit + 23 DB e2e).
+  Sisa Fase 2: guardian list/detail, import Excel (Arq), timetableSlots,
+  config layer untuk passing_grade di class_subjects (config engine), UI.
 - **Provisioning PC-0/PC-1 jadi (2026-10-31, commit `558d0fe`).** Katalog
   `tenants` + jurnal `tenant_provisioning_jobs` (platform migration `0003`);
   template DB `edulink_tenant_template` (`make template`; schema-clean clone);
