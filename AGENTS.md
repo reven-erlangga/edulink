@@ -188,8 +188,17 @@ directives) and module-resolution problems. Run all three before claiming done.
   pertama `yadika` = ACTIVE** (`edulink_org_yadika`, owner login-ready saat
   TenantResolver jadi). Tenant migration `0004` = RLS helper `app_setting_uuid()`/
   `app_accessible_schools()` — missing/'' kontex → deny-by-default 0 row (bukan error).
-  Sisa: PC-2 UI polish · PC-3 TenantResolver di FastAPI · PC-4 DNS dev ·
-  PC-5 billing gates + fan-out.
+  Sisa: PC-2 UI polish · PC-4 DNS dev · PC-5 billing gates + fan-out.
+- **PC-3 jadi (2026-11-02, commit `da83ab8`).** `app/db/tenant_router.py`:
+  TenantCatalog (cache 300s) + TenantRouter engine-LRU per tenant DB;
+  GraphQL authenticate = catalog resolve + status gate (`TENANT_NOT_FOUND` /
+  `TENANT_SUSPENDED`) + context.db; login/refresh/logout routing per subdomain
+  JWT→org; config engine & schools dis-fed engine tenant (bukan global).
+  `onboarding.createOrganization` auto-insert catalog row (hybrid R10, pooled);
+  platform migration `0005`: `tenants.db_name` non-unique (pooled multi-org);
+  `seed_tenants_catalog` backfill. **Test PC-3: login `owner@yadika.sch.id`
+  di DB dedicated-nya sendiri ✓; suspended → 403-like gate ✓; TP11 spoof
+  X-Tenant-Host → engine tetap dari JWT (tanpa leak) ✓. Total 41 passed.**
 - **Fase 1 lanjutan jadi (2026-10-30).** Wizard A (platform):
   `platformLogin` + `createOrganization` (guard `platform.organization.create`,
   superadmin-only; buat org + owner tepat-1 + org settings; audit di
