@@ -1,9 +1,15 @@
 <?php
 
-namespace App\Models;
+namespace App\Models\Platform;
 
+use App\Traits\Common\HasLog;
+use Database\Factories\Platform\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
+use Filament\Models\Contracts\HasAvatar;
+use Filament\Models\Contracts\HasName;
 use Filament\Panel;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -13,15 +19,22 @@ use Illuminate\Notifications\Notifiable;
  * DB ini = `edulink_platform` (bukan tenant!). Skema DIBUAT ALEMBIC — Laravel
  * tidak pernah migrate di sini (migrations default dibuang).
  */
-class PlatformUser extends Authenticatable implements FilamentUser
+class User extends Authenticatable implements FilamentUser, HasAvatar, HasName
 {
-    use Notifiable;
+    /** @use HasFactory<UserFactory> */
+    use HasFactory, HasLog, HasUuids, Notifiable;
 
     protected $table = 'platform_users';
+
+    protected $guarded = [];
 
     protected $keyType = 'string';
 
     public $incrementing = false;
+
+    protected $authPasswordName = 'password_hash';
+
+    protected $rememberTokenName = null;
 
     protected $casts = [
         'is_active' => 'boolean',

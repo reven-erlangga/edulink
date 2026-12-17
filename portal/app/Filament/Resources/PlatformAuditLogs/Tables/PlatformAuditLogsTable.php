@@ -28,7 +28,7 @@ class PlatformAuditLogsTable
                     ->placeholder('—')
                     ->wrap(),
             ])
-            ->sort('created_at', 'desc')
+            ->defaultSort('created_at', 'desc')
             ->recordActions([])  // no edit actions
             ->toolbarActions([]);
     }

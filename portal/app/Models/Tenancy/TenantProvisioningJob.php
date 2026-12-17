@@ -1,9 +1,8 @@
 <?php
 
-namespace App\Models;
+namespace App\Models\Tenancy;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * Journal provisioning — plans/22 §22.3. UNIQUE(tenant_id, step_key);

@@ -7,6 +7,8 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 
 class PlatformUsersTable
@@ -15,31 +17,66 @@ class PlatformUsersTable
     {
         return $table
             ->columns([
-                TextColumn::make('id')
-                    ->label('ID'),
-                TextColumn::make('email')
-                    ->label('Email address')
-                    ->searchable(),
                 TextColumn::make('full_name')
-                    ->searchable(),
-                TextColumn::make('role')
-                    ->searchable(),
-                IconColumn::make('is_active')
-                    ->boolean(),
-                TextColumn::make('last_login_at')
-                    ->dateTime()
+                    ->label('Nama Lengkap')
+                    ->searchable()
+                    ->sortable()
+                    ->weight('bold'),
+
+                TextColumn::make('email')
+                    ->label('Alamat Email')
+                    ->copyable()
+                    ->searchable()
                     ->sortable(),
+
+                TextColumn::make('role')
+                    ->label('Peran Akses')
+                    ->badge()
+                    ->formatStateUsing(fn ($state) => strtoupper($state))
+                    ->color(fn (string $state) => match (strtolower($state)) {
+                        'superadmin' => 'danger',
+                        'admin' => 'warning',
+                        'support' => 'info',
+                        default => 'gray',
+                    })
+                    ->sortable(),
+
+                IconColumn::make('is_active')
+                    ->label('Status Aktif')
+                    ->boolean()
+                    ->sortable(),
+
+                TextColumn::make('last_login_at')
+                    ->label('Terakhir Masuk')
+                    ->dateTime('d/m/Y H:i')
+                    ->placeholder('Belum pernah')
+                    ->sortable(),
+
                 TextColumn::make('created_at')
-                    ->dateTime()
+                    ->label('Dibuat Pada')
+                    ->dateTime('d/m/Y H:i')
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('updated_at')
-                    ->dateTime()
-                    ->sortable()
+
+                TextColumn::make('id')
+                    ->label('UUID Sistem')
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
+            ->defaultSort('created_at', 'desc')
             ->filters([
-                //
+                TernaryFilter::make('is_active')
+                    ->label('Status Akun')
+                    ->placeholder('Semua')
+                    ->trueLabel('Hanya Akun Aktif')
+                    ->falseLabel('Hanya Akun Nonaktif'),
+
+                SelectFilter::make('role')
+                    ->label('Peran Akses')
+                    ->options([
+                        'superadmin' => 'Superadmin',
+                        'admin' => 'Admin',
+                        'support' => 'Support Platform',
+                    ]),
             ])
             ->recordActions([
                 EditAction::make(),

@@ -19,7 +19,7 @@ class CreateTenant extends CreateRecord
         // UUID kita set manual supaya samakan dengan organization id di tenant DB
         $data['id'] = (string) \Illuminate\Support\Str::uuid();
         $data['db_name'] = 'edulink_org_' . $data['subdomain'];
-        $data['status'] = \App\Models\Tenant::STATUS_PROVISIONING;
+        $data['status'] = \App\Models\Tenancy\Tenant\Tenant::STATUS_PROVISIONING;
         $data['provisioning_started_at'] = now();
         $this->ownerPassword = $data['owner_password'];
         unset($data['owner_password']); // tidak tersimpan di tenants table

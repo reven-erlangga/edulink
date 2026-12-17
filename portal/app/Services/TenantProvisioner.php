@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
-use App\Models\Tenant;
-use App\Models\TenantProvisioningJob;
+use App\Models\Tenancy\Tenant\Tenant;
+use App\Models\Tenancy\TenantProvisioningJob;
 use App\Services\TenantBilling;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;

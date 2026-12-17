@@ -18,6 +18,9 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
+use Nagi\FilamentDaisyUiThemes\FilamentDaisyUiThemesPlugin;
+use Bjanczak\FilamentFlexFields\FilamentFlexFieldsPlugin;
+use App\Filament\Pages\Auth\EditProfile;
 
 class AdminPanelProvider extends PanelProvider
 {
@@ -27,9 +30,25 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
+            ->brandName('Edulink Platform')
             ->login()
-            ->colors([
-                'primary' => Color::Amber,
+            ->profile(EditProfile::class, isSimple: false)
+            ->navigationGroups([
+                \Filament\Navigation\NavigationGroup::make()
+                    ->label('Klien & Tenancy'),
+                \Filament\Navigation\NavigationGroup::make()
+                    ->label('Monetisasi & Paket'),
+                \Filament\Navigation\NavigationGroup::make()
+                    ->label('Akses & Tim'),
+                \Filament\Navigation\NavigationGroup::make()
+                    ->label('Keamanan & Tata Kelola'),
+            ])
+            ->plugins([
+                FilamentDaisyUiThemesPlugin::make()
+                    ->allThemes()
+                    ->defaultTheme('nord')
+                    ->themeSwitcher(false),
+                FilamentFlexFieldsPlugin::make(),
             ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
@@ -38,8 +57,8 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
             ->widgets([
+                \App\Filament\Widgets\PlatformStatsOverviewWidget::class,
                 AccountWidget::class,
-                FilamentInfoWidget::class,
             ])
             ->middleware([
                 EncryptCookies::class,

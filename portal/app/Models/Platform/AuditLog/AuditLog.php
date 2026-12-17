@@ -1,16 +1,18 @@
 <?php
 
-namespace App\Models;
+namespace App\Models\Platform\AuditLog;
 
+use App\Models\Platform\AuditLog\Concerns\HasRelation;
 use Illuminate\Database\Eloquent\Model;
-use App\Models\PlatformUser;
 
 /**
  * Audit portal — `platform_audit_logs` (plans/04/§10.5). Append-only;
  * SUPERADMIN CRUD via Filament = read-only (tidak ada edit/delete actions).
  */
-class PlatformAuditLog extends Model
+class AuditLog extends Model
 {
+    use HasRelation;
+
     protected $table = 'platform_audit_logs';
 
     protected $guarded = [];
@@ -25,9 +27,4 @@ class PlatformAuditLog extends Model
         'created_at' => 'datetime',
         'payload' => 'array',
     ];
-
-    public function actor()
-    {
-        return $this->belongsTo(PlatformUser::class, 'actor_platform_user_id');
-    }
 }

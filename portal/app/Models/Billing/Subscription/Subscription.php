@@ -1,8 +1,9 @@
 <?php
 
-namespace App\Models;
+namespace App\Models\Billing\Subscription;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 
 /**
  * Langganan tenant — plans/22 §22.3 (PC-5). Skema dari migration platform 0006.
@@ -28,7 +29,7 @@ class Subscription extends Model
     {
         static::creating(function ($m) {
             // id uuid — tidak auto dari postgres (migration id tanpa default)
-            $m->id = $m->id ?? (string) \Illuminate\Support\Str::uuid();
+            $m->id = $m->id ?? (string) Str::uuid();
         });
     }
 }

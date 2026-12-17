@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Tenant;
+use App\Models\Tenancy\Tenant\Tenant;
 use App\Services\TenantProvisioner;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
@@ -26,7 +26,7 @@ class TenantProvisionCommand extends Command
         $plan = $this->option('plan');
 
         // resolve plan code
-        $exists = \App\Models\Plan::query()->where('code', $plan)->exists();
+        $exists = \App\Models\Billing\Plan\Plan::query()->where('code', $plan)->exists();
         if (! $exists) {
             $this->error("plan `$plan` tidak ditemukan di DB platform");
             return self::FAILURE;

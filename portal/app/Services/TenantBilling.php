@@ -2,9 +2,9 @@
 
 namespace App\Services;
 
-use App\Models\Subscription;
-use App\Models\Tenant;
-use App\Models\PlatformAuditLog;
+use App\Models\Billing\Subscription\Subscription;
+use App\Models\Platform\AuditLog\AuditLog;
+use App\Models\Tenancy\Tenant\Tenant;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
@@ -103,7 +103,7 @@ class TenantBilling
         if ($sub) {
             return $sub;
         }
-        $plan = \App\Models\Plan::query()->where('code', $planCode)->first();
+        $plan = \App\Models\Billing\Plan\Plan::query()->where('code', $planCode)->first();
         $trialDays = $plan?->trial_days ?? 14;
         return Subscription::query()->create([
             'tenant_id' => $tenantId,
@@ -130,7 +130,7 @@ class TenantBilling
 
     private function audit(Subscription $sub, string $action, array $payload): void
     {
-        PlatformAuditLog::query()->create([
+        AuditLog::query()->create([
             'id' => (string) Str::uuid(),
             'actor_platform_user_id' => auth()->id(),
             'action' => $action,

@@ -2,7 +2,7 @@
 
 namespace App\Jobs;
 
-use App\Models\Tenant;
+use App\Models\Tenancy\Tenant\Tenant;
 use App\Services\TenantProvisioner;
 use Illuminate\Bus\Queueable;
 use Illuminate\Foundation\Bus\Dispatchable;

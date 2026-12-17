@@ -5,12 +5,14 @@ namespace App\Filament\Resources\PlatformAuditLogs;
 use App\Filament\Resources\PlatformAuditLogs\Pages\ListPlatformAuditLogs;
 use App\Filament\Resources\PlatformAuditLogs\Schemas\PlatformAuditLogInfolist;
 use App\Filament\Resources\PlatformAuditLogs\Tables\PlatformAuditLogsTable;
-use App\Models\PlatformAuditLog;
+use App\Models\Platform\AuditLog\AuditLog;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+
+use UnitEnum;
 
 /**
  * Audit portal — APPEND-ONLY (plans/08 §8.7 / devobs).
@@ -18,11 +20,19 @@ use Filament\Tables\Table;
  */
 class PlatformAuditLogResource extends Resource
 {
-    protected static ?string $model = PlatformAuditLog::class;
+    protected static ?string $model = AuditLog::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShieldCheck;
+    protected static string|UnitEnum|null $navigationGroup = 'Keamanan & Tata Kelola';
 
-    protected static ?string $navigationLabel = 'Audit Platform';
+    protected static ?string $navigationLabel = 'Audit Log Aktivitas';
+
+    protected static ?string $modelLabel = 'Audit Log';
+
+    protected static ?string $pluralModelLabel = 'Audit Log';
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentCheck;
+
+    protected static ?int $navigationSort = 1;
 
     public static function canCreate(): bool
     {
