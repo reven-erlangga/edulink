@@ -1,0 +1,71 @@
+"""Tipe GraphQL feature academics (plans/33) — dipindah verbatim dari `app.api.graphql.tenant`; nama field/tipe GraphQL tidak berubah."""
+from __future__ import annotations
+
+import strawberry
+
+
+@strawberry.type
+class SemesterType:
+    id: strawberry.ID
+    academic_year_id: strawberry.ID
+    name: str
+    is_active: bool
+
+
+@strawberry.type
+class EnrollmentType:
+    id: strawberry.ID
+    student_id: strawberry.ID
+    student_nis: str
+    student_name: str
+    class_id: strawberry.ID
+    class_name: str
+    academic_year_id: strawberry.ID
+    status: str
+
+
+@strawberry.type
+class ClassDetailType:
+    id: strawberry.ID
+    name: str
+    school_id: strawberry.ID
+    academic_year_id: strawberry.ID
+    capacity: int
+    student_count: int
+    homeroom_teacher_name: str | None
+
+
+@strawberry.type
+class ClassType:
+    id: strawberry.ID
+    name: str
+    school_id: strawberry.ID
+    academic_year_id: strawberry.ID
+    capacity: int
+
+
+@strawberry.type
+class SubjectType:
+    id: strawberry.ID
+    code: str
+    name: str
+    is_active: bool
+
+
+@strawberry.type
+class AcademicYearType:
+    id: strawberry.ID
+    name: str
+    is_active: bool
+
+
+@strawberry.type
+class TimetableSlotType:
+    id: strawberry.ID
+    class_id: strawberry.ID
+    subject_id: strawberry.ID | None
+    teacher_id: strawberry.ID | None
+    day_of_week: int
+    start_time: str
+    end_time: str
+    room: str | None

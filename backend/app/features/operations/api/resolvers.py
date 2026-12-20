@@ -1,0 +1,410 @@
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, timezone
+from typing import Any
+
+import strawberry
+from graphql import GraphQLError
+
+from app.api.graphql.guards import require_permission
+from app.core.permissions import Permission
+from app.domains.tenant.services.scope import Access, pinned_session
+from app.features.operations.api.types import (  # noqa: F401
+    ExtracurricularGql,
+    PpdbApplicationGql,
+    StaffAttendanceGql,
+    StaffTaskGql,
+    TeacherDirectoryGql,
+    TeacherLeaveGql,
+)
+from app.features.operations.infrastructure import repository as ops_repo
+from app.services.push import schedule_push
+from app.shared.graphql_ids import gid
+
+
+def _can_manage_tasks(access: Access) -> bool:
+    return bool(set(access.roles) & {"owner", "admin", "principal"})
+
+
+def _task_gql(r: Any) -> StaffTaskGql:
+    return StaffTaskGql(
+        id=strawberry.ID(str(r[0])), title=r[1], description=r[2], task_type=r[3],
+        assignee_user_id=strawberry.ID(str(r[4])), assignee_name=r[5],
+        assigned_by=strawberry.ID(str(r[6])) if r[6] else None, assigned_by_name=r[7],
+        school_id=strawberry.ID(str(r[8])) if r[8] else None,
+        due_date=r[9].isoformat() if r[9] else None, status=r[10],
+        created_at=r[11].isoformat() if r[11] else "", completed_at=r[12].isoformat() if r[12] else None,
+    )
+
+
+@strawberry.type
+class OperationsQuery:
+    @strawberry.field
+    async def ppdb_applications(
+        self, info: strawberry.Info, status: str | None = None
+    ) -> list[PpdbApplicationGql]:
+        ctx = info.context
+        access = await ctx.authenticate()
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            rows = await ops_repo.fetch_ppdb_applications(conn, status)
+        return [
+            PpdbApplicationGql(
+                id=strawberry.ID(str(r[0])),
+                registration_no=r[1],
+                full_name=r[2],
+                nisn=r[3],
+                parent_name=r[4],
+                parent_phone=r[5],
+                previous_school=r[6],
+                target_grade=r[7],
+                status=r[8],
+                created_at=r[9].isoformat(),
+            )
+            for r in rows
+        ]
+    @strawberry.field
+    async def staff_attendances(
+        self, info: strawberry.Info, attendance_date: str | None = None
+    ) -> list[StaffAttendanceGql]:
+        ctx = info.context
+        access = await ctx.authenticate()
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            rows = await ops_repo.fetch_staff_attendances(conn, attendance_date)
+        return [
+            StaffAttendanceGql(
+                id=strawberry.ID(str(r[0])),
+                user_id=strawberry.ID(str(r[1])),
+                attendance_date=r[2].isoformat(),
+                check_in_at=r[3].isoformat() if r[3] else None,
+                check_out_at=r[4].isoformat() if r[4] else None,
+                status=r[5],
+                notes=r[6],
+            )
+            for r in rows
+        ]
+    @strawberry.field
+    async def teacher_directory(self, info: strawberry.Info) -> list[TeacherDirectoryGql]:
+        """Direktori guru ringkas (nama saja) untuk memilih guru pengganti."""
+        ctx = info.context
+        access = await ctx.authenticate()
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            rows = await ops_repo.fetch_teacher_directory(conn)
+        return [TeacherDirectoryGql(id=gid(r[0]), user_id=gid(r[1]), full_name=r[2]) for r in rows]
+    @strawberry.field
+    async def teacher_leaves(self, info: strawberry.Info) -> list[TeacherLeaveGql]:
+        ctx = info.context
+        access = await ctx.authenticate()
+        own_only = "teacher" in set(access.roles) and not (access.has_org_role or set(access.roles) & {"principal", "admin", "owner"})
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            rows = await ops_repo.fetch_teacher_leaves(conn, own_only=own_only, user_id=access.user_id)
+        return [
+            TeacherLeaveGql(
+                id=strawberry.ID(str(r[0])), user_id=strawberry.ID(str(r[1])), teacher_name=r[2],
+                start_date=str(r[3]), end_date=str(r[4]), leave_type=r[5], reason=r[6],
+                substitute_teacher_id=strawberry.ID(str(r[7])) if r[7] else None,
+                substitute_name=r[8], status=r[9], created_at=r[10].isoformat() if r[10] else "",
+            )
+            for r in rows
+        ]
+    @strawberry.field
+    async def extracurriculars(self, info: strawberry.Info) -> list[ExtracurricularGql]:
+        ctx = info.context
+        access = await ctx.authenticate()
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            rows = await ops_repo.fetch_extracurriculars(conn)
+        return [
+            ExtracurricularGql(
+                id=strawberry.ID(str(r[0])),
+                school_id=strawberry.ID(str(r[1])) if r[1] else None,
+                name=r[2],
+                coach_user_id=strawberry.ID(str(r[3])) if r[3] else None,
+                schedule=r[4], description=r[5],
+                created_at=r[6].isoformat() if r[6] else "",
+            )
+            for r in rows
+        ]
+    @strawberry.field
+    async def staff_tasks(self, info: strawberry.Info) -> list[StaffTaskGql]:
+        """Tugas Saya: manajer (owner/admin/principal) melihat semua tugas sekolah;
+        guru melihat tugas yang di-assign kepadanya."""
+        ctx = info.context
+        access = await ctx.authenticate()
+        manager = _can_manage_tasks(access)
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            rows = await ops_repo.fetch_staff_tasks(conn, manager=manager, user_id=access.user_id)
+        return [_task_gql(r) for r in rows]
+    @strawberry.field
+    async def my_tasks(self, info: strawberry.Info) -> list[StaffTaskGql]:
+        ctx = info.context
+        access = await ctx.authenticate()
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            rows = await ops_repo.fetch_my_staff_tasks(conn, access.user_id)
+        return [_task_gql(r) for r in rows]
+
+
+@strawberry.type
+class OperationsMutation:
+    @strawberry.mutation
+    async def submit_ppdb_application(
+        self,
+        info: strawberry.Info,
+        school_id: strawberry.ID,
+        full_name: str,
+        parent_name: str,
+        parent_phone: str,
+        nisn: str | None = None,
+        previous_school: str | None = None,
+        target_grade: str | None = None,
+    ) -> PpdbApplicationGql:
+        ctx = info.context
+        access = await ctx.authenticate()
+        pid = uuid.uuid4()
+        reg_no = f"PPDB-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{str(pid)[:6].upper()}"
+        now = datetime.now(timezone.utc)
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            await ops_repo.insert_ppdb_application(
+                conn, application_id=pid, school_id=school_id, registration_no=reg_no,
+                full_name=full_name, nisn=nisn, parent_name=parent_name,
+                parent_phone=parent_phone, previous_school=previous_school,
+                target_grade=target_grade,
+            )
+            await conn.commit()
+        return PpdbApplicationGql(
+            id=strawberry.ID(str(pid)),
+            registration_no=reg_no,
+            full_name=full_name,
+            nisn=nisn,
+            parent_name=parent_name,
+            parent_phone=parent_phone,
+            previous_school=previous_school,
+            target_grade=target_grade,
+            status="submitted",
+            created_at=now.isoformat(),
+        )
+    @strawberry.mutation
+    async def update_ppdb_status(
+        self, info: strawberry.Info, application_id: strawberry.ID, status: str
+    ) -> bool:
+        ctx = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.STUDENT_UPDATE)
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            await ops_repo.update_ppdb_status(conn, application_id, status)
+            await conn.commit()
+        return True
+    @strawberry.mutation
+    async def record_staff_attendance(
+        self,
+        info: strawberry.Info,
+        school_id: strawberry.ID,
+        attendance_date: str,
+        status: str = "present",
+        is_checkout: bool = False,
+        notes: str | None = None,
+    ) -> StaffAttendanceGql:
+        ctx = info.context
+        access = await ctx.authenticate()
+        now = datetime.now(timezone.utc)
+        d = date.fromisoformat(attendance_date)
+        sid = uuid.uuid4()
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            if is_checkout:
+                row = await ops_repo.checkout_staff_attendance(
+                    conn, school_id=school_id, user_id=access.user_id, attendance_date=d, now=now, notes=notes,
+                )
+            else:
+                row = await ops_repo.upsert_staff_attendance(
+                    conn, attendance_id=sid, school_id=school_id, user_id=access.user_id,
+                    attendance_date=d, now=now, status=status, notes=notes,
+                )
+            await conn.commit()
+        return StaffAttendanceGql(
+            id=strawberry.ID(str(row[0])),
+            user_id=strawberry.ID(str(row[1])),
+            attendance_date=row[2].isoformat(),
+            check_in_at=row[3].isoformat() if row[3] else None,
+            check_out_at=row[4].isoformat() if row[4] else None,
+            status=row[5],
+            notes=row[6],
+        )
+    @strawberry.mutation
+    async def create_teacher_leave(
+        self, info: strawberry.Info, school_id: strawberry.ID, start_date: str, end_date: str,
+        leave_type: str = "izin", reason: str | None = None, substitute_teacher_id: strawberry.ID | None = None,
+    ) -> TeacherLeaveGql:
+        ctx = info.context
+        access = await ctx.authenticate()
+        try:
+            d1 = date.fromisoformat(start_date)
+            d2 = date.fromisoformat(end_date)
+        except ValueError as exc:
+            raise GraphQLError("Format tanggal harus YYYY-MM-DD", extensions={"code": "BAD_REQUEST"}) from exc
+        if d2 < d1:
+            raise GraphQLError("Tanggal selesai tidak boleh sebelum mulai", extensions={"code": "BAD_REQUEST"})
+        lt = leave_type.strip().lower()
+        if lt not in ("izin", "sakit", "cuti", "dinas"):
+            raise GraphQLError("Jenis izin harus izin|sakit|cuti|dinas", extensions={"code": "BAD_REQUEST"})
+        if uuid.UUID(str(school_id)) not in access.accessible_schools:
+            raise GraphQLError("school out of scope", extensions={"code": "PERMISSION_DENIED"})
+        lid = uuid.uuid4()
+        now = datetime.now(timezone.utc)
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            await ops_repo.insert_teacher_leave(
+                conn, leave_id=lid, school_id=school_id, user_id=access.user_id,
+                start_date=d1, end_date=d2, leave_type=lt,
+                reason=(reason or "").strip() or None,
+                substitute_teacher_id=substitute_teacher_id, now=now,
+            )
+            await conn.commit()
+        from app.domains.tenant.services import audit as _audit
+        _audit.audit(action="teacher_leave.create", actor_user_id=access.user_id, organization_id=access.organization_id,
+                     school_id=uuid.UUID(str(school_id)), entity_type="teacher_leaves", entity_id=lid,
+                     after={"type": lt, "start": start_date, "end": end_date})
+        return TeacherLeaveGql(
+            id=strawberry.ID(str(lid)), user_id=strawberry.ID(str(access.user_id)), teacher_name=None,
+            start_date=start_date, end_date=end_date, leave_type=lt, reason=(reason or "").strip() or None,
+            substitute_teacher_id=substitute_teacher_id, substitute_name=None, status="requested",
+            created_at=now.isoformat(),
+        )
+    @strawberry.mutation
+    async def create_extracurricular(
+        self, info: strawberry.Info, name: str, school_id: strawberry.ID | None = None,
+        schedule: str | None = None, description: str | None = None,
+        coach_user_id: strawberry.ID | None = None,
+    ) -> ExtracurricularGql:
+        ctx = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.ASSESSMENT_WRITE)
+        if not name.strip():
+            raise GraphQLError("Nama ekstrakurikuler wajib diisi", extensions={"code": "BAD_REQUEST"})
+        coach = str(coach_user_id) if coach_user_id else str(access.user_id)
+        if coach != str(access.user_id) and not _can_manage_tasks(access):
+            raise GraphQLError("hanya kepsek/admin yang bisa menunjuk ketua ekstrakurikuler", extensions={"code": "PERMISSION_DENIED"})
+        sc = None
+        if school_id:
+            if uuid.UUID(str(school_id)) not in access.accessible_schools:
+                raise GraphQLError("school out of scope", extensions={"code": "PERMISSION_DENIED"})
+            sc = str(school_id)
+        elif access.accessible_schools:
+            sc = str(next(iter(access.accessible_schools)))
+        eid = uuid.uuid4()
+        now = datetime.now(timezone.utc)
+        push_subs: list[dict[str, Any]] = []
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            await ops_repo.insert_extracurricular(
+                conn, extracurricular_id=eid, school_id=sc, name=name.strip(),
+                coach_user_id=coach, schedule=(schedule or "").strip() or None,
+                description=(description or "").strip() or None, now=now,
+            )
+            if coach != str(access.user_id):
+                task_title = f"Ketua Ekstrakurikuler: {name.strip()}"
+                tid = uuid.uuid4()
+                await ops_repo.insert_extracurricular_head_task(
+                    conn, task_id=tid, organization_id=access.organization_id, school_id=sc,
+                    title=task_title,
+                    description=(description or "").strip() or f"Menjadi ketua/pembina {name.strip()}.",
+                    assignee_user_id=coach, assigned_by=str(access.user_id), now=now,
+                )
+                await ops_repo.insert_task_notification(
+                    conn, notification_id=uuid.uuid4(), organization_id=access.organization_id,
+                    school_id=sc, user_id=coach, title=f"Tugas baru: {task_title}",
+                    body=f"Anda ditunjuk sebagai ketua ekstrakurikuler {name.strip()}.",
+                )
+                push_subs = await ops_repo.fetch_push_subscriptions(conn, coach)
+            await conn.commit()
+        if coach != str(access.user_id):
+            schedule_push(push_subs, f"Tugas baru: Ketua Ekstrakurikuler: {name.strip()}",
+                          f"Anda ditunjuk sebagai ketua ekstrakurikuler {name.strip()}.", "/tasks")
+        from app.domains.tenant.services import audit as _audit
+        _audit.audit(action="extracurricular.create", actor_user_id=access.user_id, organization_id=access.organization_id,
+                     entity_type="extracurriculars", entity_id=eid, after={"name": name.strip()})
+        return ExtracurricularGql(
+            id=strawberry.ID(str(eid)), school_id=strawberry.ID(sc) if sc else None, name=name.strip(),
+            coach_user_id=strawberry.ID(coach), schedule=(schedule or "").strip() or None,
+            description=(description or "").strip() or None, created_at=now.isoformat(),
+        )
+    @strawberry.mutation
+    async def assign_staff_task(
+        self, info: strawberry.Info, assignee_user_id: strawberry.ID, task_type: str, title: str,
+        description: str | None = None, school_id: strawberry.ID | None = None,
+        due_date: str | None = None,
+    ) -> StaffTaskGql:
+        """Kepsek/admin/owner menugaskan guru: ketua ekstrakurikuler, guru piket, dll."""
+        ctx = info.context
+        access = await ctx.authenticate()
+        if not _can_manage_tasks(access):
+            raise GraphQLError("hanya kepsek/admin yang bisa memberi tugas", extensions={"code": "PERMISSION_DENIED"})
+        if not title.strip():
+            raise GraphQLError("Judul tugas wajib diisi", extensions={"code": "BAD_REQUEST"})
+        sc = None
+        if school_id:
+            if uuid.UUID(str(school_id)) not in access.accessible_schools:
+                raise GraphQLError("school out of scope", extensions={"code": "PERMISSION_DENIED"})
+            sc = str(school_id)
+        elif access.accessible_schools:
+            sc = str(next(iter(access.accessible_schools)))
+        tid = uuid.uuid4()
+        now = datetime.now(timezone.utc)
+        due = None
+        if due_date:
+            try:
+                due = date.fromisoformat(due_date)
+            except ValueError as exc:
+                raise GraphQLError("tanggal tidak valid", extensions={"code": "BAD_REQUEST"}) from exc
+        tt = (task_type or "general").strip().lower()[:40]
+        push_subs: list[dict[str, Any]] = []
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            target = await ops_repo.fetch_task_user_in_org(conn, assignee_user_id, access.organization_id)
+            if target is None:
+                raise GraphQLError("guru tidak ditemukan di organisasi ini", extensions={"code": "NOT_FOUND"})
+            await ops_repo.insert_staff_task(
+                conn, task_id=tid, organization_id=access.organization_id, school_id=sc,
+                title=title.strip(), description=(description or "").strip() or None, task_type=tt,
+                assignee_user_id=assignee_user_id, assigned_by=access.user_id, due_date=due, now=now,
+            )
+            await ops_repo.insert_task_notification(
+                conn, notification_id=uuid.uuid4(), organization_id=access.organization_id,
+                school_id=sc, user_id=str(assignee_user_id), title=f"Tugas baru: {title.strip()}",
+                body=(description or "").strip() or f"Anda ditugaskan sebagai {title.strip()}.",
+            )
+            push_subs = await ops_repo.fetch_push_subscriptions(conn, assignee_user_id)
+            row = await ops_repo.fetch_staff_task_by_id(conn, tid)
+            await conn.commit()
+        schedule_push(push_subs, f"Tugas baru: {title.strip()}",
+                      (description or "").strip() or f"Anda ditugaskan sebagai {title.strip()}.", "/tasks")
+        from app.domains.tenant.services import audit as _audit
+        _audit.audit(action="staff_task.assign", actor_user_id=access.user_id, organization_id=access.organization_id,
+                     entity_type="staff_tasks", entity_id=tid, after={"assignee": str(assignee_user_id), "type": tt})
+        return _task_gql(row)
+    @strawberry.mutation
+    async def update_staff_task_status(
+        self, info: strawberry.Info, task_id: strawberry.ID, status: str,
+    ) -> StaffTaskGql:
+        ctx = info.context
+        access = await ctx.authenticate()
+        if status not in {"assigned", "in_progress", "done"}:
+            raise GraphQLError("status tidak valid", extensions={"code": "BAD_REQUEST"})
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            cur = await ops_repo.fetch_task_for_update(conn, task_id)
+            if cur is None:
+                raise GraphQLError("tugas tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            if str(cur[0]) != str(access.user_id) and not _can_manage_tasks(access):
+                raise GraphQLError("tidak boleh mengubah tugas ini", extensions={"code": "PERMISSION_DENIED"})
+            await ops_repo.update_staff_task_status(conn, task_id, status)
+            row = await ops_repo.fetch_staff_task_by_id(conn, task_id)
+            await conn.commit()
+        return _task_gql(row)
+    @strawberry.mutation
+    async def delete_staff_task(self, info: strawberry.Info, task_id: strawberry.ID) -> bool:
+        ctx = info.context
+        access = await ctx.authenticate()
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            cur = await ops_repo.fetch_task_for_delete(conn, task_id)
+            if cur is None:
+                raise GraphQLError("tugas tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            if str(cur[0] or "") != str(access.user_id) and not _can_manage_tasks(access):
+                raise GraphQLError("tidak boleh menghapus tugas ini", extensions={"code": "PERMISSION_DENIED"})
+            await ops_repo.delete_staff_task(conn, task_id)
+            await conn.commit()
+        return True

@@ -1,0 +1,372 @@
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+import strawberry
+from graphql import GraphQLError
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from app.api.graphql.guards import require_permission
+from app.core.permissions import Permission
+from app.domains.tenant.services.scope import pinned_session
+from app.features.school_settings.api.types import (  # noqa: F401
+    AttendanceGeofenceGql,
+    AttendanceVoiceConsentGql,
+    ConfigSettingType,
+    GeofenceClassGql,
+)
+from app.features.school_settings.infrastructure import repository as repo
+from app.shared.graphql_ids import gid
+
+
+async def _fetch_geofence_payload(conn: AsyncConnection, school_id: str) -> AttendanceGeofenceGql:
+    sch = await repo.fetch_school_geofence(conn, school_id)
+    if sch is None:
+        raise GraphQLError("sekolah tidak ditemukan", extensions={"code": "NOT_FOUND"})
+    rows = await repo.fetch_school_classes(conn, school_id)
+    return AttendanceGeofenceGql(
+        school_id=gid(sch["id"]), school_name=sch["name"],
+        latitude=float(sch["latitude"]) if sch["latitude"] is not None else None,
+        longitude=float(sch["longitude"]) if sch["longitude"] is not None else None,
+        radius_m=int(sch["geofence_radius_m"]) if sch["geofence_radius_m"] is not None else None,
+        classes=[GeofenceClassGql(
+            class_id=gid(r["id"]), class_name=r["name"], room_name=r["room_name"],
+            latitude=float(r["latitude"]) if r["latitude"] is not None else None,
+            longitude=float(r["longitude"]) if r["longitude"] is not None else None,
+            radius_m=int(r["geofence_radius_m"]) if r["geofence_radius_m"] is not None else None,
+        ) for r in rows],
+    )
+
+
+@strawberry.type
+class SchoolSettingsQuery:
+    @strawberry.field
+    async def config_settings(
+        self, info: strawberry.Info, school_id: strawberry.ID | None = None
+    ) -> list[ConfigSettingType]:
+        """Registry + nilai effective sesuai konteks (opsional per sekolah)."""
+        ctx = info.context
+        access = await ctx.authenticate()
+        school: str | None = None
+        if school_id is not None:
+            try:
+                sid = uuid.UUID(str(school_id))
+            except ValueError as exc:
+                raise GraphQLError(
+                    "school_id tidak valid", extensions={"code": "BAD_REQUEST"}
+                ) from exc
+            if sid not in access.accessible_schools:
+                raise GraphQLError(
+                    "sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"}
+                )
+            school = str(sid)
+        from app.services.config_repo import SqlConfigRepo
+
+        rows = await SqlConfigRepo(ctx.db).all_effective({
+            "organization_id": str(access.organization_id),
+            "school_id": school,
+        })
+        return [
+            ConfigSettingType(
+                key=r["key"],
+                value_json=json.dumps(r["effective_value"], ensure_ascii=False),
+                scope=r.get("effective_scope") or "default",
+                description=r.get("description"),
+                label=r.get("label") or r["key"],
+                group=r.get("group") or "Umum",
+                value_type=r.get("value_type") or "string",
+                default_value_json=json.dumps(r.get("default_value"), ensure_ascii=False),
+                allowed_values=list(r["allowed_values"]) if r.get("allowed_values") is not None else None,
+                min_value=r.get("min_value"),
+                max_value=r.get("max_value"),
+                scopes=list(r["scope"]) if r.get("scope") is not None else None,
+            )
+            for r in rows
+        ]
+    @strawberry.field
+    async def attendance_geofence_settings(
+        self, info: strawberry.Info, school_id: strawberry.ID
+    ) -> AttendanceGeofenceGql:
+        """Titik geofence sekolah + override kelas untuk panel admin (plans/31 §11.4)."""
+        ctx = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.SCHOOL_CONFIG_UPDATE)
+        try:
+            sid = uuid.UUID(str(school_id))
+        except ValueError as exc:
+            raise GraphQLError("school_id tidak valid", extensions={"code": "BAD_REQUEST"}) from exc
+        if sid not in access.accessible_schools:
+            raise GraphQLError("sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"})
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            return await _fetch_geofence_payload(conn, str(sid))
+    @strawberry.field
+    async def attendance_voice_consent(
+        self, info: strawberry.Info, school_id: strawberry.ID
+    ) -> AttendanceVoiceConsentGql:
+        """Status persetujuan kebijakan suara sekolah (plans/31 Fase 4)."""
+        ctx = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.SCHOOL_CONFIG_UPDATE)
+        try:
+            sid = uuid.UUID(str(school_id))
+        except ValueError as exc:
+            raise GraphQLError("school_id tidak valid", extensions={"code": "BAD_REQUEST"}) from exc
+        if sid not in access.accessible_schools:
+            raise GraphQLError("sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"})
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            row = await repo.fetch_latest_voice_consent(conn, access.organization_id, sid)
+        return AttendanceVoiceConsentGql(
+            school_id=gid(sid), consented=row is not None,
+            policy_version=row["policy_version"] if row else None,
+            accepted_at=row["accepted_at"].isoformat() if row and row["accepted_at"] else None,
+        )
+
+
+@strawberry.type
+class SchoolSettingsMutation:
+    @strawberry.mutation
+    async def set_config_setting(
+        self,
+        info: strawberry.Info,
+        key: str,
+        value_json: str,
+        scope_type: str = "organization",
+        school_id: strawberry.ID | None = None,
+    ) -> ConfigSettingType:
+        """Simpan override config level organisasi atau sekolah (plans/17)."""
+        from app.services.config import ConfigError, _coerce
+
+        ctx = info.context
+        access = await ctx.authenticate()
+        scope = (scope_type or "organization").strip()
+        if scope not in ("organization", "school"):
+            raise GraphQLError(
+                "scope harus organization atau school", extensions={"code": "BAD_REQUEST"}
+            )
+        require_permission(
+            access,
+            Permission.ORG_CONFIG_UPDATE if scope == "organization" else Permission.SCHOOL_CONFIG_UPDATE,
+        )
+        sid: uuid.UUID | None = None
+        if scope == "school":
+            if school_id is None:
+                raise GraphQLError(
+                    "school_id wajib untuk scope school", extensions={"code": "BAD_REQUEST"}
+                )
+            try:
+                sid = uuid.UUID(str(school_id))
+            except ValueError as exc:
+                raise GraphQLError(
+                    "school_id tidak valid", extensions={"code": "BAD_REQUEST"}
+                ) from exc
+            if sid not in access.accessible_schools:
+                raise GraphQLError(
+                    "sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"}
+                )
+        try:
+            raw_value = json.loads(value_json)
+        except (TypeError, ValueError) as exc:
+            raise GraphQLError(
+                "value_json harus JSON yang valid", extensions={"code": "BAD_REQUEST"}
+            ) from exc
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            reg = await repo.fetch_config_registry(conn, key)
+            if reg is None:
+                raise GraphQLError(
+                    f"key `{key}` tidak terdaftar", extensions={"code": "NOT_FOUND"}
+                )
+            allowed_scopes = list(reg["scope"] or [])
+            if scope not in allowed_scopes:
+                raise GraphQLError(
+                    f"scope `{scope}` tidak mengizinkan key ini (scope: {allowed_scopes})",
+                    extensions={"code": "BAD_REQUEST"},
+                )
+            try:
+                parsed = _coerce(
+                    reg["value_type"],
+                    raw_value,
+                    list(reg["allowed_values"]) if reg["allowed_values"] is not None else None,
+                    reg["min_value"],
+                    reg["max_value"],
+                )
+            except ConfigError as exc:
+                raise GraphQLError(
+                    str(exc), extensions={"code": "BAD_REQUEST"}
+                ) from exc
+            value_text = json.dumps(parsed, ensure_ascii=False)
+            params = {
+                "k": key, "st": scope, "org": str(access.organization_id),
+                "sid": str(sid) if sid else None, "v": value_text, "u": str(access.user_id),
+            }
+            updated = await repo.update_config_override(conn, params)
+            if updated is None:
+                await repo.insert_config_override(conn, params)
+            await conn.commit()
+        from app.domains.tenant.services import audit as _audit
+
+        audit_after: dict[str, Any] = {"key": key, "scope": scope}
+        if not reg["is_sensitive"]:
+            audit_after["value"] = parsed
+        _audit.audit(
+            action="config.update",
+            actor_user_id=access.user_id,
+            organization_id=access.organization_id,
+            school_id=sid,
+            entity_type="config_overrides",
+            after=audit_after,
+        )
+        return ConfigSettingType(
+            key=key,
+            value_json=json.dumps(parsed, ensure_ascii=False),
+            scope=scope,
+            description=reg["description"],
+            label=reg["label"] or key,
+            group=reg["group"] or "Umum",
+            value_type=reg["value_type"],
+            default_value_json=json.dumps(reg["default_value"], ensure_ascii=False),
+            allowed_values=list(reg["allowed_values"]) if reg["allowed_values"] is not None else None,
+            min_value=reg["min_value"],
+            max_value=reg["max_value"],
+            scopes=allowed_scopes,
+        )
+    @strawberry.mutation
+    async def set_school_geofence(
+        self, info: strawberry.Info, school_id: strawberry.ID,
+        latitude: float | None = None, longitude: float | None = None,
+        radius_m: int | None = None,
+    ) -> AttendanceGeofenceGql:
+        ctx = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.SCHOOL_CONFIG_UPDATE)
+        from app.domains.tenant.services.geo import valid_coordinates
+
+        try:
+            sid = uuid.UUID(str(school_id))
+        except ValueError as exc:
+            raise GraphQLError("school_id tidak valid", extensions={"code": "BAD_REQUEST"}) from exc
+        if sid not in access.accessible_schools:
+            raise GraphQLError("sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"})
+        if (latitude is None) != (longitude is None):
+            raise GraphQLError(
+                "latitude dan longitude harus diisi bersamaan atau dikosongkan", extensions={"code": "BAD_REQUEST"})
+        if latitude is not None and not valid_coordinates(latitude, longitude):
+            raise GraphQLError("Koordinat tidak valid", extensions={"code": "BAD_REQUEST"})
+        if radius_m is not None and not (10 <= int(radius_m) <= 5000):
+            raise GraphQLError("radius_m harus 10–5000", extensions={"code": "BAD_REQUEST"})
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            exists = await repo.school_exists(conn, str(sid))
+            if exists is None:
+                raise GraphQLError("sekolah tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            await repo.update_school_geofence(
+                conn, latitude=latitude, longitude=longitude,
+                radius_m=int(radius_m) if radius_m is not None else None, school_id=str(sid),
+            )
+            await conn.commit()
+        from app.domains.tenant.services import audit as _audit
+        _audit.audit(
+            action="attendance.geofence.update", actor_user_id=access.user_id,
+            organization_id=access.organization_id, school_id=sid,
+            entity_type="schools", entity_id=sid,
+            after={"scope": "school", "has_point": latitude is not None, "radius_m": radius_m},
+        )
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            return await _fetch_geofence_payload(conn, str(sid))
+    @strawberry.mutation
+    async def set_class_geofence(
+        self, info: strawberry.Info, class_id: strawberry.ID,
+        room_name: str | None = None,
+        latitude: float | None = None, longitude: float | None = None,
+        radius_m: int | None = None,
+    ) -> GeofenceClassGql:
+        ctx = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.SCHOOL_CONFIG_UPDATE)
+        from app.domains.tenant.services.geo import valid_coordinates
+
+        try:
+            cid = uuid.UUID(str(class_id))
+        except ValueError as exc:
+            raise GraphQLError("class_id tidak valid", extensions={"code": "BAD_REQUEST"}) from exc
+        if (latitude is None) != (longitude is None):
+            raise GraphQLError(
+                "latitude dan longitude harus diisi bersamaan atau dikosongkan", extensions={"code": "BAD_REQUEST"})
+        if latitude is not None and not valid_coordinates(latitude, longitude):
+            raise GraphQLError("Koordinat tidak valid", extensions={"code": "BAD_REQUEST"})
+        if radius_m is not None and not (10 <= int(radius_m) <= 5000):
+            raise GraphQLError("radius_m harus 10–5000", extensions={"code": "BAD_REQUEST"})
+        room = (room_name or "").strip()[:120] or None
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            cls = await repo.fetch_class_for_geofence(conn, str(cid))
+            if cls is None or uuid.UUID(str(cls["school_id"])) not in access.accessible_schools:
+                raise GraphQLError("kelas tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            await repo.update_class_geofence(
+                conn, room=room, latitude=latitude, longitude=longitude,
+                radius_m=int(radius_m) if radius_m is not None else None, class_id=str(cid),
+            )
+            await conn.commit()
+        from app.domains.tenant.services import audit as _audit
+        _audit.audit(
+            action="attendance.geofence.update", actor_user_id=access.user_id,
+            organization_id=access.organization_id, school_id=uuid.UUID(str(cls["school_id"])),
+            entity_type="classes", entity_id=cid,
+            after={"scope": "class", "has_point": latitude is not None, "radius_m": radius_m},
+        )
+        return GeofenceClassGql(
+            class_id=gid(cid), class_name=cls["name"], room_name=room,
+            latitude=latitude, longitude=longitude, radius_m=int(radius_m) if radius_m is not None else None,
+        )
+    @strawberry.mutation
+    async def record_school_consent(
+        self, info: strawberry.Info, school_id: strawberry.ID, policy_version: str = "v1"
+    ) -> AttendanceVoiceConsentGql:
+        """Catat persetujuan kebijakan privasi suara tingkat sekolah (admin sekolah)."""
+        ctx = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.SCHOOL_CONFIG_UPDATE)
+        try:
+            sid = uuid.UUID(str(school_id))
+        except ValueError as exc:
+            raise GraphQLError("school_id tidak valid", extensions={"code": "BAD_REQUEST"}) from exc
+        if sid not in access.accessible_schools:
+            raise GraphQLError("sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"})
+        pv = (policy_version or "").strip()[:30]
+        if not pv:
+            raise GraphQLError("policy_version wajib diisi", extensions={"code": "BAD_REQUEST"})
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            await repo.insert_school_consent(
+                conn, consent_id=str(uuid.uuid4()), organization_id=access.organization_id,
+                school_id=sid, user_id=access.user_id, policy_version=pv,
+            )
+            await conn.commit()
+        from app.domains.tenant.services import audit as _audit
+        _audit.audit(
+            action="attendance.voice.consent", actor_user_id=access.user_id,
+            organization_id=access.organization_id, school_id=sid,
+            entity_type="schools", entity_id=sid, after={"policy_version": pv},
+        )
+        return AttendanceVoiceConsentGql(
+            school_id=gid(sid), consented=True, policy_version=pv,
+            accepted_at=datetime.now(timezone.utc).isoformat(),
+        )
+    @strawberry.mutation
+    async def record_consent(
+        self,
+        info: strawberry.Info,
+        consent_type: str,
+        policy_version: str,
+        student_id: strawberry.ID | None = None,
+    ) -> bool:
+        ctx = info.context
+        access = await ctx.authenticate()
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            await repo.insert_consent(
+                conn, consent_id=str(uuid.uuid4()), organization_id=access.organization_id,
+                user_id=access.user_id, student_id=student_id,
+                consent_type=consent_type, policy_version=policy_version,
+            )
+            await conn.commit()
+        return True

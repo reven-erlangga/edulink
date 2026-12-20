@@ -4,7 +4,7 @@ require_permission dipanggil di ENTRY resolver, sebelum sana ada query DB.
 Error dibawa ke GraphQL dengan code (extensions) — tidak bocor stack."""
 from __future__ import annotations
 
-from strawberry.exceptions import GraphQLError
+from graphql import GraphQLError
 
 from app.core.permissions import Permission
 from app.domains.tenant.services.scope import Access
