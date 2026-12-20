@@ -16,10 +16,21 @@ dependencies = [
     "argon2-cffi>=23.1",
     "redis>=5.2",
     "python-jose[cryptography]>=3.3",
+    "pywebpush>=2.0",
+    "opentelemetry-api>=1.27",
+    "opentelemetry-sdk>=1.27",
+    "opentelemetry-exporter-otlp-proto-http>=1.27",
+    "opentelemetry-instrumentation-fastapi>=0.48b0",
+    "opentelemetry-instrumentation-system-metrics>=0.48b0",
+    "opentelemetry-instrumentation-logging>=0.48b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.48b0",
+    "faster-whisper>=1.2,<2",
+    "python-multipart>=0.0.9",
+    "boto3>=1.35",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.24", "httpx>=0.28", "mypy>=1.13", "ruff>=0.8"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "pytest-cov>=5", "httpx>=0.28", "mypy>=1.13", "ruff>=0.8"]
 
 [build-system]
 requires = ["setuptools>=75"]
@@ -33,3 +44,28 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_test_loop_scope = "session"
 asyncio_default_fixture_loop_scope = "session"
+markers = [
+    "unit: pure-logic tests without database or network",
+    "integration: database/repository tests (EDULINK_DB_TESTS=1)",
+    "contract: GraphQL schema/API contract tests",
+    "security: authorization, upload, secrets, and PII tests",
+    "slow: tests that are intentionally slow",
+]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["app.shared.*", "app.features.*"]
+strict = true
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+ignore = ["E501"]

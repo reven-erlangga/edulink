@@ -13,8 +13,23 @@ import psycopg
 
 from app.core.config import settings
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-ROLES_SQL = (REPO_ROOT / "db" / "init" / "02-create-roles.sql").read_text()
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = BACKEND_ROOT.parent
+
+
+def _load_roles_sql() -> str:
+    # Monorepo: <repo>/db/init/... — container: <backend>/db/init/...
+    # (Dockerfile menyalin db/init ke /app/db/init).
+    for candidate in (
+        REPO_ROOT / "db" / "init" / "02-create-roles.sql",
+        BACKEND_ROOT / "db" / "init" / "02-create-roles.sql",
+    ):
+        if candidate.exists():
+            return candidate.read_text()
+    raise FileNotFoundError("02-create-roles.sql tidak ditemukan (monorepo maupun container)")
+
+
+ROLES_SQL = _load_roles_sql()
 
 NEW_DBS = ("edulink_tenant", "edulink_platform")
 
