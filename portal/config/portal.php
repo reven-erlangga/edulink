@@ -14,4 +14,7 @@ return [
     'fastapi_url' => env('PORTAL_PLATFORM_API_URL', 'http://localhost:8100'),
     'fastapi_admin_email' => env('PORTAL_PLATFORM_API_EMAIL', 'super@edulink.id'),
     'fastapi_admin_password' => env('PORTAL_PLATFORM_API_PASSWORD', 'platform-password'),
+
+    // Alamat Temporal Server (gRPC frontend) untuk workflow registrasi client
+    'temporal_address' => env('TEMPORAL_ADDRESS', 'localhost:7233'),
 ];

@@ -6,18 +6,29 @@ RUN apk add --no-cache curl tar \
     && tar -xzf /tmp/dopbase.tar.gz -C /usr/local/bin dopbase \
     && chmod +x /usr/local/bin/dopbase
 
+FROM alpine:3.20 AS roadrunner
+ARG TARGETARCH
+RUN apk add --no-cache curl tar \
+    && curl -fsSL -o /tmp/rr.tar.gz "https://github.com/roadrunner-server/roadrunner/releases/download/v2025.1.6/roadrunner-2025.1.6-linux-${TARGETARCH}.tar.gz" \
+    && tar -xzf /tmp/rr.tar.gz -C /tmp --strip-components=1 \
+    && chmod +x /tmp/rr
+
 FROM php:8.5-cli-alpine
+COPY --from=mlocati/php-extension-installer:latest /usr/bin/install-php-extensions /usr/local/bin/install-php-extensions
 RUN apk add --no-cache icu-libs libzip libpng libjpeg-turbo freetype libpq \
-    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev libpng-dev libjpeg-turbo-dev freetype-dev libpq-dev \
+    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev libpng-dev libjpeg-turbo-dev freetype-dev libpq-dev linux-headers \
     && docker-php-ext-configure gd --with-jpeg --with-freetype \
-    && docker-php-ext-install pdo_pgsql pgsql intl zip gd bcmath \
+    && docker-php-ext-install pdo_pgsql pgsql intl zip gd bcmath sockets \
+    && install-php-extensions grpc \
     && apk del .build-deps
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY --from=dopbase-cli /usr/local/bin/dopbase /usr/local/bin/dopbase
+COPY --from=roadrunner /tmp/rr /usr/local/bin/rr
 WORKDIR /app
 COPY portal/composer.json portal/composer.lock ./
 RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
 COPY portal/ ./
+COPY db/init /db/init
 RUN composer dump-autoload --no-dev --optimize --no-scripts \
     && mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
     && rm -f bootstrap/cache/*.php \

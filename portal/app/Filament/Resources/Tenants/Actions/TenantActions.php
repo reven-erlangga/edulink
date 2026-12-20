@@ -4,10 +4,19 @@ namespace App\Filament\Resources\Tenants\Actions;
 
 use App\Jobs\ProvisionTenantJob;
 use App\Models\Billing\Plan\Plan;
+use App\Models\Billing\Subscription\Subscription;
+use App\Models\Platform\AuditLog\AuditLog;
 use App\Models\Tenancy\Tenant\Tenant;
+use App\Services\FastApi;
+use App\Services\TemporalRegistration;
+use App\Services\TenantBilling;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class TenantActions
 {
@@ -22,7 +31,7 @@ class TenantActions
                 ->visible(fn (Tenant $record) => $record->status === Tenant::STATUS_FAILED)
                 ->requiresConfirmation()
                 ->form([
-                    \Filament\Forms\Components\TextInput::make('owner_password')
+                    TextInput::make('owner_password')
                         ->label('Password owner (ulangi)')
                         ->password()
                         ->required()
@@ -35,7 +44,19 @@ class TenantActions
                             'status' => Tenant::STATUS_PROVISIONING,
                             'provisioning_started_at' => now(),
                         ]);
-                    ProvisionTenantJob::dispatch($record, $data['owner_password']);
+                    $started = app(TemporalRegistration::class)->start([
+                        'tenant_id' => $record->id,
+                        'yayasan_name' => $record->name,
+                        'subdomain' => $record->subdomain,
+                        'db_name' => $record->db_name,
+                        'plan_code' => $record->plan_code,
+                        'owner_email' => $record->owner_email,
+                        'owner_name' => $record->name.' Owner',
+                        'owner_password_hash' => Hash::make($data['owner_password']),
+                    ]);
+                    if (! $started) {
+                        ProvisionTenantJob::dispatch($record, $data['owner_password']);
+                    }
                     Notification::make()->title('Provisioning jalan — cek halaman tenant')->success()->send();
                 }),
 
@@ -47,9 +68,9 @@ class TenantActions
                 ->requiresConfirmation()
                 ->action(function (Tenant $record) {
                     self::setStatus($record, Tenant::STATUS_SUSPENDED, 'tenant.suspended', 'Suspended — tenant app akan menolak request (403)');
-                    \App\Models\Billing\Subscription\Subscription::query()->where('tenant_id', $record->id)
+                    Subscription::query()->where('tenant_id', $record->id)
                         ->whereIn('status', ['trial', 'active'])->update(['status' => 'suspended']);
-                    app(\App\Services\FastApi::class)->invalidateTenantCache($record->id);
+                    app(FastApi::class)->invalidateTenantCache($record->id);
                 }),
             Action::make('activate')
                 ->label('Activate')
@@ -58,9 +79,9 @@ class TenantActions
                 ->requiresConfirmation()
                 ->action(function (Tenant $record) {
                     self::setStatus($record, Tenant::STATUS_ACTIVE, 'tenant.activated');
-                    \App\Models\Billing\Subscription\Subscription::query()->where('tenant_id', $record->id)
+                    Subscription::query()->where('tenant_id', $record->id)
                         ->where('status', 'suspended')->update(['status' => 'active']);
-                    app(\App\Services\FastApi::class)->invalidateTenantCache($record->id);
+                    app(FastApi::class)->invalidateTenantCache($record->id);
                 }),
 
             // markPaid (P1 quick operations — sebelum payment gateway)
@@ -68,12 +89,12 @@ class TenantActions
                 ->label('Mark paid')
                 ->visible(fn (Tenant $record) => $record->status === Tenant::STATUS_ACTIVE)
                 ->action(function (Tenant $record) {
-                    $sub = \App\Models\Billing\Subscription\Subscription::query()
+                    $sub = Subscription::query()
                         ->where('tenant_id', $record->id)->orderByDesc('created_at')->first();
                     if ($sub) {
-                        app(\App\Services\TenantBilling::class)->markPaid($sub, 'manual');
-                        \App\Models\Platform\AuditLog\AuditLog::query()->create([
-                            'id' => (string) \Illuminate\Support\Str::uuid(),
+                        app(TenantBilling::class)->markPaid($sub, 'manual');
+                        AuditLog::query()->create([
+                            'id' => (string) Str::uuid(),
                             'actor_platform_user_id' => auth()->id(),
                             'action' => 'subscription.marked_paid',
                             'target_type' => 'tenant',
@@ -83,10 +104,10 @@ class TenantActions
                         ]);
                         Notification::make()->title('Invoice ditandai lunas (manual)')->success()->send();
                     } else {
-                        app(\App\Services\TenantBilling::class)
+                        app(TenantBilling::class)
                             ->ensureTrialSubscription($record->id, $record->plan_code);
-                        app(\App\Services\TenantBilling::class)
-                            ->markPaid(\App\Models\Billing\Subscription\Subscription::query()->where('tenant_id', $record->id)->firstOrFail(), 'manual');
+                        app(TenantBilling::class)
+                            ->markPaid(Subscription::query()->where('tenant_id', $record->id)->firstOrFail(), 'manual');
                         Notification::make()->title('Subscription dibuat + dibayar')->success()->send();
                     }
                 }),
@@ -98,7 +119,7 @@ class TenantActions
                 ->color('info')
                 ->visible(fn (Tenant $record) => in_array($record->status, [Tenant::STATUS_ACTIVE, Tenant::STATUS_SUSPENDED], true))
                 ->form([
-                    \Filament\Forms\Components\Select::make('plan_code')
+                    Select::make('plan_code')
                         ->label('Pilih Paket Baru')
                         ->options(fn () => Plan::query()->where('is_active', true)->pluck('name', 'code')->toArray())
                         ->default(fn (Tenant $record) => $record->plan_code)
@@ -111,6 +132,7 @@ class TenantActions
 
                     if ($oldPlanCode === $newPlanCode) {
                         Notification::make()->title('Paket tidak berubah')->info()->send();
+
                         return;
                     }
 
@@ -132,6 +154,7 @@ class TenantActions
                                     ->body("Tenant saat ini memiliki {$schoolCount} sekolah aktif, sedangkan paket {$newPlan->name} hanya mengizinkan maksimal {$newPlan->max_schools} sekolah.")
                                     ->danger()
                                     ->send();
+
                                 return;
                             }
                         } catch (\Throwable $e) {
@@ -140,11 +163,11 @@ class TenantActions
                     }
 
                     $record->update(['plan_code' => $newPlanCode]);
-                    \App\Models\Billing\Subscription\Subscription::query()->where('tenant_id', $record->id)
+                    Subscription::query()->where('tenant_id', $record->id)
                         ->update(['plan_code' => $newPlanCode]);
 
-                    \App\Models\Platform\AuditLog\AuditLog::query()->create([
-                        'id' => (string) \Illuminate\Support\Str::uuid(),
+                    AuditLog::query()->create([
+                        'id' => (string) Str::uuid(),
                         'actor_platform_user_id' => auth()->id(),
                         'action' => 'tenant.plan_changed',
                         'target_type' => 'tenant',
@@ -153,7 +176,7 @@ class TenantActions
                         'created_at' => now(),
                     ]);
 
-                    app(\App\Services\FastApi::class)->invalidateTenantCache($record->id);
+                    app(FastApi::class)->invalidateTenantCache($record->id);
                     Notification::make()->title("Paket tenant berhasil diubah menjadi {$newPlan->name}")->success()->send();
                 }),
         ];
@@ -162,8 +185,8 @@ class TenantActions
     private static function setStatus(Model $record, string $status, string $action, ?string $notice = null): void
     {
         $record->update(['status' => $status]);
-        \App\Models\Platform\AuditLog\AuditLog::query()->create([
-            'id' => (string) \Illuminate\Support\Str::uuid(),
+        AuditLog::query()->create([
+            'id' => (string) Str::uuid(),
             'actor_platform_user_id' => auth()->id(),
             'action' => $action,
             'target_type' => 'tenant',
@@ -176,8 +199,8 @@ class TenantActions
 
     private static function auditAllMap(Model $record, string $action): void
     {
-        \App\Models\Platform\AuditLog\AuditLog::query()->create([
-            'id' => (string) \Illuminate\Support\Str::uuid(),
+        AuditLog::query()->create([
+            'id' => (string) Str::uuid(),
             'actor_platform_user_id' => auth()->id(),
             'action' => $action,
             'target_type' => 'tenant',

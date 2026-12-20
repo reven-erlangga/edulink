@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Billing\Plan\Plan;
 use App\Models\Tenancy\Tenant\Tenant;
 use App\Services\TenantProvisioner;
 use Illuminate\Console\Command;
@@ -26,9 +27,10 @@ class TenantProvisionCommand extends Command
         $plan = $this->option('plan');
 
         // resolve plan code
-        $exists = \App\Models\Billing\Plan\Plan::query()->where('code', $plan)->exists();
+        $exists = Plan::query()->where('code', $plan)->exists();
         if (! $exists) {
             $this->error("plan `$plan` tidak ditemukan di DB platform");
+
             return self::FAILURE;
         }
 
@@ -37,6 +39,7 @@ class TenantProvisionCommand extends Command
         if ($tenant) {
             if (! in_array($tenant->status, [Tenant::STATUS_PROVISIONING, Tenant::STATUS_FAILED], true)) {
                 $this->error("tenant `$subdomain` status={$tenant->status} — tidak bisa re-provision");
+
                 return self::FAILURE;
             }
             $this->warn("reuse tenant row id={$tenant->id} (status={$tenant->status})");
@@ -45,7 +48,7 @@ class TenantProvisionCommand extends Command
                 'id' => (string) Str::uuid(),
                 'subdomain' => $subdomain,
                 'name' => $name,
-                'db_name' => $subdomain ? ('edulink_org_' . $subdomain) : null,
+                'db_name' => $subdomain ? TenantProvisioner::generateDbName($subdomain) : null,
                 'plan_code' => $plan,
                 'status' => Tenant::STATUS_PROVISIONING,
                 'owner_email' => $email,
@@ -62,9 +65,11 @@ class TenantProvisionCommand extends Command
             foreach ($steps as $k => $v) {
                 $this->line("    $k: $v");
             }
+
             return self::SUCCESS;
         } catch (\Throwable $e) {
-            $this->error('FAILED: ' . substr($e->getMessage(), 0, 500));
+            $this->error('FAILED: '.substr($e->getMessage(), 0, 500));
+
             return self::FAILURE;
         }
     }

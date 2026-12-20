@@ -21,17 +21,18 @@ class FastApi
 
         $res = Http::withToken($token)
             ->timeout(8)
-            ->post((string) config('portal.fastapi_url') . '/admin/graphql', [
+            ->post((string) config('portal.fastapi_url').'/admin/graphql', [
                 'query' => 'mutation($t: ID!) { tenantCacheInvalidate(tenantId: $t) }',
                 'variables' => ['t' => $tenantId],
             ]);
+
         return $res->successful();
     }
 
     private function loginToken(): ?string
     {
         $res = Http::timeout(8)->post(
-            (string) config('portal.fastapi_url') . '/admin/graphql',
+            (string) config('portal.fastapi_url').'/admin/graphql',
             [
                 'query' => 'mutation($e: String!, $p: String!) { platformLogin(email: $e, password: $p) }',
                 'variables' => [
@@ -39,6 +40,7 @@ class FastApi
                     'p' => (string) config('portal.fastapi_admin_password'),
                 ],
             ]);
+
         return $res->json('data.platformLogin');
     }
 }
