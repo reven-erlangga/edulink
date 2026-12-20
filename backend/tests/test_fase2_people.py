@@ -106,8 +106,8 @@ async def test_parent_user_read_denied(people_fixture):
         token=tok, variables={"g": fx["gid"]},
     ))["data"]["issueActivationCode"]["code"]
     email = f"ppl-pl-{MARK}@demo.sch.id"
-    await gql('mutation($c: String!, $e: String!) { activateCode(code: $c, email: $e, password: "pw-2026", subdomain: "demo") { ok } }',
-              variables={"c": code, "e": email})
+    await gql('mutation($c: String!, $e: String!, $ct: String!, $pv: String!) { activateCode(code: $c, email: $e, password: "pw-2026", subdomain: "demo", consentType: $ct, policyVersion: $pv) { ok } }',
+              variables={"c": code, "e": email, "ct": "parental_consent", "pv": "v1"})
     ptok = await login("demo", email, "pw-2026")
     res = await gql("query { guardians { id } }", token=ptok)
     assert "errors" in res, res

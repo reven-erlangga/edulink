@@ -65,6 +65,14 @@ async def users_fixture():
            "guru": str(created[1]), "owner_email": "owner-auth@test.local"}
     with owner.begin() as conn:
         conn.execute(
+            sa_text("DELETE FROM audit_logs WHERE actor_user_id = ANY (ARRAY[:a, :b]::uuid[])"),
+            {"a": created[0], "b": created[1]},
+        )
+        conn.execute(
+            sa_text("DELETE FROM notifications WHERE user_id = ANY (ARRAY[:a, :b]::uuid[])"),
+            {"a": created[0], "b": created[1]},
+        )
+        conn.execute(
             sa_text("DELETE FROM user_roles WHERE user_id = ANY (ARRAY[:a, :b]::uuid[])"),
             {"a": created[0], "b": created[1]},
         )
@@ -164,8 +172,8 @@ async def test_login_me_guard_refresh_reuse_logout(users_fixture):
         b3 = r3.json()
         assert "errors" not in b3, b3
 
-    # 5. teacher query `me` → menampakkan teacher, dan `schools` — TIDAK
-    #    (permission `school.read` tidak dimiliki teacher)
+    # 5. teacher query `me` → menampakkan teacher; `schools` ter-scope ke
+    #    sekolahnya saja (teacher kini memiliki `school.read` pada matrix).
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=fastapi_app), base_url="http://t"
     ) as client:
@@ -182,8 +190,8 @@ async def test_login_me_guard_refresh_reuse_logout(users_fixture):
 
     resp = await _gql("query { schools { id } }", teacher_token)
     body = resp.json()
-    assert "errors" in body, body
-    assert body["errors"][0]["extensions"]["code"] == "PERMISSION_DENIED"
+    assert "errors" not in body, body
+    assert len(body["data"]["schools"]) == 1, body
 
     # 6. logout — refresh tidak valid lagi
     async with httpx.AsyncClient(

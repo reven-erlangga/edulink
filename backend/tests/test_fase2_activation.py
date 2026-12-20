@@ -96,8 +96,8 @@ async def test_G1_guardian_parent_activation_cycle(owner_fixture):
 
     email = f"parent-{MARK}@demo.sch.id"
     act = await gql(
-        "mutation($c: String!, $e: String!) { activateCode(code: $c, email: $e, password: \"ortu-2026\", fullName: \"Wali Ortu\", subdomain: \"demo\") { ok userId } }",
-        variables={"c": code, "e": email},
+        "mutation($c: String!, $e: String!, $ct: String!, $pv: String!) { activateCode(code: $c, email: $e, password: \"ortu-2026\", fullName: \"Wali Ortu\", subdomain: \"demo\", consentType: $ct, policyVersion: $pv) { ok userId } }",
+        variables={"c": code, "e": email, "ct": "parental_consent", "pv": "v1"},
     )
     assert "errors" not in act, act
     uid = act["data"]["activateCode"]["userId"]
@@ -166,14 +166,14 @@ async def test_G4_activate_double_gagal(owner_fixture):
     ))["data"]["issueActivationCode"]["code"]
 
     r1 = await gql(
-        'mutation($c: String!, $e: String!) { activateCode(code: $c, email: $e, password: "pw-2026", subdomain: "demo") { ok } }',
-        variables={"c": code, "e": f"g4-{MARK}@demo.sch.id"},
+        'mutation($c: String!, $e: String!, $ct: String!, $pv: String!) { activateCode(code: $c, email: $e, password: "pw-2026", subdomain: "demo", consentType: $ct, policyVersion: $pv) { ok } }',
+        variables={"c": code, "e": f"g4-{MARK}@demo.sch.id", "ct": "parental_consent", "pv": "v1"},
     )
     assert "errors" not in r1, r1
 
     r2 = await gql(
-        'mutation($c: String!, $e: String!) { activateCode(code: $c, email: $e, password: "pw-2026", subdomain: "demo") { ok } }',
-        variables={"c": code, "e": f"g4b-{MARK}@demo.sch.id"},
+        'mutation($c: String!, $e: String!, $ct: String!, $pv: String!) { activateCode(code: $c, email: $e, password: "pw-2026", subdomain: "demo", consentType: $ct, policyVersion: $pv) { ok } }',
+        variables={"c": code, "e": f"g4b-{MARK}@demo.sch.id", "ct": "parental_consent", "pv": "v1"},
     )
     assert "errors" in r2
     assert r2["errors"][0].get("extensions", {}).get("code") == "CONFLICT"
