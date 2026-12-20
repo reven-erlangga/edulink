@@ -22,12 +22,11 @@ any feature — the code is not the source of truth for behavior.
 ## Repo layout
 
 ```
-client/       Astro 7 SSR — aplikasi sekolah (tenant subdomain), port 4321
+frontend/client/       Astro 7 SSR — aplikasi sekolah (tenant subdomain), port 4321
 portal/       **Laravel + Filament** — aplikasi platform super-admin, port 4322
               → koneksi langsung `edulink_platform` (role `edulink_portal`) via Eloquent
               → akses data tenant hanya lewat `/admin/graphql` (FastAPI)
-portal-astro-legacy/  Astro shell lama (deprecated, dipegang sebagai referensi UI)
-packages/ui/  Shared design system (workspace package @edulink/ui) — untuk `client/`
+frontend/packages/ui/  Shared design system (workspace package @edulink/ui) — untuk `frontend/client/`
 backend/      FastAPI + Strawberry GraphQL (Fase 1 core selesai)
 plans/        Dokumentasi produk & engineering — TIDAK di-commit (gitignore)
 ```
@@ -37,7 +36,7 @@ plans/        Dokumentasi produk & engineering — TIDAK di-commit (gitignore)
 `portal/.env` → `DB_CONNECTION=pgsql`, `HASH_DRIVER=argon2id` (hash argon2id dari
 Python argon2-cffi diverifikasi fine oleh Laravel).
 
-Path alias di `client/`:
+Path alias di `frontend/client/`:
 `@/` → `src/` · `@lib/` → `src/lib/` · `@components/` → `src/components/`
 
 UI bersama datang dari package `@edulink/ui` dengan subpath per layer:
@@ -45,7 +44,7 @@ UI bersama datang dari package `@edulink/ui` dengan subpath per layer:
 · `/templates/*` · `/icons` · `/styles`.
 
 Dua app **tidak pernah** import source satu sama lain (tidak ada `../client/` dari
-`portal/`). Yang mereka lawfully berbagi hanya `packages/ui/`.
+`portal/`). Yang mereka lawfully berbagi hanya `frontend/packages/ui/`.
 
 ---
 
@@ -55,7 +54,7 @@ Dua app **tidak pernah** import source satu sama lain (tidak ada `../client/` da
 |---|---|
 | Framework | Astro 7, `output: 'server'`, `@astrojs/node` standalone (client + portal) |
 | UI framework | **Svelte 5** (runes mode) — first and only choice |
-| Styling | Tailwind v4 via `@tailwindcss/vite`, tokens in `packages/ui/src/styles/index.css` |
+| Styling | Tailwind v4 via `@tailwindcss/vite`, tokens in `frontend/packages/ui/src/styles/index.css` |
 | API | FastAPI + Strawberry GraphQL |
 | Database | PostgreSQL with RLS for multi-tenancy |
 | Cache/Queue | Redis |
@@ -70,15 +69,15 @@ Dua app **tidak pernah** import source satu sama lain (tidak ada `../client/` da
 1. **Svelte-first.** Interactive UI → Svelte 5 island. Pure markup → `.astro`.
 2. **Zero JS by default.** Cheapest `client:*` directive that works.
 3. **Atomic Design is strictly per-folder.**
-   `packages/ui/src/` holds atoms → molecules → layout/charts/icons → organisms → templates.
+   `frontend/packages/ui/src/` holds atoms → molecules → layout/charts/icons → organisms → templates.
    Setiap komponen UI WAJIB berada dalam foldernya sendiri (co-location per folder):
    - Contoh Atom: `/atoms/button/{Button.svelte, button.types.ts, button.styles.css, index.ts}`
    - Contoh Molecule: `/molecules/dropdown-panel/{DropdownPanel.svelte, dropdown-panel.types.ts, index.ts}`
    - Contoh Organism: `/organisms/topbar/{Topbar.svelte, topbar.types.ts, index.ts}`
    Setiap folder komponen mengekspor API-nya melalui `index.ts`, dan layer index (`atoms/index.ts`, `molecules/index.ts`, `organisms/index.ts`) mere-ekspor semua komponen agar import clean dan modular.
-   Lower layers never import higher layers. Pages live in `client/src/pages/`.
+   Lower layers never import higher layers. Pages live in `frontend/client/src/pages/`.
 4. **No hardcoded design values.** Tokens only (`bg-brand-600`, `rounded-md`).
-   Brand color from `--tenant-brand`. Tokens live in `packages/ui/src/styles/index.css`.
+   Brand color from `--tenant-brand`. Tokens live in `frontend/packages/ui/src/styles/index.css`.
 5. **Svelte 5 runes only.** `$props()`, `$state()`, `$derived()`, `$effect()`.
    Never `export let`, never `$:`.
 6. **No secrets in the browser.** SSR only; tokens stay server-side.
@@ -137,7 +136,7 @@ directives) and module-resolution problems. Run all three before claiming done.
 ## Current state
 
 - Monorepo (pnpm workspaces) scaffolded with Astro 7 + Svelte 5 + Tailwind 4.
-- `packages/ui/` — shared design system, green on `svelte-check` (0/0):
+- `frontend/packages/ui/` — shared design system, green on `svelte-check` (0/0):
   - atoms (10): `Avatar`, `Badge`, `Button`, `Divider`, `Dot`, `IconButton`,
     `Progress`, `Spinner`, `Toggle`
   - molecules (15): `TextField`, `SearchField`, `SelectMenu`, `TabBar`, `Card`,
@@ -155,7 +154,7 @@ directives) and module-resolution problems. Run all three before claiming done.
     `MiniCalendar`, `AttendanceGrid`, `DataTable`, `GradeGrid`
   - templates (3): `TenantShell`, `PortalShell`, `DashboardShell` (`.astro`)
   - `styles/index.css` — `@theme` tokens + tenant branding vars
-- `client/` — SSR config, tenant middleware, `src/lib/nav.ts` (role → menu, serializable),
+- `frontend/client/` — SSR config, tenant middleware, `src/lib/nav.ts` (role → menu, serializable),
   and a **UI slice** dashboard admin di `src/pages/index.astro` memakai data mock
   `src/lib/mock/dashboard.ts`. Mock akan dihapus saat backend siap.
 - `portal/` — SSR config, own tokens, template `PortalShell`. Smoke page only.
@@ -247,3 +246,24 @@ directives) and module-resolution problems. Run all three before claiming done.
   `seed_platform` (super@edulink.id). **37 test pass** (28 unit + 9 DB).
   ⚠️ Activation codes siswa/ortu ditunda ke Fase 2 (butuh tabel
   `students`/`guardians`); `own_subject` narrowing idem.
+- **Refactor backend feature-based selesai inti (2026-12-20; dokumen plan 30-34 sudah dihapus pasca-implementasi).** Frontend ter-group di `frontend/client|app/teacher|app/education|packages/*`; GraphQL tenant 12 fitur di `backend/app/features/*/api` dengan SELURUH SQL di `infrastructure/repository.py` (0 sa_text di api), schema SDL identik 31.256 char; shared kernel `app/shared/` (AppError, UoW, typed config, logging JSON→OTLP→OpenObserve); mypy strict `app/features`+`app/shared` 0 error (85 file) + ruff bersih, gate di CI; cleanup index 168→160 (0027–0028) + rename 10 kolom generik (0029) ter-fan-out pooled/template/dedicated; bug laten Permission.SCHOOL_MANAGE/STUDENT_MANAGE/ATTENDANCE_MANAGE dipetakan ke permission granular. Verifikasi: backend 115 passed/40 skipped (default), 153 passed/2 skipped (DB), guard frontend 54/54, docker build client OK.
+- **CBT / Ujian daring + proctoring browser (plans/32, 2026-12-20).** Tenant migration
+  `0025_cbt_exam` (exams, exam_questions/options, exam_attempts, exam_answers, exam_events —
+  semua RLS) + 10 config key `exam.*` (registry 65). Backend `app/api/graphql/cbt.py`
+  (merge schema tenant) + `services/cbt.py`: create/publish/close/delete exam, add/delete
+  soal MCQ, start attempt (snapshot acak soal/opsi, timer server), autosave jawaban,
+  submit/auto-submit (`manual|time_expired|violation_limit`), auto-grade, notifikasi siswa,
+  monitoring guru + timeline event. Proctoring: `frontend/packages/mobile-core/src/exam-proctor.ts`
+  mendeteksi `tab_hidden` (visibilitychange: ganti tab/minimize/app lain/lock),
+  `window_blur`, `fullscreen_exit`, `copy/cut/paste` (+preventDefault), `contextmenu`,
+  `print_attempt`, `pagehide` keepalive, dengan arm delay config; server debounce 3 dtk
+  mencegah double-count (tab hidden + blur) dan menghitung pelanggaran; batas → auto-submit.
+  PWA guru: `/exams`, `/exams/:id` (editor soal + monitor peserta + aktivitas); PWA siswa
+  `education`: `/exams`, `/exams/:examId` (tata tertib → kerjakan → modal peringatan →
+  hasil/pembahasan), heartbeat sinkron status/timer. Verifikasi: backend default 105 passed /
+  40 skipped; DB target 27 passed (termasuk `test_exam_cbt.py` 3 passed); guard + proctor
+  harness 53 pass; build teacher/education/client hijau; live smoke API `:8101` sukses;
+  uji live browser PWA: autosave, tab switch → modal peringatan (1/3), reload → 2/3, window
+  blur nyata → auto-submit 3/3 (skor 10/10) + timeline guru; bug field `attemptId` pada
+  `ExamSaveAnswerResultGql` ditemukan live & diperbaiki (+assertion test). Data live
+  dibersihkan. Batas jujur: browser tidak bisa mencegah ganti tab; event = bukti review.
