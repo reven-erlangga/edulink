@@ -1,0 +1,36 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('school_admin');
+const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
+
+const res = await gql<{ activationCodes: Array<{ code: string; role: string; status: string; targetNis: string | null; expiresAt: string | null }> }>(
+  `query { activationCodes { code role status targetNis expiresAt } }`, undefined, accessToken ?? undefined,
+);
+if (!res.data?.activationCodes && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
+  return Astro.redirect('/auth/login');
+}
+const items = res.data?.activationCodes ?? [];
+---
+<DashboardShell title="Activation Cards" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/users" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+  <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Student/Guardian Activation Cards" crumbs={[{ label: 'Users', href: '/users' }, { label: 'Cards' }]} />
+    <p class="mt-2 text-sm text-neutral-500">EDU codes + 7-day validity (US-04 AC3). Print/copy to distribute. Students activate via NIS + code.</p>
+    <div class="mt-4 grid gap-3 sm:grid-cols-2">
+      {items.map((c) => (
+        <div class="rounded-xl border bg-neutral-0 p-4">
+          <p class="font-mono text-lg font-bold tracking-widest">{c.code}</p>
+          <p class="mt-1 text-sm">Role: {c.role} · Status: {c.status}</p>
+          <p class="text-xs text-neutral-500">Target NIS: {c.targetNis ?? '-'} · Expires: {c.expiresAt ?? '-'}</p>
+        </div>
+      ))}
+      {items.length === 0 && <p class="text-sm text-neutral-500">No codes yet. Create from Students/Guardians data.</p>}
+    </div>
+    <button onclick="window.print()" class="mt-4 rounded-lg border px-4 py-2 text-sm">Print this page</button>
+  </div>
+</DashboardShell>

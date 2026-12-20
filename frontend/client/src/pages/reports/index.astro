@@ -1,0 +1,68 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('teacher');
+const MOCK_USER = { name: 'Teacher', role: 'Teacher' };
+if (!accessToken) return Astro.redirect('/auth/login');
+const err = Astro.url.searchParams.get('error') ?? '';
+
+const ctx = await gql<{
+  schools: Array<{ id: string; name: string }>;
+  students: Array<{ id: string; nis: string; fullName: string }>;
+  academicYears: Array<{ id: string; name: string; isActive: boolean }>;
+  reportCards: Array<{ id: string; studentId: string; status: string; finalAverage: number | null; publishedAt: string | null }>;
+}>(`query { schools { id name } students(limit: 200) { id nis fullName } academicYears { id name isActive } reportCards { id studentId status finalAverage publishedAt } }`,
+  undefined, accessToken);
+const schools = ctx.data?.schools ?? [];
+const students = ctx.data?.students ?? [];
+const years = ctx.data?.academicYears ?? [];
+const cards = ctx.data?.reportCards ?? [];
+const nameOf = (id: string) => students.find((s) => s.id === id)?.fullName ?? id.slice(0, 8);
+---
+<DashboardShell title="Report Cards" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/reports" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+  <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Report Cards" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Reports' }]} />
+    <p class="mt-2 text-sm text-neutral-500">Immutable once published (US-23). Blocked when grade completeness is below minimum — guardians are notified on publish.</p>
+    {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err === 'PRECONDITION_FAILED' ? 'Blocked: completeness below minimum — complete grades first.' : err}</p>}
+
+    <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+      <h2 class="text-sm font-bold">Generate draft</h2>
+      <form method="POST" action="/api/reports/generate" class="mt-3 grid gap-3 sm:grid-cols-4">
+        <select name="schoolId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          {schools.map((s) => <option value={s.id}>{s.name}</option>)}
+        </select>
+        <select name="studentId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          {students.map((s) => <option value={s.id}>{s.fullName} ({s.nis})</option>)}
+        </select>
+        <select name="academicYearId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          {years.map((y) => <option value={y.id} selected={y.isActive}>{y.name}</option>)}
+        </select>
+        <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Generate</button>
+      </form>
+    </section>
+
+    <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+      <h2 class="text-sm font-bold">Report cards ({cards.length})</h2>
+      <ul class="mt-3 space-y-2">
+        {cards.map((c) => (
+          <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
+            <span><a class="font-semibold underline" href={`/reports/${c.id}`}>{nameOf(c.studentId)}</a>
+              · {c.status}{c.finalAverage != null ? ` · avg ${c.finalAverage}` : ' · avg —'}{c.publishedAt ? ` · ${c.publishedAt.slice(0, 10)}` : ''}</span>
+            {c.status === 'draft' && (
+              <form method="POST" action="/api/reports/publish">
+                <input type="hidden" name="reportCardId" value={c.id} />
+                <button class="text-xs text-brand-600">Publish</button>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+      {cards.length === 0 && <p class="text-sm text-neutral-500">No report cards yet.</p>}
+    </section>
+  </div>
+</DashboardShell>

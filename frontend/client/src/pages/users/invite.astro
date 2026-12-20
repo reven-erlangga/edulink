@@ -1,0 +1,59 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('school_admin');
+const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
+
+const Q = `query { schools { id name code } }`;
+const res = await gql<{ schools?: any[] }>(Q, undefined, accessToken ?? undefined);
+if (!res.data?.schools && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
+  return Astro.redirect('/auth/login');
+}
+const schools = res.data?.schools ?? [];
+---
+
+<DashboardShell title="Invite User" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/users" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+  <div class="mx-auto w-full max-w-2xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Invite User" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Users', href: '/users' }, { label: 'Invite' }]} />
+    <form method="POST" action="/api/users/invite" class="mt-5 space-y-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
+      <div>
+        <label class="block text-xs font-semibold">Full name</label>
+        <input name="fullName" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold">Email</label>
+        <input name="email" type="email" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold">Phone</label>
+        <input name="phone" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold">Role</label>
+        <select name="role" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <option value="teacher">Teacher</option>
+          <option value="staff">Staff</option>
+          <option value="finance">Finance</option>
+          <option value="librarian">Librarian</option>
+          <option value="principal">Principal</option>
+          <option value="it">IT</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold">School</label>
+        <select name="schoolId" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          {schools.map((s: any) => <option value={s.id}>{s.name}</option>)}
+        </select>
+      </div>
+      <div class="flex justify-end gap-3">
+        <a href="/users" class="rounded-lg border px-4 py-2 text-sm">Cancel</a>
+        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Send Invitation</button>
+      </div>
+    </form>
+  </div>
+</DashboardShell>

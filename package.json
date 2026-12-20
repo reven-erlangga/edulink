@@ -18,12 +18,18 @@
     "typecheck": "pnpm -r typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "codegen": "pnpm --filter @edulink/client codegen"
+    "codegen": "pnpm --filter @edulink/client codegen",
+    "test:e2e": "e2e run",
+    "test:unit": "node --test tests/unit/*.test.mjs"
   },
   "devDependencies": {
+    "@e2e-dev/web": "^0.15.5",
+    "ai": "^7.0.0",
+    "e2e": "^0.23.0",
     "prettier": "^3.9.9",
     "prettier-plugin-astro": "^1.1.0",
     "prettier-plugin-svelte": "^4.1.1",
-    "prettier-plugin-tailwindcss": "^0.8.1"
+    "prettier-plugin-tailwindcss": "^0.8.1",
+    "zod": "^4.1.8"
   }
 }

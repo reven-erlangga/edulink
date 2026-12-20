@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" role="img" aria-labelledby="title desc">
+  <title id="title">Gedung sekolah di pagi hari</title>
+  <desc id="desc">Ilustrasi gedung sekolah dua lantai dengan halaman, tiang bendera, dan siswa yang berjalan.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7dd3fc"/>
+      <stop offset="1" stop-color="#e0f2fe"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Langit -->
+  <rect width="1200" height="900" fill="url(#sky)"/>
+  <circle cx="1010" cy="150" r="72" fill="#fde68a"/>
+  <circle cx="1010" cy="150" r="105" fill="#fde68a" opacity="0.35"/>
+  <g fill="#ffffff" opacity="0.92">
+    <ellipse cx="240" cy="150" rx="130" ry="42"/>
+    <ellipse cx="320" cy="128" rx="95" ry="36"/>
+    <ellipse cx="760" cy="105" rx="110" ry="34"/>
+    <ellipse cx="835" cy="88" rx="76" ry="28"/>
+  </g>
+
+  <!-- Bukit jauh -->
+  <path d="M0 560 Q 300 470 620 545 T 1200 520 V 900 H 0 Z" fill="#86c98f"/>
+  <path d="M0 640 Q 360 560 720 625 T 1200 610 V 900 H 0 Z" fill="#5cb56b"/>
+
+  <!-- Pohon kiri-kanan -->
+  <g>
+    <rect x="108" y="520" width="22" height="120" rx="8" fill="#8a5a33"/>
+    <circle cx="118" cy="470" r="86" fill="#3e9b4f"/>
+    <circle cx="62" cy="520" r="58" fill="#4cb15e"/>
+    <circle cx="178" cy="520" r="58" fill="#35924a"/>
+    <rect x="1066" y="500" width="24" height="140" rx="8" fill="#8a5a33"/>
+    <circle cx="1078" cy="448" r="92" fill="#3e9b4f"/>
+    <circle cx="1018" cy="502" r="60" fill="#4cb15e"/>
+    <circle cx="1138" cy="502" r="60" fill="#35924a"/>
+  </g>
+
+  <!-- Sayap samping sekolah -->
+  <g>
+    <rect x="268" y="470" width="230" height="190" rx="6" fill="#f3e2c7"/>
+    <polygon points="252,476 383,408 514,476" fill="#b0413e"/>
+    <rect x="702" y="470" width="230" height="190" rx="6" fill="#f3e2c7"/>
+    <polygon points="686,476 817,408 948,476" fill="#b0413e"/>
+    <g fill="#9fd4e8">
+      <rect x="296" y="500" width="44" height="58" rx="4"/>
+      <rect x="364" y="500" width="44" height="58" rx="4"/>
+      <rect x="432" y="500" width="44" height="58" rx="4"/>
+      <rect x="296" y="588" width="44" height="52" rx="4"/>
+      <rect x="364" y="588" width="44" height="52" rx="4"/>
+      <rect x="432" y="588" width="44" height="52" rx="4"/>
+      <rect x="730" y="500" width="44" height="58" rx="4"/>
+      <rect x="798" y="500" width="44" height="58" rx="4"/>
+      <rect x="866" y="500" width="44" height="58" rx="4"/>
+      <rect x="730" y="588" width="44" height="52" rx="4"/>
+      <rect x="798" y="588" width="44" height="52" rx="4"/>
+      <rect x="866" y="588" width="44" height="52" rx="4"/>
+    </g>
+  </g>
+
+  <!-- Gedung utama -->
+  <g>
+    <rect x="452" y="380" width="296" height="280" rx="6" fill="#fdf6e9"/>
+    <polygon points="428,392 600,292 772,392" fill="#a93a37"/>
+    <rect x="428" y="380" width="344" height="20" rx="6" fill="#8f2f2c"/>
+    <!-- papan nama -->
+    <rect x="528" y="404" width="144" height="34" rx="6" fill="#ffffff" stroke="#d9c9a8" stroke-width="3"/>
+    <rect x="548" y="416" width="104" height="10" rx="5" fill="#cbd5e1"/>
+    <!-- jendela -->
+    <g fill="#9fd4e8">
+      <rect x="488" y="462" width="52" height="66" rx="4"/>
+      <rect x="574" y="462" width="52" height="66" rx="4"/>
+      <rect x="660" y="462" width="52" height="66" rx="4"/>
+      <rect x="488" y="556" width="52" height="58" rx="4"/>
+      <rect x="660" y="556" width="52" height="58" rx="4"/>
+    </g>
+    <!-- pintu -->
+    <rect x="572" y="546" width="56" height="114" rx="6" fill="#8a5a33"/>
+    <circle cx="614" cy="606" r="5" fill="#f3d27a"/>
+    <!-- tangga -->
+    <rect x="552" y="660" width="96" height="12" fill="#d9c9a8"/>
+    <rect x="540" y="672" width="120" height="12" fill="#c9b48c"/>
+  </g>
+
+  <!-- Tiang bendera -->
+  <g>
+    <rect x="596" y="180" width="8" height="220" fill="#94a3b8"/>
+    <circle cx="600" cy="174" r="9" fill="#f3d27a"/>
+    <rect x="604" y="188" width="86" height="18" fill="#d92c2c"/>
+    <rect x="604" y="206" width="86" height="18" fill="#ffffff"/>
+    <rect x="580" y="398" width="40" height="10" rx="3" fill="#64748b"/>
+  </g>
+
+  <!-- Halaman -->
+  <path d="M0 720 Q 600 680 1200 720 V 900 H 0 Z" fill="#e8d9b0"/>
+  <path d="M540 900 L582 684 H618 L660 900 Z" fill="#d8c493"/>
+
+  <!-- Siswa berjalan (siluet sederhana) -->
+  <g>
+    <g>
+      <circle cx="468" cy="742" r="13" fill="#7c4a2d"/>
+      <rect x="452" y="756" width="32" height="42" rx="10" fill="#ffffff"/>
+      <rect x="452" y="782" width="32" height="16" rx="6" fill="#d92c2c"/>
+      <rect x="484" y="762" width="14" height="26" rx="6" fill="#3b82c4"/>
+    </g>
+    <g>
+      <circle cx="716" cy="766" r="12" fill="#5b3a22"/>
+      <rect x="701" y="779" width="30" height="38" rx="9" fill="#ffffff"/>
+      <rect x="701" y="803" width="30" height="14" rx="6" fill="#d92c2c"/>
+      <rect x="688" y="784" width="13" height="24" rx="6" fill="#e2703a"/>
+    </g>
+    <g opacity="0.85">
+      <circle cx="648" cy="712" r="10" fill="#7c4a2d"/>
+      <rect x="635" y="723" width="26" height="33" rx="8" fill="#ffffff"/>
+      <rect x="635" y="743" width="26" height="13" rx="5" fill="#b23b3b"/>
+    </g>
+  </g>
+</svg>

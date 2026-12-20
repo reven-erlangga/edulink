@@ -1,3 +1,5 @@
 packages:
-  - "client"
-  - "packages/*"
+  - "frontend/client"
+  - "frontend/app/teacher"
+  - "frontend/app/education"
+  - "frontend/packages/*"

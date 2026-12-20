@@ -1,0 +1,42 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('school_admin');
+const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
+if (!accessToken) return Astro.redirect('/auth/login');
+
+const res = await gql<{ guardians: Array<{ id: string; fullName: string; phone: string | null; relationship: string | null }> }>(
+  `query { guardians { id fullName phone relationship } }`, undefined, accessToken,
+);
+if (!res.data?.guardians && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
+  return Astro.redirect('/auth/login');
+}
+const guardians = res.data?.guardians ?? [];
+---
+<DashboardShell title="Guardians" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/parents" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+  <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Parents & Guardians" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Guardians' }]} />
+    <p class="mt-2 text-sm text-neutral-500">Guardians link to students via the student detail page (US-10). Activation codes are issued per guardian.</p>
+    <div class="mt-4 flex justify-end">
+      <a href="/parents/new" class="rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white">Add Guardian</a>
+    </div>
+    <div class="mt-4 overflow-hidden rounded-xl border bg-neutral-0">
+      <table class="w-full text-sm">
+        <thead class="bg-neutral-50"><tr>
+          <th class="px-3 py-2 text-left">Name</th><th class="px-3 py-2 text-left">Phone</th><th class="px-3 py-2 text-left">Relationship</th>
+        </tr></thead>
+        <tbody>
+          {guardians.map((g) => (
+            <tr class="border-t"><td class="px-3 py-2">{g.fullName}</td><td class="px-3 py-2">{g.phone ?? '—'}</td><td class="px-3 py-2">{g.relationship ?? '—'}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      {guardians.length === 0 && <p class="p-4 text-sm text-neutral-500">No guardians yet. Add one, then link to a student.</p>}
+    </div>
+  </div>
+</DashboardShell>

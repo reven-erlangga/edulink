@@ -1,0 +1,72 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import Button from '@edulink/ui/atoms/Button.svelte';
+import TextField from '@edulink/ui/molecules/TextField.svelte';
+import { fetchMe, shellDataFor } from '@/lib/me';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+if (!accessToken) return Astro.redirect('/auth/login');
+const err = Astro.url.searchParams.get('error') ?? '';
+const ok = Astro.url.searchParams.get('ok') ?? '';
+const shell = shellDataFor(await fetchMe(accessToken));
+
+const res = await gql<{
+  academicYears: Array<{ id: string; name: string; isActive: boolean }>;
+}>(`query { academicYears { id name isActive } }`, undefined, accessToken);
+const years = res.data?.academicYears ?? [];
+
+let semesters: Array<{ id: string; name: string; isActive: boolean }> = [];
+const focusAY = Astro.url.searchParams.get('ay') ?? years.find((y) => y.isActive)?.id ?? '';
+if (focusAY) {
+  const s = await gql<{ semesters: Array<{ id: string; name: string; isActive: boolean }> }>(
+    `query($a: ID!) { semesters(academicYearId: $a) { id name isActive } }`, { a: focusAY }, accessToken,
+  );
+  semesters = s.data?.semesters ?? [];
+}
+---
+<DashboardShell title="Tahun Akademik" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath={Astro.url.pathname} navSections={shell.nav.sections} mobileNav={shell.nav.mobile} user={shell.user}>
+  <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Tahun Akademik & Semester" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Pengaturan', href: '/settings/config' }, { label: 'Akademik' }]} />
+    {err && <p role="alert" class="mt-3 text-sm text-danger-600 dark:text-danger-400">{err}</p>}
+    {ok && <p role="status" class="mt-3 text-sm text-emerald-600 dark:text-emerald-400">Tersimpan.</p>}
+    <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
+      <h2 class="text-base font-semibold text-neutral-900">Tahun akademik per sekolah</h2>
+      <ul class="mt-2 space-y-1 text-sm">
+        {years.map((y) => (
+          <li class="flex items-center justify-between rounded-lg border border-neutral-200 px-3 py-2 text-neutral-700">
+            <span>{y.name} {y.isActive ? '(aktif)' : ''} — <a class="text-brand-600 underline dark:text-brand-400" href={`/settings/academic?ay=${y.id}`}>semester</a></span>
+            {!y.isActive && (
+              <form method="POST" action="/api/academic/set-active-ay">
+                <input type="hidden" name="academicYearId" value={y.id} />
+                <Button type="submit" variant="ghost" size="sm">Jadikan aktif</Button>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+      <details class="mt-3">
+        <summary class="cursor-pointer text-sm text-brand-600 dark:text-brand-400">Riwayat impor siswa</summary>
+        <p class="mt-1 text-xs text-neutral-500">Lihat <a class="underline" href="/students/import">halaman impor</a> untuk pratinjau dry-run. Pekerjaan tercatat di audit <code>student.import</code>.</p>
+      </details>
+    </section>
+    <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
+      <h2 class="text-base font-semibold text-neutral-900">Semester {focusAY ? '' : '(pilih tahun akademik dulu)'}</h2>
+      {focusAY && (
+        <>
+          <ul class="mt-2 space-y-1 text-sm">
+            {semesters.map((s) => <li class="rounded-lg border border-neutral-200 px-3 py-2 text-neutral-700">{s.name} {s.isActive ? '(aktif)' : ''}</li>)}
+            {semesters.length === 0 && <li class="text-neutral-500">Belum ada semester (mis. Ganjil / Genap).</li>}
+          </ul>
+          <form method="POST" action="/api/academic/semester" class="mt-3 flex flex-wrap items-end gap-2">
+            <input type="hidden" name="academicYearId" value={focusAY} />
+            <TextField label="Nama semester" name="name" required placeholder="Ganjil" class="min-w-52 flex-1" />
+            <Button type="submit">Tambah</Button>
+          </form>
+        </>
+      )}
+    </section>
+  </div>
+</DashboardShell>

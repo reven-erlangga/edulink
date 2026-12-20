@@ -1,0 +1,114 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { Page } from 'framework7-svelte';
+  import { fmtDateTime, gql } from '@edulink/mobile-core';
+  import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
+  import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
+  import { t } from '../lib/i18n.svelte';
+  import { CONFIG } from '../lib/config';
+
+  interface SessionItem {
+    id: string;
+    device: string | null;
+    ip: string | null;
+    userAgent: string | null;
+    expiresAt: string;
+    createdAt: string;
+  }
+
+  let sessions = $state<SessionItem[]>([]);
+  let loaded = $state(false);
+  let busyId = $state('');
+  let msg = $state('');
+  let msgKind = $state<'ok' | 'err'>('ok');
+
+  async function load(): Promise<void> {
+    const res = await gql<{ sessions: SessionItem[] }>(
+      CONFIG as never,
+      `query { sessions { id device ip userAgent expiresAt createdAt } }`,
+    );
+    sessions = res.sessions ?? [];
+    loaded = true;
+  }
+
+  async function revoke(id: string): Promise<void> {
+    busyId = id;
+    msg = '';
+    try {
+      await gql(CONFIG as never, `mutation($id: ID!) { revokeSession(sessionId: $id) }`, { id });
+      msg = 'Sesi berhasil dikeluarkan.';
+      msgKind = 'ok';
+    } catch (e) {
+      msg = e instanceof Error ? e.message : 'Gagal mengeluarkan sesi.';
+      msgKind = 'err';
+    }
+    busyId = '';
+    await load();
+  }
+
+  async function revokeAll(): Promise<void> {
+    busyId = 'all';
+    msg = '';
+    try {
+      await gql(CONFIG as never, `mutation { revokeAllSessions }`);
+      msg = 'Semua sesi berhasil dikeluarkan.';
+      msgKind = 'ok';
+    } catch (e) {
+      msg = e instanceof Error ? e.message : 'Gagal mengeluarkan semua sesi.';
+      msgKind = 'err';
+    }
+    busyId = '';
+    await load();
+  }
+
+  onMount(() => void load());
+</script>
+
+<Page>
+  <PageHeader title={t('settings.devices_title')} subtitle={t('settings.devices_sub')} backHref="/profile" />
+
+  <div class="page-body" style="padding-bottom:132px">
+    {#if msg}
+      <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : 'edu-banner-ok'}" role={msgKind === 'err' ? 'alert' : 'status'}>
+        <span class="edu-banner-dot" aria-hidden="true"></span><span>{msg}</span>
+      </div>
+    {/if}
+
+    <h2 class="page-section">{t('settings.active_sessions')}</h2>
+    {#if !loaded}
+      <div class="list-gap" aria-busy="true" aria-label={t('common.loading')}>
+        <div class="edu-skeleton" style="height:76px"></div>
+        <div class="edu-skeleton" style="height:76px"></div>
+      </div>
+    {:else if sessions.length === 0}
+      <div class="page-pad-x"><EmptyState title={t('settings.no_sessions')} body="Sesi yang masih masuk akan tampil di sini." icon="M6 2h12v20H6zM11 18h2" /></div>
+    {:else}
+      <div class="list-gap">
+        {#each sessions as s (s.id)}
+          <div class="device-card">
+            <div class="device-head">
+              <span class="pg-icon-btn" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>
+              </span>
+              <span style="min-width:0;flex:1">
+                <span class="device-name">{s.device || 'Perangkat'}</span>
+                <span class="device-meta">{s.ip || 'IP tidak diketahui'} · berlaku s/d {fmtDateTime(s.expiresAt)}</span>
+                <span class="device-meta">Masuk {fmtDateTime(s.createdAt)}</span>
+              </span>
+              <button type="button" class="edu-btn-outline" disabled={busyId === s.id} onclick={() => void revoke(s.id)}>
+                {busyId === s.id ? t('common.saving') : t('settings.revoke')}
+              </button>
+            </div>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    <div style="padding:18px 16px 0">
+      <button type="button" class="edu-btn-danger" style="width:100%" disabled={busyId === 'all' || sessions.length === 0} onclick={() => void revokeAll()}>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4M6 12h10"/></svg>
+        {busyId === 'all' ? t('common.saving') : t('settings.revoke_all')}
+      </button>
+    </div>
+  </div>
+</Page>

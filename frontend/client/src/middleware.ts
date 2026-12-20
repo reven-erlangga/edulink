@@ -1,0 +1,200 @@
+/**
+ * Astro middleware · tenancy resolution + silent session refresh (plans/03 §3.6, US-02).
+ *
+ * SECURITY RULES:
+ * - `tenant_id` ALWAYS comes from the server-validated subdomain.
+ * - NEVER trust browser headers (X-Tenant) for authorization.
+ * - This context is for rendering only; enforcement stays in the API (RLS + permission).
+ * - Silent refresh: when the short-lived access cookie is expired but a refresh
+ *   cookie exists, rotate once via the backend and retry — users are not kicked
+ *   out every ~14 minutes. Skipped for /auth* and /api/auth* (login/logout flows).
+ */
+import type { MiddlewareHandler } from 'astro';
+import { metrics } from '@opentelemetry/api';
+import { resolveTenantFromHost, tenantSlugForHost } from '@/lib/tenant';
+import {
+  AUTH_SRC_COOKIE,
+  AUTH_SURFACE_COOKIE,
+  HYDRA_EXP_COOKIE,
+  hydraEnabled,
+  refreshViaHydra,
+  surfaceFromPath,
+  type Surface,
+} from '@/lib/hydra';
+import { clearSessionCookies, applyNoStore } from '@/lib/session-cookies';
+
+const otelMeter = metrics.getMeter('edulink-client');
+const httpRequests = otelMeter.createCounter('http.server.requests', {
+  description: 'Total HTTP requests',
+  unit: '1',
+});
+const httpDuration = otelMeter.createHistogram('http.server.duration', {
+  description: 'HTTP request duration',
+  unit: 'ms',
+});
+
+// Astro dev hanya mengisi import.meta.env dari .env (process.env kosong untuk var .env)
+const BACKEND_URL =
+  process.env.EDULINK_BACKEND_URL ??
+  (import.meta.env as Record<string, string | undefined>).EDULINK_BACKEND_URL ??
+  'http://localhost:8100/graphql';
+const AT_COOKIE = 'edulink_at';
+const RT_COOKIE = 'edulink_rt';
+const SD_COOKIE = 'edulink_sd';
+
+function accessExpired(at: string | undefined): boolean {
+  if (!at) return true;
+  try {
+    const payload = JSON.parse(
+      Buffer.from(at.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as { exp?: number };
+    if (typeof payload.exp !== 'number') return true;
+    // 30s clock skew margin
+    return payload.exp * 1000 < Date.now() + 30_000;
+  } catch {
+    return true;
+  }
+}
+
+async function tryRefresh(
+  rt: string,
+  subdomain: string | undefined,
+): Promise<{ at: string; rt: string; expiresIn?: number } | null> {
+  try {
+    const res = await fetch(BACKEND_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        query: `mutation($t: String!, $sd: String) { authRefresh(refreshToken: $t, subdomain: $sd) { accessToken refreshToken } }`,
+        variables: { t: rt, sd: subdomain ?? null },
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      data?: { authRefresh?: { accessToken: string; refreshToken: string } };
+    };
+    const p = data.data?.authRefresh;
+    return p ? { at: p.accessToken, rt: p.refreshToken } : null;
+  } catch {
+    return null;
+  }
+}
+
+const SKIP_REFRESH_PREFIXES = ['/auth', '/api/auth', '/api/hydra', '/teacher/api/auth', '/education/api/auth'];
+
+const handle: MiddlewareHandler = async (context, next) => {
+  const { pathname } = context.url;
+
+  // Public routes (login, activation, health) don't need tenant context
+  const isPublicRoute =
+    pathname.startsWith('/auth') ||
+    pathname.startsWith('/api/auth') ||
+    pathname.startsWith('/api/hydra') ||
+    pathname.startsWith('/aktivasi') ||
+    pathname.startsWith('/admissions') ||
+    pathname === '/healthz';
+
+  // Silent refresh for app + API routes (not the auth flows themselves)
+  if (!SKIP_REFRESH_PREFIXES.some((p) => pathname.startsWith(p))) {
+    const at = context.cookies.get(AT_COOKIE)?.value;
+    const rt = context.cookies.get(RT_COOKIE)?.value;
+    const authSrc = context.cookies.get(AUTH_SRC_COOKIE)?.value;
+    const hydraExp = context.cookies.get(HYDRA_EXP_COOKIE)?.value;
+    // Token Hydra opaque tidak bisa diparse lokal — memakai cookie masa berlaku.
+    const expired =
+      authSrc === 'hydra'
+        ? !hydraExp || Number(hydraExp) * 1000 < Date.now() + 30000
+        : accessExpired(at);
+    if (rt && expired) {
+      const sd = context.cookies.get(SD_COOKIE)?.value ?? undefined;
+      // Refresh token Hydra terikat client penerbitnya — pakai surface dari
+      // cookie penerbit, bukan dari path saat ini (lintas surface tetap satu SSN).
+      const issuedSurface = context.cookies.get(AUTH_SURFACE_COOKIE)?.value as Surface | undefined;
+      const refreshSurface =
+        issuedSurface === 'teacher' || issuedSurface === 'education' || issuedSurface === 'client'
+          ? issuedSurface
+          : surfaceFromPath(pathname, context.url.hostname);
+      const pair =
+        authSrc === 'hydra' && hydraEnabled
+          ? await refreshViaHydra(rt, refreshSurface)
+          : await tryRefresh(rt, sd);
+      if (pair) {
+        context.cookies.set(AT_COOKIE, pair.at, {
+          httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 14,
+        });
+        context.cookies.set(RT_COOKIE, pair.rt, {
+          httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28,
+        });
+        if (authSrc === 'hydra' && pair.expiresIn) {
+          context.cookies.set(HYDRA_EXP_COOKIE, String(Math.floor(Date.now() / 1000) + pair.expiresIn), {
+            httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28,
+          });
+        }
+      } else {
+        // Refresh token dead (reuse/expiry) — drop session so pages redirect to login.
+        // Semua cookie sesi dibersihkan (termasuk Hydra/PKCE) agar tidak ada
+        // cookie basi yang menimpa sesi login berikutnya.
+        clearSessionCookies(context.cookies);
+      }
+    }
+  }
+
+  if (isPublicRoute) {
+    return next();
+  }
+
+  // Tenant slug dari hostname (server-validated). Bare localhost memakai
+  // dev bypass double-guard; <slug>.localhost didukung untuk dev multi-tenant.
+  const slug = tenantSlugForHost(context.url.hostname);
+
+  if (!slug) {
+    return new Response('Tenant not found', { status: 404 });
+  }
+
+  // TODO(Fase 1): resolve to DB + validate tenant status (active/suspended)
+  const tenant = await resolveTenantFromHost(slug);
+
+  if (!tenant) {
+    return new Response('Tenant not found or inactive', { status: 404 });
+  }
+
+  // Put in locals, never in the client: tokens must not reach the browser
+  context.locals.tenant = tenant;
+
+  const response = await next();
+  if (pathname.startsWith('/embed/')) {
+    // Halaman embed memang dirancang untuk dimuat dalam iframe (seperti YouTube embed).
+    response.headers.delete('X-Frame-Options');
+    response.headers.set('Content-Security-Policy', 'frame-ancestors *');
+  } else {
+    response.headers.set('X-Frame-Options', 'DENY');
+  }
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  return response;
+};
+
+export const onRequest: MiddlewareHandler = async (context, next) => {
+  const startedAt = performance.now();
+  let status = 500;
+  try {
+    const response = (await handle(context, next)) as Response;
+    status = response.status;
+    // HTML terautentikasi / halaman auth tidak boleh di-cache browser/SW:
+    // cache basi membuat login pertama setelah logout terpental ke halaman
+    // lama (tampak seperti halaman me-refresh, login kedua baru berhasil).
+    if (response.headers.get('content-type')?.includes('text/html')) {
+      applyNoStore(response);
+    }
+    return response;
+  } finally {
+    const attrs = {
+      'http.request.method': context.request.method,
+      'http.route': context.url.pathname,
+      'http.response.status_code': status,
+    };
+    httpRequests.add(1, attrs);
+    httpDuration.record(performance.now() - startedAt, attrs);
+  }
+};
+
+

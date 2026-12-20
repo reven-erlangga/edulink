@@ -1,0 +1,108 @@
+---
+/**
+ * PAGES · auth/login — tenant login (plans/10 §10.2).
+ * Pure SSR form → POST `/api/auth/login`. Zero client JS (§6 rules).
+ * Tenant identity berasal dari subdomain/Host (server-validated) —
+ * tidak ada field subdomain di form.
+ */
+import TenantShell from '@edulink/ui/templates/TenantShell.astro';
+import Button from '@edulink/ui/atoms/Button.svelte';
+import TextField from '@edulink/ui/molecules/TextField.svelte';
+import '@edulink/ui/styles';
+
+const error = Astro.url.searchParams.get('error') ?? undefined;
+
+const ERROR_MAP: Record<string, string> = {
+  EMPTY_FIELDS: 'Email/NIS dan kata sandi wajib diisi.',
+  BAD_CREDENTIALS: 'Email, NIS, nomor HP, atau kata sandi salah.',
+  ACCOUNT_DISABLED: 'Akun dinonaktifkan. Hubungi admin sekolah.',
+  ACCOUNT_LOCKED: 'Akun terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi 15 menit.',
+  RATE_LIMITED: 'Terlalu banyak percobaan. Coba lagi 15 menit.',
+  TOKEN_EXPIRED: 'Sesi berakhir. Silakan masuk lagi.',
+  TOKEN_REUSE: 'Sesi dicabut karena terdeteksi dipakai ulang. Silakan masuk lagi.',
+  TENANT_NOT_FOUND: 'Sekolah tidak ditemukan atau belum terdaftar.',
+  TENANT_SUSPENDED: 'Sekolah ditangguhkan. Hubungi yayasan/billing.',
+  LOGIN_GAGAL: 'Gagal masuk. Silakan coba lagi.',
+  LOGIN_FAILED: 'Gagal masuk. Silakan coba lagi.',
+};
+const errMsg = error ? (ERROR_MAP[error] ?? ERROR_MAP.LOGIN_FAILED) : null;
+---
+<TenantShell title="Masuk" tenantName="EduLink">
+  <main class="mx-auto flex min-h-[80dvh] w-full max-w-5xl items-center justify-center px-4 py-8 sm:px-6">
+    <div class="grid w-full overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-0 shadow-sm lg:grid-cols-[3fr_2fr]">
+      <div class="relative h-44 sm:h-56 lg:h-auto lg:min-h-[560px]">
+        <img
+          src="/images/login-sekolah.svg"
+          alt="Gedung sekolah di pagi hari"
+          class="absolute inset-0 h-full w-full object-cover"
+        />
+        <div class="absolute inset-0 bg-neutral-900/35" aria-hidden="true"></div>
+        <div class="absolute inset-x-0 bottom-0 p-5 text-neutral-0 sm:p-6">
+          <p class="text-xs font-semibold uppercase tracking-widest">EduLink</p>
+          <p class="mt-1 text-lg font-semibold leading-snug sm:text-xl">Platform sekolah Indonesia</p>
+          <p class="mt-1 text-sm text-neutral-0/85">Admin, guru, siswa, dan orang tua dalam satu akun.</p>
+        </div>
+      </div>
+      <div class="flex items-center p-6 sm:p-8">
+        <div class="w-full">
+      <div class="mb-6 text-center">
+        <p class="text-sm font-semibold tracking-wide text-brand-600">EduLink</p>
+        <h1 class="mt-1 text-2xl font-semibold text-neutral-900">
+          Masuk ke EduLink
+        </h1>
+        <p class="mt-2 text-sm text-neutral-500">
+          Gunakan akun dari sekolah Anda. Siswa dapat masuk dengan NIS.
+        </p>
+      </div>
+
+      {errMsg && (
+        <div
+          role="alert"
+          class="mb-4 rounded-md border border-danger-500/40 bg-danger-50 px-3 py-2 text-sm text-danger-600 dark:border-danger-500/50 dark:text-danger-100"
+        >
+          {errMsg}
+        </div>
+      )}
+
+      <form method="POST" action="/api/auth/login" class="flex flex-col gap-4">
+        <TextField
+          label="Email / NIS / Nomor HP"
+          name="identifier"
+          type="text"
+          required
+          autocomplete="username"
+          placeholder="nama@sekolah.id / 2024001 / 0812…"
+          state={errMsg ? 'error' : 'default'}
+        />
+        <TextField
+          label="Kata sandi"
+          name="password"
+          type="password"
+          required
+          autocomplete="current-password"
+          state={errMsg ? 'error' : 'default'}
+        />
+        <div class="flex justify-end">
+          <a href="/auth/forgot-password" class="text-sm font-medium text-brand-600 hover:underline">
+            Lupa kata sandi?
+          </a>
+        </div>
+        <Button type="submit" fullWidth>Masuk</Button>
+      </form>
+
+      <div class="mt-6 border-t border-neutral-200 pt-4">
+        <p class="text-center text-xs text-neutral-500">Belum punya akses?</p>
+        <div class="mt-2 flex flex-col gap-2 text-center text-sm">
+          <a href="/auth/activate-student" class="text-brand-600 hover:underline">
+            Aktivasi siswa (NIS + kode)
+          </a>
+          <a href="/auth/activate-guardian" class="text-brand-600 hover:underline">
+            Aktivasi wali (kode + persetujuan)
+          </a>
+        </div>
+      </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</TenantShell>

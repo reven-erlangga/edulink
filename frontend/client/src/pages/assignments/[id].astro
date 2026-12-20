@@ -1,0 +1,98 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const id = Astro.params.id ?? '';
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('teacher');
+const MOCK_USER = { name: 'Teacher', role: 'Teacher' };
+if (!accessToken) return Astro.redirect('/auth/login');
+const err = Astro.url.searchParams.get('error') ?? '';
+const ok = Astro.url.searchParams.get('ok') ?? '';
+
+const res = await gql<{
+  assignments: Array<{ id: string; title: string; description: string | null; dueAt: string | null; maxScore: number; classId: string }>;
+  assignmentSubmissions: Array<{ id: string; studentId: string; studentName: string | null; content: string | null; attachmentUrl: string | null; score: number | null; feedback: string | null; late: boolean; submittedAt: string; gradedAt: string | null }>;
+  mySubmissions: Array<{ id: string; content: string | null; attachmentUrl: string | null; score: number | null; feedback: string | null; late: boolean; submittedAt: string }>;
+}>(`query($a: ID!) {
+  assignments { id title description dueAt maxScore classId }
+  assignmentSubmissions(assignmentId: $a) { id studentId studentName content attachmentUrl score feedback late submittedAt gradedAt }
+  mySubmissions(assignmentId: $a) { id content attachmentUrl score feedback late submittedAt }
+}`, { a: id }, accessToken);
+if (!res.data && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
+  return Astro.redirect('/auth/login');
+}
+const a = (res.data?.assignments ?? []).find((x) => x.id === id);
+if (!a) return new Response('Assignment not found', { status: 404 });
+const subs = res.data?.assignmentSubmissions ?? [];
+const mine = (res.data?.mySubmissions ?? [])[0] ?? null;
+const graded = mine?.score != null;
+---
+<DashboardShell title={a.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/assignments" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+  <div class="mx-auto w-full max-w-4xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title={a.title} crumbs={[{ label: 'Assignments', href: '/assignments' }, { label: a.title }]} />
+    {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err}</p>}
+    {ok && <p class="mt-3 text-sm text-emerald-600">Saved.</p>}
+    <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+      <p class="text-sm">{a.description ?? 'No description.'}</p>
+      <p class="mt-1 text-xs text-neutral-500">Max {a.maxScore}{a.dueAt ? ` · due ${a.dueAt.slice(0, 16).replace('T', ' ')}` : ' · no deadline'}</p>
+    </section>
+
+    <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+      <h2 class="text-sm font-bold">My submission (US-35)</h2>
+      {mine ? (
+        <div class="mt-2 text-sm">
+          <p>Submitted {mine.submittedAt.slice(0, 16).replace('T', ' ')}{mine.late ? ' · LATE' : ''}</p>
+          {mine.score != null ? (
+            <p class="mt-1">Score: <strong>{mine.score}</strong>{mine.feedback ? ` — ${mine.feedback}` : ''} (read-only after grading)</p>
+          ) : <p class="mt-1 text-neutral-500">Waiting for grading.</p>}
+        </div>
+      ) : (
+        <form method="POST" action="/api/assignments/submit" class="mt-3 space-y-3">
+          <input type="hidden" name="assignmentId" value={a.id} />
+          <div><label class="block text-xs font-semibold">Answer text</label>
+            <textarea name="content" rows="4" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20"></textarea></div>
+          <div><label class="block text-xs font-semibold">Attachment URL (optional)</label>
+            <input name="attachmentUrl" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+          <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Submit</button>
+        </form>
+      )}
+      {mine && !graded && (
+        <form method="POST" action="/api/assignments/submit" class="mt-3 space-y-3 border-t pt-3">
+          <input type="hidden" name="assignmentId" value={a.id} />
+          <p class="text-xs text-neutral-500">Resubmit (overwrites while ungraded):</p>
+          <textarea name="content" rows="3" class="w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">{mine.content ?? ''}</textarea>
+          <button class="rounded-lg border px-4 py-2 text-sm">Resubmit</button>
+        </form>
+      )}
+    </section>
+
+    {subs.length > 0 && (
+      <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+        <h2 class="text-sm font-bold">Submissions ({subs.length}) — teacher grading (E4)</h2>
+        <ul class="mt-2 space-y-2">
+          {subs.map((s) => (
+            <li class="rounded-lg border px-3 py-2 text-sm">
+              <p><strong>{s.studentName ?? s.studentId.slice(0, 8)}</strong> · {s.submittedAt.slice(0, 16).replace('T', ' ')}{s.late ? ' · LATE' : ''}</p>
+              {s.content && <p class="mt-1 text-neutral-600">{s.content}</p>}
+              {s.score != null ? (
+                <p class="mt-1">Score: <strong>{s.score}</strong>{s.feedback ? ` — ${s.feedback}` : ''}</p>
+              ) : (
+                <form method="POST" action="/api/assignments/grade" class="mt-2 flex flex-wrap gap-2">
+                  <input type="hidden" name="submissionId" value={s.id} />
+                  <input type="hidden" name="assignmentId" value={a.id} />
+                  <input name="score" type="number" step="0.1" min="0" max={a.maxScore} required placeholder="Score" class="w-24 rounded-lg border px-2 py-1.5 text-sm placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+                  <input name="feedback" placeholder="Feedback" class="flex-1 rounded-lg border px-2 py-1.5 text-sm placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+                  <button class="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700">Grade</button>
+                </form>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+  </div>
+</DashboardShell>

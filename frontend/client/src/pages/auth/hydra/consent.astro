@@ -1,0 +1,43 @@
+---
+/**
+ * PAGES · auth/hydra/consent — endpoint consent Hydra (plans/30 §5.3).
+ * Client first-party kita: langsung accept tanpa layar persetujuan.
+ * Tanpa sesi login app, teruskan ke halaman login dengan challenge yang sama.
+ */
+import { acceptConsentFlow, hydraAdmin, hydraEnabled } from '@/lib/hydra';
+
+const challenge = Astro.url.searchParams.get('consent_challenge') ?? '';
+
+if (!hydraEnabled || !challenge) {
+  return Astro.redirect('/auth/login', 302);
+}
+
+const subject = (await Astro.session?.get('hydra_subject')) as string | undefined;
+const tenant = (await Astro.session?.get('hydra_tenant')) as string | undefined;
+const orgId = (await Astro.session?.get('hydra_org')) as string | undefined;
+const email = (await Astro.session?.get('hydra_email')) as string | undefined;
+
+if (!subject || !tenant || !orgId) {
+  try {
+    const consentReq = await hydraAdmin(
+      `/admin/oauth2/auth/requests/consent?consent_challenge=${encodeURIComponent(challenge)}`,
+    );
+    const loginChallenge = consentReq.login_challenge as string;
+    const requestTenant = new URL(consentReq.request_url as string).searchParams.get('tenant') ?? 'demo';
+    return Astro.redirect(
+      `/auth/hydra/login?login_challenge=${encodeURIComponent(loginChallenge)}&tenant=${encodeURIComponent(requestTenant)}`,
+      302,
+    );
+  } catch {
+    return new Response('Consent request tidak ditemukan', { status: 404 });
+  }
+}
+
+try {
+  const finalUrl = await acceptConsentFlow(challenge, { tenant, orgId, email });
+  return Astro.redirect(finalUrl, 302);
+} catch (err) {
+  console.error('[hydra-consent] accept gagal:', err instanceof Error ? err.message : err);
+  return new Response('Gagal menyelesaikan consent', { status: 502 });
+}
+---

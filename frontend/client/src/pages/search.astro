@@ -1,0 +1,41 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('school_admin');
+if (!accessToken) return Astro.redirect('/auth/login');
+const q = (Astro.url.searchParams.get('q') ?? '').trim();
+
+let hits: Array<{ entity: string; id: string; title: string; subtitle: string | null }> = [];
+if (q.length >= 2) {
+  const res = await gql<{ globalSearch: Array<{ entity: string; id: string; title: string; subtitle: string | null }> }>(
+    `query($q: String!) { globalSearch(q: $q) { entity id title subtitle } }`, { q: q }, accessToken,
+  );
+  hits = res.data?.globalSearch ?? [];
+}
+const hrefOf = (h: { entity: string; id: string }) =>
+  h.entity === 'student' ? `/students/${h.id}` : h.entity === 'class' ? `/classes/${h.id}` : '/subjects';
+---
+<DashboardShell title="Search" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/" navSections={nav.sections} mobileNav={nav.mobile} user={{ name: 'Search', role: '' }}>
+  <div class="mx-auto w-full max-w-3xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Global Search" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Search' }]} />
+    <form method="GET" action="/search" class="mt-4 flex gap-2">
+      <input name="q" value={q} placeholder="Students, classes, subjects… (min 2 chars, scoped to your permissions)" class="w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+      <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Search</button>
+    </form>
+    <ul class="mt-4 space-y-2">
+      {hits.map((h) => (
+        <li class="rounded-lg border bg-neutral-0 px-3 py-2 text-sm">
+          <span class="mr-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs">{h.entity}</span>
+          <a class="font-semibold underline" href={hrefOf(h)}>{h.title}</a>
+          <span class="text-neutral-500"> {h.subtitle ?? ''}</span>
+        </li>
+      ))}
+    </ul>
+    {q.length >= 2 && hits.length === 0 && <p class="mt-4 text-sm text-neutral-500">No results.</p>}
+  </div>
+</DashboardShell>

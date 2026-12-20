@@ -1,0 +1,225 @@
+---
+/**
+ * PAGES · profile — user summary + live backend data.
+ * Server-first: no `Astro.locals` user data; token via server cookie (httpOnly) – plans/03 §3.5.
+ * Layout: DashboardShell (utama) — sama dengan dashboard & halaman lain.
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import ProfileTabs from '@/components/ProfileTabs.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE, SD_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const slug = Astro.cookies.get(SD_COOKIE)?.value ?? 'demo';
+const tenant = Astro.locals.tenant;
+const orgName = tenant?.name ?? 'EduLink';
+
+const ok = Astro.url.searchParams.get('ok') ?? '';
+const errCode = Astro.url.searchParams.get('error') ?? '';
+const ERROR_MAP: Record<string, string> = {
+  VALIDATION_FAILED: 'Nama wajib diisi, nomor HP maksimal 30 karakter, dan URL foto harus diawali http:// atau https://.',
+  FAILED: 'Gagal menyimpan profil. Coba lagi.',
+};
+const errMsg = errCode ? (ERROR_MAP[errCode] ?? ERROR_MAP.FAILED) : '';
+
+const ME_Q = `
+  query Me {
+    me {
+      userId fullName email phone photoUrl roles { role schoolId } permissions accessibleSchoolIds
+    }
+  }
+`;
+
+// Fase 1: hanya `me` — schools/students diminta terpisah sesuai izin.
+// Query gabungan lama gagal total untuk peran tanpa school.read (guru):
+// error permission di satu field men-null-kan seluruh respons.
+const res = await gql<{
+  me: {
+    userId: string;
+    fullName: string;
+    email: string;
+    phone: string | null;
+    photoUrl: string | null;
+    roles: Array<{ role: string; schoolId: string | null }>;
+    permissions: string[];
+    accessibleSchoolIds: string[];
+  } | null;
+}>(ME_Q, undefined, accessToken ?? undefined);
+
+const data = res.data ?? null;
+const err = res.errors?.[0];
+
+// Not signed in / bad token → sign-in page
+if (!data?.me) {
+  const code = err?.extensions?.code ?? 'REDIRECT';
+  return Astro.redirect(`/auth/login?error=${encodeURIComponent(code)}`);
+}
+
+const me = data.me!;
+const myPermissions: string[] = (me.permissions as string[]) ?? [];
+const canSchool = myPermissions.includes('school.read');
+const canStudents = myPermissions.some((p) => ['student.read', 'user.read'].includes(p));
+
+let schools: Array<{ id: string; name: string; code: string }> = [];
+if (canSchool) {
+  const schoolsRes = await gql<{ schools: Array<{ id: string; name: string; code: string }> }>(
+    `query { schools { id name code } }`, undefined, accessToken ?? undefined,
+  );
+  schools = schoolsRes.data?.schools ?? [];
+}
+
+let students: Array<{ id: string; nis: string; fullName: string }> = [];
+if (canStudents) {
+  const studentsRes = await gql<{ students: Array<{ id: string; nis: string; fullName: string }> }>(
+    `query { students(limit: 50) { id nis fullName } }`, undefined, accessToken ?? undefined,
+  );
+  students = studentsRes.data?.students ?? [];
+}
+const roleLabels = me.roles.map((r) => r.role + (r.schoolId ? ' · school' : '')).join(', ');
+
+// Nav per peran — sama seperti dashboard (index.astro)
+const roles = me.roles.map((r) => r.role);
+const firstRole = roles.includes('owner') || roles.includes('admin') || roles.includes('principal') || roles.includes('it')
+  ? 'school_admin'
+  : roles.includes('teacher') ? 'teacher'
+  : roles.includes('parent') ? 'parent'
+  : roles.includes('student') ? 'student'
+  : 'school_admin';
+const nav = navForRole(firstRole);
+const displayRole = roles.join(', ') || 'user';
+const profileName = me.fullName?.trim() || displayRole;
+
+// Label izin yang ramah dibaca dari kode `{resource}.{action}[.{qualifier}]` (presentation-only;
+// sumber kebenaran tetap kode izin dari backend — kode asli tampil di tooltip chip).
+const RESOURCE_LABELS: Record<string, string> = {
+  org: 'Yayasan',
+  school: 'Sekolah',
+  setting: 'Pengaturan',
+  user: 'Pengguna',
+  role: 'Peran',
+  student: 'Siswa',
+  teacher: 'Guru',
+  class: 'Kelas',
+  subject: 'Mata pelajaran',
+  enrollment: 'Penerimaan siswa',
+  promotion: 'Kenaikan kelas',
+  transfer: 'Mutasi siswa',
+  attendance: 'Presensi',
+  assessment: 'Penilaian',
+  grade: 'Nilai',
+  report_card: 'Rapor',
+  report: 'Laporan',
+  bill: 'Tagihan',
+  payment: 'Pembayaran',
+  export: 'Ekspor data',
+  audit: 'Log audit',
+};
+const VERB_LABELS: Record<string, string> = {
+  read: 'Lihat',
+  create: 'Tambah',
+  update: 'Ubah',
+  delete: 'Hapus',
+  manage: 'Kelola',
+  write: 'Input',
+  assign: 'Tetapkan',
+  unassign: 'Cabut',
+  set: 'Atur',
+  approve: 'Setujui',
+  run: 'Jalankan',
+  request: 'Ajukan',
+  publish: 'Terbitkan',
+  export: 'Ekspor',
+  override: 'Timpa',
+  void: 'Batalkan',
+  refund: 'Kembalikan',
+  reset_password: 'Atur ulang sandi',
+  consolidated: 'Gabungan',
+};
+const QUALIFIER_LABELS: Record<string, string> = {
+  this_school: 'sekolah ini',
+  all_schools: 'semua sekolah',
+  branding: 'branding',
+  config: 'konfigurasi',
+  billing: 'tagihan',
+};
+
+function qualifierPhrase(qualifier: string): string {
+  return (
+    QUALIFIER_LABELS[qualifier] ??
+    qualifier
+      .split('_')
+      .map((w) => RESOURCE_LABELS[w] ?? w)
+      .join(' ')
+      .toLowerCase()
+  );
+}
+
+function permissionLabel(code: string): string {
+  const [, first = '', ...rest] = code.split('.');
+  const firstVerb = VERB_LABELS[first];
+  if (firstVerb) {
+    return rest.length === 0 ? firstVerb : `${firstVerb} · ${qualifierPhrase(rest.join('.'))}`;
+  }
+  const last = rest.at(-1);
+  const lastVerb = last ? VERB_LABELS[last] : undefined;
+  if (lastVerb && last !== undefined) {
+    const mid = [first, ...rest.slice(0, -1)]
+      .map((w) => RESOURCE_LABELS[w] ?? QUALIFIER_LABELS[w] ?? w)
+      .join(' ')
+      .toLowerCase();
+    return `${lastVerb} ${mid}`.trim();
+  }
+  return code;
+}
+
+const permissionGroups = Object.entries(
+  me.permissions.reduce<Record<string, string[]>>((acc, code) => {
+    const resource = code.split('.')[0] ?? code;
+    (acc[resource] ??= []).push(code);
+    return acc;
+  }, {}),
+)
+  .map(([resource, codes]) => ({
+    resource,
+    label: RESOURCE_LABELS[resource] ?? resource,
+    codes: [...codes].sort((a, b) => a.localeCompare(b)),
+  }))
+  .sort((a, b) => a.resource.localeCompare(b.resource));
+
+const permissionGroupProps = permissionGroups.map((g) => ({
+  resource: g.resource,
+  label: g.label,
+  codes: g.codes.map((code) => ({ code, label: permissionLabel(code) })),
+}));
+const tabParam = Astro.url.searchParams.get('tab') ?? 'account';
+const availableTabs = ['account', 'permission', ...(canSchool ? ['school'] : []), ...(canStudents ? ['student'] : [])];
+const initialTab = availableTabs.includes(tabParam) ? tabParam : 'account';
+---
+<DashboardShell title="Profil" tenantName={orgName} tenant={tenant} activePath="/settings/profile" navSections={nav.sections} mobileNav={nav.mobile} user={{ name: profileName, role: displayRole, avatarUrl: me.photoUrl ?? undefined }} manifestHref="/manifests/admin.webmanifest" pwaScript>
+  <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader
+      title="Profil"
+      description={`${orgName} · subdomain ${slug}`}
+      crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Profil' }]}
+    />
+
+    <ProfileTabs
+      initialTab={initialTab}
+      profileName={profileName}
+      fullName={me.fullName}
+      email={me.email}
+      phone={me.phone}
+      photoUrl={me.photoUrl}
+      userId={me.userId}
+      roleLabels={roleLabels}
+      ok={ok !== ''}
+      errorMessage={errMsg}
+      permissionGroups={permissionGroupProps}
+      permissionCount={me.permissions.length}
+      schools={canSchool ? schools : null}
+      students={canStudents ? students : null}
+      client:visible
+    />
+  </div>
+</DashboardShell>

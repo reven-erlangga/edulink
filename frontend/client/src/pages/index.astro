@@ -1,0 +1,165 @@
+---
+/**
+ * Dashboard — role-based, live data (US-60).
+ * Admin/owner: school totals + billing + unread. Teacher: today classes,
+ * draft sessions, pending grading. Student: today's schedule, recent grades,
+ * unpaid bills. Parent: linked children.
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import StatCard from '@edulink/ui/molecules/StatCard.svelte';
+import TextField from '@edulink/ui/molecules/TextField.svelte';
+import Button from '@edulink/ui/atoms/Button.svelte';
+import NavCard from '@edulink/ui/molecules/nav-card/NavCard.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+if (!accessToken) return Astro.redirect('/auth/login');
+
+const meRes = await gql<{ me: { userId: string; roles: Array<{ role: string; schoolId: string | null }>; permissions: string[] } | null }>(
+  `query { me { userId roles { role schoolId } permissions } }`, undefined, accessToken,
+);
+const me = meRes.data?.me;
+if (!me) return Astro.redirect('/auth/login');
+const roles = me.roles.map((r) => r.role);
+const firstRole = roles.includes('owner') || roles.includes('admin') || roles.includes('principal') || roles.includes('it')
+  ? 'school_admin'
+  : roles.includes('teacher') ? 'teacher'
+  : roles.includes('parent') ? 'parent'
+  : roles.includes('student') ? 'student'
+  : 'school_admin';
+const nav = navForRole(firstRole);
+const displayRole = roles.join(', ') || 'user';
+
+const sumRes = await gql<{ dashboardSummary: { totalStudents: number; totalTeachers: number; totalClasses: number; totalSchools: number; unpaidBillsCount: number; unpaidBillsTotal: number; unreadNotifications: number } }>(
+  `query { dashboardSummary { totalStudents totalTeachers totalClasses totalSchools unpaidBillsCount unpaidBillsTotal unreadNotifications } }`,
+  undefined, accessToken,
+);
+const sum = sumRes.data?.dashboardSummary;
+
+let teacher: { today_classes: Array<{ class: string; start: string; end: string; room: string | null }>; draft_sessions: Array<{ id: string; class: string; date: string }>; pending_grading: Array<{ id: string; title: string; class: string; students: number; graded: number }> } | null = null;
+let student: { schedule_today: Array<{ subject: string; start: string; end: string; room: string | null }>; recent_grades: Array<{ title: string; score: number }>; unpaid_bills: Array<{ title: string; due: number; due_date: string | null }> } | null = null;
+let kids: Array<{ id: string; nis: string; fullName: string }> = [];
+if (firstRole === 'teacher') {
+  const t = await gql<{ teacherDashboard?: string }>(`query { teacherDashboard }`, undefined, accessToken);
+  try { teacher = JSON.parse(t.data?.teacherDashboard ?? 'null'); } catch { teacher = null; }
+}
+if (firstRole === 'student') {
+  const s = await gql<{ studentDashboard?: string }>(`query { studentDashboard }`, undefined, accessToken);
+  try { student = JSON.parse(s.data?.studentDashboard ?? 'null'); } catch { student = null; }
+}
+if (firstRole === 'parent') {
+  const k = await gql<{ myChildren: Array<{ id: string; nis: string; fullName: string }> }>(
+    `query { myChildren { id nis fullName } }`, undefined, accessToken,
+  );
+  kids = k.data?.myChildren ?? [];
+}
+const q = Astro.url.searchParams.get('q') ?? '';
+---
+<DashboardShell title="Dashboard" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/" navSections={nav.sections} mobileNav={nav.mobile} user={{ name: displayRole, role: displayRole }} manifestHref="/manifests/admin.webmanifest" pwaScript>
+  <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Dashboard" crumbs={[{ label: 'Dashboard' }]} />
+    <section class="relative mt-3 overflow-hidden rounded-2xl bg-brand-600 px-5 py-5 text-white shadow-sm sm:px-6" aria-label="Ringkasan sesi">
+      <div class="absolute -right-10 -top-16 size-48 rounded-full bg-white/10" aria-hidden="true"></div>
+      <div class="absolute -bottom-20 right-16 size-40 rounded-full bg-white/10" aria-hidden="true"></div>
+      <p class="relative text-xs font-semibold uppercase tracking-widest text-white/80">Masuk sebagai</p>
+      <p class="relative mt-1 text-lg font-bold capitalize">{displayRole}</p>
+      <p class="relative mt-1 max-w-md text-sm text-white/85">Angka di bawah selalu membawa periodenya — tidak ada angka yatim (US-60 AC5).</p>
+      {sum && (
+        <div class="relative mt-4 flex flex-wrap gap-2 text-xs font-semibold">
+          <span class="rounded-full bg-white px-3 py-1.5 text-brand-700">{sum.totalStudents} siswa</span>
+          <span class="rounded-full bg-white/15 px-3 py-1.5 ring-1 ring-white/40">{sum.totalTeachers} guru aktif</span>
+          <span class="rounded-full bg-white/15 px-3 py-1.5 ring-1 ring-white/40">{sum.totalClasses} kelas</span>
+          <span class="rounded-full bg-white/15 px-3 py-1.5 ring-1 ring-white/40">{sum.unpaidBillsCount} tagihan belum lunas</span>
+        </div>
+      )}
+    </section>
+
+    <form method="GET" action="/search" class="mt-4 flex items-end gap-2">
+      <TextField type="search" name="q" value={q} label="Cari" placeholder="Search students, classes, subjects… (US-61)" class="min-w-0 flex-1" />
+      <Button type="submit" variant="outline">Search</Button>
+    </form>
+
+    {sum && (
+      <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <StatCard label="Students (all time)" value={sum.totalStudents} iconName="students" />
+        <StatCard label="Teachers (active)" value={sum.totalTeachers} iconName="teachers" accent="success" />
+        <StatCard label="Classes (all time)" value={sum.totalClasses} iconName="classes" accent="info" />
+        <StatCard label="Unpaid bills (now)" value={sum.unpaidBillsCount} iconName="billing" accent="warning" deltaLabel={`Rp ${sum.unpaidBillsTotal.toLocaleString('id-ID')}`} />
+      </div>
+    )}
+
+    {teacher && (
+      <>
+        <section class="mt-6 rounded-xl border bg-neutral-0 p-6">
+          <h2 class="text-sm font-bold">Today's classes</h2>
+          <ul class="mt-2 space-y-1 text-sm">
+            {teacher.today_classes.map((c) => <li>{c.start}–{c.end} · {c.class}{c.room ? ` · ${c.room}` : ''}</li>)}
+            {teacher.today_classes.length === 0 && <li class="text-neutral-500">No classes today.</li>}
+          </ul>
+        </section>
+        <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+          <h2 class="text-sm font-bold">Unsubmitted attendance</h2>
+          <ul class="mt-2 space-y-1 text-sm">
+            {teacher.draft_sessions.map((s) => <li><a class="underline" href={`/attendance?sessionId=${s.id}`}>{s.class} · {s.date}</a></li>)}
+            {teacher.draft_sessions.length === 0 && <li class="text-neutral-500">All caught up.</li>}
+          </ul>
+        </section>
+        <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+          <h2 class="text-sm font-bold">Pending grading</h2>
+          <ul class="mt-2 space-y-1 text-sm">
+            {teacher.pending_grading.map((p) => <li><a class="underline" href={`/grades?assessmentId=${p.id}`}>{p.title} · {p.class}</a> — {p.graded}/{p.students} scored</li>)}
+            {teacher.pending_grading.length === 0 && <li class="text-neutral-500">Nothing waiting.</li>}
+          </ul>
+        </section>
+      </>
+    )}
+
+    {student && (
+      <>
+        <section class="mt-6 rounded-xl border bg-neutral-0 p-6">
+          <h2 class="text-sm font-bold">Today's schedule</h2>
+          <ul class="mt-2 space-y-1 text-sm">
+            {student.schedule_today.map((c) => <li>{c.start}–{c.end} · {c.subject}{c.room ? ` · ${c.room}` : ''}</li>)}
+            {student.schedule_today.length === 0 && <li class="text-neutral-500">No classes today.</li>}
+          </ul>
+        </section>
+        <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+          <h2 class="text-sm font-bold">Latest scores</h2>
+          <ul class="mt-2 space-y-1 text-sm">
+            {student.recent_grades.map((g) => <li>{g.title}: <strong>{g.score}</strong></li>)}
+            {student.recent_grades.length === 0 && <li class="text-neutral-500">No scores yet.</li>}
+          </ul>
+        </section>
+        <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+          <h2 class="text-sm font-bold">Unpaid bills</h2>
+          <ul class="mt-2 space-y-1 text-sm">
+            {student.unpaid_bills.map((b) => <li>{b.title} — Rp {b.due.toLocaleString('en-US')} (due {b.due_date?.slice(0, 10) ?? '—'})</li>)}
+            {student.unpaid_bills.length === 0 && <li class="text-neutral-500">All clear.</li>}
+          </ul>
+        </section>
+      </>
+    )}
+
+    {firstRole === 'parent' && (
+      <section class="mt-6 rounded-xl border bg-neutral-0 p-6">
+        <h2 class="text-sm font-bold">My children</h2>
+        <div class="mt-2 grid gap-3 sm:grid-cols-2">
+          {kids.map((k) => <a href={`/parent/children/${k.id}`} class="rounded-lg border p-4 hover:border-brand-400"><p class="font-semibold">{k.fullName}</p><p class="font-mono text-sm text-neutral-500">{k.nis}</p></a>)}
+          {kids.length === 0 && <p class="text-sm text-neutral-500">No linked children.</p>}
+        </div>
+      </section>
+    )}
+
+    {(firstRole === 'school_admin') && (
+      <section class="mt-6 grid gap-3 sm:grid-cols-2">
+        <NavCard href="/students/import" title="Import students" iconName="upload" tone="brand" />
+        <NavCard href="/attendance/history" title="Attendance recap" iconName="attendance" tone="success" />
+        <NavCard href="/reports" title="Report cards" iconName="reports" tone="info" />
+        <NavCard href="/notifications" title="Notifications" iconName="bell" tone="warning" badge={sum && sum.unreadNotifications > 0 ? sum.unreadNotifications : undefined} />
+      </section>
+    )}
+  </div>
+</DashboardShell>

@@ -1,0 +1,27 @@
+{
+  "name": "@edulink/education",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "svelte-check --threshold error && vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --threshold error"
+  },
+  "dependencies": {
+    "@edulink/mobile-core": "workspace:*",
+    "framework7": "^9.4.0",
+    "framework7-svelte": "^9.4.0",
+    "svelte": "^5.57.1",
+    "workbox-window": "^7.4.1"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.1.0",
+    "svelte-check": "^4.7.6",
+    "typescript": "^5.9.3",
+    "vite": "^6.3.5",
+    "vite-plugin-pwa": "^1.0.0",
+    "workbox-precaching": "^7.4.1"
+  }
+}

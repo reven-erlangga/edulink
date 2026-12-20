@@ -1,0 +1,63 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('teacher');
+const MOCK_USER = { name: 'Teacher', role: 'Teacher' };
+if (!accessToken) return Astro.redirect('/auth/login');
+
+const now = new Date();
+const classId = Astro.url.searchParams.get('class') || null;
+const year = Number(Astro.url.searchParams.get('year') || now.getFullYear());
+const month = Number(Astro.url.searchParams.get('month') || now.getMonth() + 1);
+
+const ctx = await gql<{ classes: Array<{ id: string; name: string }> }>(
+  `query { classes { id name } }`, undefined, accessToken,
+);
+const classes = ctx.data?.classes ?? [];
+const res = await gql<{ attendanceRecap?: string[] }>(
+  `query($c: ID, $y: Int, $m: Int) { attendanceRecap(classId: $c, year: $y, month: $m) }`,
+  { c: classId, y: year, m: month }, accessToken,
+);
+const rows: Array<{ nis: string; name: string; hadir: number; terlambat: number; sakit: number; izin: number; alpa: number }> =
+  (res.data?.attendanceRecap ?? []).map((s) => { try { return JSON.parse(s); } catch { return null; } }).filter(Boolean);
+---
+<DashboardShell title="Attendance Recap" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/attendance" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+  <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Attendance Recap" crumbs={[{ label: 'Attendance', href: '/attendance' }, { label: 'Recap' }]} />
+    <form method="GET" class="mt-4 flex flex-wrap gap-2">
+      <select name="class" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+        <option value="">All classes</option>
+        {classes.map((c) => <option value={c.id} selected={c.id === classId}>{c.name}</option>)}
+      </select>
+      <input name="year" type="number" value={year} class="w-28 rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+      <input name="month" type="number" value={month} min="1" max="12" class="w-24 rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+      <button class="rounded-lg border px-4 py-2 text-sm">Show</button>
+      <a href={`/api/attendance/recap.csv?class=${classId ?? ''}&year=${year}&month=${month}`} class="rounded-lg border px-4 py-2 text-sm">Export CSV</a>
+    </form>
+    <div class="mt-4 overflow-auto rounded-xl border bg-neutral-0">
+      <table class="w-full text-sm">
+        <thead class="bg-neutral-50"><tr>
+          <th class="px-3 py-2 text-left">NIS</th><th class="px-3 py-2 text-left">Name</th>
+          <th class="px-3 py-2 text-right">Present</th><th class="px-3 py-2 text-right">Late</th>
+          <th class="px-3 py-2 text-right">Sick</th><th class="px-3 py-2 text-right">Permission</th><th class="px-3 py-2 text-right">Absent</th>
+        </tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr class="border-t">
+              <td class="px-3 py-2 font-mono">{r.nis}</td><td class="px-3 py-2">{r.name}</td>
+              <td class="px-3 py-2 text-right">{r.hadir}</td><td class="px-3 py-2 text-right">{r.terlambat}</td>
+              <td class="px-3 py-2 text-right">{r.sakit}</td><td class="px-3 py-2 text-right">{r.izin}</td>
+              <td class="px-3 py-2 text-right">{r.alpa}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length === 0 && <p class="p-4 text-sm text-neutral-500">No records for this period.</p>}
+    </div>
+  </div>
+</DashboardShell>

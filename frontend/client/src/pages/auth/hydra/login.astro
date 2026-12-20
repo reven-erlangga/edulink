@@ -1,0 +1,154 @@
+---
+/**
+ * PAGES · auth/hydra/login — Login & Consent app untuk Ory Hydra (plans/30 §5.3).
+ * Halaman ini adalah target URLS_LOGIN Hydra; kredensial diverifikasi backend
+ * EduLink yang sama seperti login biasa, lalu challenge diterima via Admin API.
+ */
+import TenantShell from '@edulink/ui/templates/TenantShell.astro';
+import Button from '@edulink/ui/atoms/Button.svelte';
+import TextField from '@edulink/ui/molecules/TextField.svelte';
+import '@edulink/ui/styles';
+import {
+  acceptLoginFlow,
+  fetchTenantSummary,
+  hydraAdmin,
+  hydraEnabled,
+  tenantSlugFromLoginChallenge,
+} from '@/lib/hydra';
+
+const challenge = Astro.url.searchParams.get('login_challenge') ?? '';
+const errorParam = Astro.url.searchParams.get('error') ?? '';
+const ERROR_MAP: Record<string, string> = {
+  BAD_CREDENTIALS: 'Email, NIS, nomor HP, atau kata sandi salah.',
+  LOGIN_FAILED: 'Gagal masuk. Silakan coba lagi.',
+};
+const errMsg = errorParam ? (ERROR_MAP[errorParam] ?? ERROR_MAP.LOGIN_FAILED) : '';
+
+// Host login ini tenant-agnostik (`login.localhost` / `login.edulink.com`):
+// slug tenant TIDAK diturunkan dari host dan TIDAK PERNAH default. Satu-satunya
+// sumber otoritatif adalah parameter `tenant` pada authorize URL app asal,
+// yang tersimpan di balik login_challenge (request_url Hydra). Parameter
+// ?tenant= di URL ini hanya dibawa-bawa oleh redirect error kita sendiri.
+const tenantParam = Astro.url.searchParams.get('tenant') ?? '';
+let tenant: string | null =
+  tenantParam && /^[a-z0-9-]+$/.test(tenantParam) ? tenantParam : null;
+let loginSkip = false;
+let hydraDown = !hydraEnabled;
+
+if (challenge && hydraEnabled) {
+  try {
+    const loginReq = await hydraAdmin(
+      `/admin/oauth2/auth/requests/login?login_challenge=${encodeURIComponent(challenge)}`,
+    );
+    loginSkip = Boolean(loginReq.skip);
+    tenant = (await tenantSlugFromLoginChallenge(challenge)) ?? tenant;
+
+    const subject = (await Astro.session?.get('hydra_subject')) as string | undefined;
+    const sessionTenant = (await Astro.session?.get('hydra_tenant')) as string | undefined;
+    const sessionOrg = (await Astro.session?.get('hydra_org')) as string | undefined;
+    if (loginSkip && subject && sessionOrg && tenant && sessionTenant === tenant) {
+      const email = (await Astro.session?.get('hydra_email')) as string | undefined;
+      const finalUrl = await acceptLoginFlow(challenge, subject, { tenant, orgId: sessionOrg, email });
+      return Astro.redirect(finalUrl, 302);
+    }
+  } catch {
+    hydraDown = true;
+  }
+}
+
+// Nama yayasan + status dari katalog platform — inilah yang menentukan
+// database tujuan (slug → baris tenants → db_name) di backend.
+const summary = tenant ? await fetchTenantSummary(tenant) : null;
+const tenantName = summary?.name ?? null;
+const tenantBlocked =
+  hydraDown ||
+  (!!challenge && !tenant) ||
+  (!!tenant && !summary) ||
+  (!!summary && summary.status !== 'active');
+const blockedMsg = !tenant && challenge
+  ? 'Tautan masuk tidak lengkap (yayasan asal tidak terbaca). Buka kembali aplikasi sekolah Anda lalu coba lagi.'
+  : summary && summary.status !== 'active'
+    ? `Yayasan ${summary.name} sedang tidak aktif. Hubungi admin yayasan.`
+    : tenant && !summary
+      ? 'Yayasan tidak ditemukan. Periksa alamat aplikasi sekolah Anda.'
+      : '';
+---
+<TenantShell title="Masuk" tenantName="EduLink">
+  <main class="mx-auto flex min-h-[80dvh] w-full max-w-5xl items-center justify-center px-4 py-8 sm:px-6">
+    <div class="grid w-full overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-0 shadow-sm lg:grid-cols-[3fr_2fr]">
+      <div class="relative h-44 sm:h-56 lg:h-auto lg:min-h-[560px]">
+        <img
+          src="/images/login-sekolah.svg"
+          alt="Gedung sekolah di pagi hari"
+          class="absolute inset-0 h-full w-full object-cover"
+        />
+        <div class="absolute inset-0 bg-neutral-900/35" aria-hidden="true"></div>
+        <div class="absolute inset-x-0 bottom-0 p-5 text-neutral-0 sm:p-6">
+          <p class="text-xs font-semibold uppercase tracking-widest">EduLink</p>
+          <p class="mt-1 text-lg font-semibold leading-snug sm:text-xl">
+            {tenantName ?? 'Platform sekolah Indonesia'}
+          </p>
+          <p class="mt-1 text-sm text-neutral-0/85">
+            Admin, guru, siswa, dan orang tua dalam satu akun.
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center p-6 sm:p-8">
+        <div class="w-full">
+      <div class="mb-6 text-center">
+        <p class="text-sm font-semibold tracking-wide text-brand-600">EduLink</p>
+        <h1 class="mt-1 text-2xl font-semibold text-neutral-900">
+          {tenantName ? `Masuk ke ${tenantName}` : 'Masuk ke EduLink'}
+        </h1>
+        <p class="mt-2 text-sm text-neutral-500">
+          {tenantName
+            ? `Satu akun untuk aplikasi admin, guru, siswa, dan orang tua ${tenantName}.`
+            : 'Satu akun untuk aplikasi admin, guru, siswa, dan orang tua semua sekolah.'}
+        </p>
+      </div>
+
+      {hydraDown && (
+        <div role="alert" class="mb-4 rounded-md border border-danger-500/40 bg-danger-50 px-3 py-2 text-sm text-danger-600">
+          Layanan masuk (SSO) sedang tidak tersedia. Coba lagi beberapa saat.
+        </div>
+      )}
+      {blockedMsg && (
+        <div role="alert" class="mb-4 rounded-md border border-danger-500/40 bg-danger-50 px-3 py-2 text-sm text-danger-600">
+          {blockedMsg}
+        </div>
+      )}
+      {errMsg && (
+        <div role="alert" class="mb-4 rounded-md border border-danger-500/40 bg-danger-50 px-3 py-2 text-sm text-danger-600">
+          {errMsg}
+        </div>
+      )}
+
+      {!tenantBlocked && (
+      <form method="POST" action="/api/hydra/login" class="flex flex-col gap-4">
+        <input type="hidden" name="login_challenge" value={challenge} />
+        <input type="hidden" name="tenant" value={tenant ?? ''} />
+        <TextField
+          label="Email / NIS / Nomor HP"
+          name="identifier"
+          type="text"
+          required
+          autocomplete="username"
+          placeholder="nama@sekolah.id / 2024001 / 0812…"
+          state={errMsg ? 'error' : 'default'}
+        />
+        <TextField
+          label="Kata sandi"
+          name="password"
+          type="password"
+          required
+          autocomplete="current-password"
+          state={errMsg ? 'error' : 'default'}
+        />
+        <Button type="submit" fullWidth>Masuk</Button>
+          </form>
+        )}
+        </div>
+      </div>
+    </div>
+  </main>
+</TenantShell>

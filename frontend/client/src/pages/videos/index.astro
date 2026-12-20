@@ -1,0 +1,117 @@
+---
+/**
+ * Page · Video Pembelajaran (upload → MinIO → HLS tersegmentasi → streaming/embed).
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import VideoLibrary from '@/components/VideoLibrary.svelte';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+import { navForRole } from '@/lib/nav';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+if (!accessToken) return Astro.redirect('/auth/login');
+
+const tenant = Astro.locals.tenant;
+const nav = navForRole('teacher');
+const err = Astro.url.searchParams.get('error') ?? '';
+
+const res = await gql<{
+  me: { fullName: string; roles: Array<{ role: string }> } | null;
+  classes: Array<{ id: string; name: string }>;
+  subjects: Array<{ id: string; name: string; code: string }>;
+  learningVideos: Array<{
+    id: string;
+    classId: string;
+    subjectId: string | null;
+    title: string;
+    description: string | null;
+    status: 'processing' | 'ready' | 'failed';
+    errorMessage: string | null;
+    durationSeconds: number | null;
+    sizeBytes: number;
+    segmentsCount: number;
+    segmentSeconds: number;
+    thumbnailUrl: string | null;
+    hlsUrl: string | null;
+    embedUrl: string;
+    watchUrl: string;
+    embedCode: string;
+    renditions: Array<{ name: string }>;
+    createdAt: string;
+  }>;
+}>(
+  `query {
+     me { fullName roles { role } }
+     classes { id name }
+     subjects { id name code }
+     learningVideos {
+       id classId subjectId title description status errorMessage
+       durationSeconds sizeBytes segmentsCount segmentSeconds
+       thumbnailUrl hlsUrl embedUrl watchUrl embedCode
+       renditions { name }
+       createdAt
+     }
+   }`,
+  undefined,
+  accessToken,
+);
+
+const classes = res.data?.classes ?? [];
+const subjects = res.data?.subjects ?? [];
+const me = res.data?.me;
+const roles = new Set((me?.roles ?? []).map((r) => r.role));
+const canUpload = roles.has('owner') || roles.has('admin') || roles.has('teacher') || roles.has('principal');
+const videos = (res.data?.learningVideos ?? []).map((v) => ({
+  id: v.id,
+  classId: v.classId,
+  subjectId: v.subjectId,
+  title: v.title,
+  description: v.description,
+  status: v.status,
+  errorMessage: v.errorMessage,
+  durationSeconds: v.durationSeconds,
+  sizeBytes: v.sizeBytes,
+  segmentsCount: v.segmentsCount,
+  segmentSeconds: v.segmentSeconds,
+  thumbnailUrl: v.thumbnailUrl,
+  hlsUrl: v.hlsUrl,
+  embedUrl: v.embedUrl,
+  watchUrl: v.watchUrl,
+  embedCode: v.embedCode,
+  renditionCount: (v.renditions ?? []).length,
+  createdAt: v.createdAt,
+}));
+const user = { name: me?.fullName ?? 'Pengguna', role: [...roles].join(', ') || 'Pengguna' };
+const queryError = res.errors?.[0]?.message ?? '';
+---
+
+<DashboardShell
+  title="Video Pembelajaran"
+  tenantName={tenant?.name ?? 'EduLink'}
+  tenant={tenant}
+  activePath="/videos"
+  navSections={nav.sections}
+  mobileNav={nav.mobile}
+  user={user}
+>
+  <div class="mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader
+      title="Video Pembelajaran"
+      description="Upload video, streaming HLS tersegmentasi multi-resolusi, dan sematkan (embed) di materi atau halaman lain."
+    />
+    {(err || queryError) && (
+      <p role="alert" class="mt-3 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-xs font-medium text-danger-700">
+        {err || queryError}
+      </p>
+    )}
+    <div class="mt-6">
+      <VideoLibrary
+        initialVideos={videos}
+        classes={classes}
+        subjects={subjects}
+        canUpload={canUpload}
+        client:load
+      />
+    </div>
+  </div>
+</DashboardShell>

@@ -1,0 +1,99 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('school_admin');
+const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
+if (!accessToken) return Astro.redirect('/auth/login');
+const err = Astro.url.searchParams.get('error') ?? '';
+const ok = Astro.url.searchParams.get('created') ?? Astro.url.searchParams.get('copied') ?? '';
+const filterAY = Astro.url.searchParams.get('ay') ?? '';
+
+const res = await gql<{ classes: Array<{ id: string; name: string; capacity: number; academicYearId: string }>; academicYears: Array<{ id: string; name: string; isActive: boolean }>; schools: Array<{ id: string; name: string }> }>(
+  `query($ay: ID) { classes(academicYearId: $ay) { id name capacity academicYearId } academicYears { id name isActive } schools { id name } }`,
+  { ay: filterAY || null }, accessToken,
+);
+if (!res.data && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
+  return Astro.redirect('/auth/login');
+}
+const classes = res.data?.classes ?? [];
+const years = res.data?.academicYears ?? [];
+const schools = res.data?.schools ?? [];
+const activeAY = years.find((y) => y.isActive);
+---
+<DashboardShell title="Classes" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/classes" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+  <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Classes & Academic Years" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Classes' }]} />
+    {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err}</p>}
+    {ok && <p class="mt-3 text-sm text-emerald-600">Saved.</p>}
+
+    <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+      <h2 class="text-sm font-bold">Academic years</h2>
+      <ul class="mt-2 space-y-1 text-sm">
+        {years.map((y) => <li>{y.name} {y.isActive ? '(active)' : ''} — <a class="underline" href={`/settings/academic?ay=${y.id}`}>manage semesters</a></li>)}
+        {years.length === 0 && <li class="text-neutral-500">None yet. Create one below.</li>}
+      </ul>
+      <form method="POST" action="/api/academic-years/create" class="mt-3 flex flex-wrap gap-2">
+        <input name="name" placeholder="2025/2026" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="isActive" /> Active</label>
+        <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Create year</button>
+      </form>
+    </section>
+
+    <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+      <h2 class="text-sm font-bold">Create class</h2>
+      <form method="POST" action="/api/classes/create" class="mt-3 grid gap-3 sm:grid-cols-2">
+        <input name="name" placeholder="Grade 7A" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <select name="academicYearId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          {years.map((y) => <option value={y.id} selected={y.id === (filterAY || activeAY?.id)}>{y.name}</option>)}
+        </select>
+        <input name="capacity" type="number" value="32" min="1" max="200" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Create</button>
+      </form>
+    </section>
+
+    <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+      <h2 class="text-sm font-bold">Copy structure from last year (idempotent, US-14)</h2>
+      <form method="POST" action="/api/classes/copy" class="mt-3 grid gap-3 sm:grid-cols-3">
+        <select name="schoolId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          {schools.map((s) => <option value={s.id}>{s.name}</option>)}
+        </select>
+        <select name="fromAcademicYearId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          {years.map((y) => <option value={y.id}>From: {y.name}</option>)}
+        </select>
+        <select name="toAcademicYearId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          {years.map((y) => <option value={y.id}>To: {y.name}</option>)}
+        </select>
+        <button class="rounded-lg border px-4 py-2 text-sm">Copy</button>
+      </form>
+    </section>
+
+    <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold">Class list ({classes.length})</h2>
+        <form method="GET" class="flex gap-2">
+          <select name="ay" class="rounded-lg border px-3 py-1.5 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" onchange="this.form.submit()">
+            <option value="">All years</option>
+            {years.map((y) => <option value={y.id} selected={y.id === filterAY}>{y.name}</option>)}
+          </select>
+        </form>
+      </div>
+      <ul class="mt-3 space-y-2">
+        {classes.map((c: { id: string; name: string; capacity: number }) => (
+          <li class="flex items-center justify-between rounded-lg border px-3 py-2 text-sm">
+            <span><a class="font-semibold underline" href={`/classes/${c.id}`}>{c.name}</a> · cap {c.capacity}</span>
+            <form method="POST" action="/api/classes/delete" onsubmit="return confirm('Delete this class? Only empty classes can be deleted.');">
+              <input type="hidden" name="classId" value={c.id} />
+              <button class="text-xs text-danger-600">Delete</button>
+            </form>
+          </li>
+        ))}
+      </ul>
+      {classes.length === 0 && <p class="text-sm text-neutral-500">No classes for this filter.</p>}
+    </section>
+  </div>
+</DashboardShell>

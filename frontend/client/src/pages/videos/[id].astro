@@ -1,0 +1,138 @@
+---
+/**
+ * Page · Tonton Video Pembelajaran (HLS player + embed box).
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import VideoPlayer from '@/components/VideoPlayer.svelte';
+import VideoEmbedBox from '@/components/VideoEmbedBox.svelte';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+import { navForRole } from '@/lib/nav';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+if (!accessToken) return Astro.redirect('/auth/login');
+
+const id = Astro.params.id ?? '';
+const tenant = Astro.locals.tenant;
+const nav = navForRole('teacher');
+
+const res = await gql<any>(
+  `query($id: ID!) {
+     me { fullName roles { role } }
+     learningVideo(id: $id) {
+       id classId subjectId title description status errorMessage
+       durationSeconds width height sizeBytes segmentsCount segmentSeconds processingMs
+       originalFilename thumbnailUrl hlsUrl mp4Url embedUrl watchUrl embedCode
+       renditions { name width height bandwidth playlistUrl }
+       createdAt updatedAt
+     }
+   }`,
+  { id },
+  accessToken,
+);
+const v = res.data?.learningVideo;
+const me = res.data?.me;
+const roles = new Set<string>((me?.roles ?? []).map((r: any) => r.role));
+const user = { name: me?.fullName ?? 'Pengguna', role: [...roles].join(', ') || 'Pengguna' };
+
+if (!v) {
+  return Astro.redirect(`/videos?error=${encodeURIComponent(res.errors?.[0]?.message ?? 'Video tidak ditemukan')}`);
+}
+
+function fmtDuration(sec: number | null): string {
+  if (!sec || sec <= 0) return '—';
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+function fmtSize(bytes: number): string {
+  if (!bytes) return '—';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+const statusLabel: Record<string, string> = {
+  ready: 'Siap diputar',
+  processing: 'Sedang ditranscode',
+  failed: 'Gagal diproses',
+};
+---
+
+<DashboardShell
+  title={`${v.title} · Video Pembelajaran`}
+  tenantName={tenant?.name ?? 'EduLink'}
+  tenant={tenant}
+  activePath="/videos"
+  navSections={nav.sections}
+  mobileNav={nav.mobile}
+  user={user}
+>
+  <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title={v.title} description={v.description ?? 'Video pembelajaran kelas'}>
+      <Fragment slot="actions">
+        <a
+          href="/videos"
+          class="inline-flex h-9 items-center rounded-lg bg-neutral-100 px-3.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-200"
+        >
+          Kembali ke Video
+        </a>
+      </Fragment>
+    </PageHeader>
+
+    <div class="mt-6 grid gap-6 lg:grid-cols-3">
+      <div class="space-y-4 lg:col-span-2">
+        <VideoPlayer
+          src={v.status === 'ready' ? v.hlsUrl : null}
+          poster={v.thumbnailUrl}
+          title={v.title}
+          client:load
+        />
+        <div class="grid grid-cols-2 gap-3 rounded-xl border border-neutral-200 bg-neutral-0 p-4 text-xs sm:grid-cols-4">
+          <div>
+            <p class="text-neutral-500">Durasi</p>
+            <p class="mt-0.5 font-bold text-neutral-900">{fmtDuration(v.durationSeconds)}</p>
+          </div>
+          <div>
+            <p class="text-neutral-500">Part / segmen</p>
+            <p class="mt-0.5 font-bold text-neutral-900">{v.segmentsCount} × {v.segmentSeconds} dtk</p>
+          </div>
+          <div>
+            <p class="text-neutral-500">Resolusi</p>
+            <p class="mt-0.5 font-bold text-neutral-900">{(v.renditions ?? []).map((r: any) => r.name).join(', ') || '—'}</p>
+          </div>
+          <div>
+            <p class="text-neutral-500">Status</p>
+            <p class="mt-0.5 font-bold text-neutral-900">{statusLabel[v.status] ?? v.status}</p>
+          </div>
+          <div>
+            <p class="text-neutral-500">Ukuran asli</p>
+            <p class="mt-0.5 font-bold text-neutral-900">{fmtSize(v.sizeBytes)}</p>
+          </div>
+          <div>
+            <p class="text-neutral-500">Dimensi sumber</p>
+            <p class="mt-0.5 font-bold text-neutral-900">{v.width ?? '—'}×{v.height ?? '—'}</p>
+          </div>
+          <div class="col-span-2">
+            <p class="text-neutral-500">File asli</p>
+            <p class="mt-0.5 truncate font-bold text-neutral-900">{v.originalFilename ?? '—'}</p>
+          </div>
+        </div>
+        {v.status === 'failed' && v.errorMessage && (
+          <p role="alert" class="rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-xs font-medium text-danger-700">
+            {v.errorMessage}
+          </p>
+        )}
+      </div>
+
+      <div class="space-y-4">
+        <VideoEmbedBox embedUrl={v.embedUrl} embedCode={v.embedCode} watchUrl={v.watchUrl} />
+        <div class="rounded-xl border border-neutral-200 bg-neutral-0 p-4 text-xs text-neutral-600">
+          <h2 class="text-sm font-bold text-neutral-900">Cara kerja streaming</h2>
+          <ul class="mt-2 list-disc space-y-1 pl-4">
+            <li>Video asli disimpan di MinIO.</li>
+            <li>FFmpeg memecah video menjadi part <code>.ts</code> pendek + playlist <code>.m3u8</code> per resolusi.</li>
+            <li>Browser mengunduh part sesuai posisi play dan bandwidth (HLS adaptif).</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</DashboardShell>

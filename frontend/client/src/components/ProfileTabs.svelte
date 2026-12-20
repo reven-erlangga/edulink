@@ -1,0 +1,234 @@
+<!--
+  COMPONENT · ProfileTabs (Svelte 5 Runes)
+  Tab profil: Account | Permission | School | Student.
+  Data serializable dari frontmatter .astro; form akun POST zero-JS ke API.
+-->
+<script lang="ts">
+  import Avatar from '@edulink/ui/atoms/Avatar.svelte';
+  import Button from '@edulink/ui/atoms/Button.svelte';
+  import TabBar from '@edulink/ui/molecules/TabBar.svelte';
+  import TextField from '@edulink/ui/molecules/TextField.svelte';
+
+  interface PermissionGroupItem {
+    code: string;
+    label: string;
+  }
+  interface PermissionGroup {
+    resource: string;
+    label: string;
+    codes: PermissionGroupItem[];
+  }
+  interface SchoolItem {
+    id: string;
+    name: string;
+    code: string;
+  }
+  interface StudentItem {
+    id: string;
+    nis: string;
+    fullName: string;
+  }
+  interface Props {
+    initialTab: string;
+    profileName: string;
+    fullName: string;
+    email: string;
+    phone: string | null;
+    photoUrl: string | null;
+    userId: string;
+    roleLabels: string;
+    ok: boolean;
+    errorMessage?: string | undefined;
+    permissionGroups: PermissionGroup[];
+    permissionCount: number;
+    schools: SchoolItem[] | null;
+    students: StudentItem[] | null;
+  }
+
+  let {
+    initialTab,
+    profileName,
+    fullName,
+    email,
+    phone,
+    photoUrl,
+    userId,
+    roleLabels,
+    ok,
+    errorMessage,
+    permissionGroups,
+    permissionCount,
+    schools,
+    students,
+  }: Props = $props();
+
+  const tabItems = [
+    { value: 'account', label: 'Account' },
+    { value: 'permission', label: 'Permission', count: permissionCount },
+    ...(schools !== null ? [{ value: 'school', label: 'School', count: schools.length }] : []),
+    ...(students !== null ? [{ value: 'student', label: 'Student', count: students.length }] : []),
+  ];
+
+  let activeTab = $state(tabItems.some((i) => i.value === initialTab) ? initialTab : 'account');
+
+  function handleChange(value: string) {
+    activeTab = value;
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', `${window.location.pathname}?tab=${value}`);
+    }
+  }
+
+
+</script>
+
+<div class="mt-4">
+  <TabBar items={tabItems} value={activeTab} onChange={handleChange} label="Profil" />
+</div>
+
+{#if activeTab === 'account'}
+  <div role="tabpanel" aria-label="Account">
+    <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
+      <div class="flex flex-wrap items-start gap-5">
+        <Avatar name={profileName} src={photoUrl ?? undefined} size="xl" />
+        <div class="min-w-0 flex-1">
+          <h2 class="text-base font-semibold text-neutral-900">Profil saya</h2>
+          <p class="mt-1 text-sm text-neutral-500">
+            Nama, nomor HP, dan foto tampil di seluruh aplikasi.
+          </p>
+          {#if ok}
+            <p role="status" class="mt-2 text-sm text-emerald-600 dark:text-emerald-400">Profil tersimpan.</p>
+          {/if}
+          {#if errorMessage}
+            <p role="alert" class="mt-2 text-sm text-danger-600 dark:text-danger-400">{errorMessage}</p>
+          {/if}
+          <form method="POST" action="/api/settings/profile" class="mt-4 grid gap-4 sm:grid-cols-2">
+            <TextField label="Nama lengkap" name="fullName" type="text" autocomplete="name" required value={fullName} />
+            <TextField
+              label="Email"
+              type="email"
+              autocomplete="email"
+              readonly
+              value={email}
+              hint="Email dipakai untuk masuk dan tidak dapat diubah di sini."
+              inputClass="bg-neutral-50 text-neutral-500"
+            />
+            <TextField label="Nomor HP / WhatsApp" name="phone" type="tel" autocomplete="tel" value={phone ?? ''} placeholder="0812…" />
+            <TextField
+              label="URL foto profil"
+              name="photoUrl"
+              type="url"
+              value={photoUrl ?? ''}
+              placeholder="https://…"
+              hint="Kosongkan untuk memakai inisial nama. Pratinjau berubah setelah disimpan."
+            />
+            <div class="flex justify-end sm:col-span-2">
+              <Button type="submit">Simpan perubahan</Button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <dl class="mt-5 grid grid-cols-1 gap-4 border-t border-neutral-100 pt-5 sm:grid-cols-2">
+        <div class="rounded-md bg-neutral-50 p-3">
+          <dt class="text-xs text-neutral-500">ID pengguna</dt>
+          <dd class="text-sm text-neutral-900 break-all">{userId}</dd>
+        </div>
+        <div class="rounded-md bg-neutral-50 p-3">
+          <dt class="text-xs text-neutral-500">Peran</dt>
+          <dd class="text-sm text-neutral-900">{roleLabels || '-'}</dd>
+        </div>
+      </dl>
+    </section>
+
+    <div class="mt-6 flex flex-wrap items-center gap-3">
+      <form method="POST" action="/api/auth/logout">
+        <Button type="submit" variant="outline">Keluar</Button>
+      </form>
+      <Button href="/settings/profile/devices" variant="outline">Perangkat & sesi</Button>
+      <Button href="/settings/profile/change-password" variant="outline">Ganti kata sandi</Button>
+    </div>
+  </div>
+{:else if activeTab === 'permission'}
+  <div role="tabpanel" aria-label="Permission">
+    <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-base font-semibold text-neutral-900">Izin aktif</h2>
+        <span class="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-900/40 dark:text-brand-200">
+          {permissionCount} izin
+        </span>
+      </div>
+      {#if permissionCount === 0}
+        <p class="mt-2 text-sm text-neutral-500">Belum ada izin. Hubungi admin sekolah.</p>
+      {:else}
+        <p class="mt-1 text-xs text-neutral-500">
+          Dikelompokkan per area. Arahkan kursor ke label untuk melihat kode izin aslinya.
+        </p>
+        {#each permissionGroups as group (group.resource)}
+          <div class="mt-4">
+            <h3 class="flex flex-wrap items-baseline gap-x-2 text-xs font-semibold tracking-wide text-neutral-700 uppercase">
+              {group.label}
+              <span class="font-mono text-2xs font-normal text-neutral-400 normal-case">{group.resource}</span>
+              <span class="text-2xs font-normal text-neutral-400">· {group.codes.length} izin</span>
+            </h3>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              {#each group.codes as item (item.code)}
+                <span
+                  title={item.code}
+                  class="cursor-default rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-xs text-neutral-700"
+                >
+                  {item.label}
+                </span>
+              {/each}
+            </div>
+          </div>
+        {/each}
+      {/if}
+    </section>
+  </div>
+{:else if activeTab === 'school' && schools !== null}
+  <div role="tabpanel" aria-label="School">
+    <section class="mt-4">
+      <h2 class="mb-2 text-lg font-semibold text-neutral-900">Sekolah</h2>
+      {#if schools.length === 0}
+        <p class="text-sm text-neutral-500">Belum ada sekolah terdaftar.</p>
+      {:else}
+        <ul class="grid gap-3 sm:grid-cols-2">
+          {#each schools as sc (sc.id)}
+            <li class="rounded-xl border border-neutral-200 bg-neutral-0 p-4">
+              <p class="font-medium text-neutral-900">{sc.name}</p>
+              <p class="text-sm text-neutral-500">Kode {sc.code}</p>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  </div>
+{:else if activeTab === 'student' && students !== null}
+  <div role="tabpanel" aria-label="Student">
+    <section class="mt-4">
+      <h2 class="mb-2 text-lg font-semibold text-neutral-900">Siswa (sesuai lingkup peran Anda)</h2>
+      {#if students.length === 0}
+        <p class="text-sm text-neutral-500">Tidak ada siswa dalam lingkup Anda.</p>
+      {:else}
+        <div class="overflow-hidden rounded-xl border border-neutral-200 bg-neutral-0">
+          <table class="w-full text-sm">
+            <thead class="bg-neutral-50 text-left">
+              <tr>
+                <th class="px-3 py-2 font-semibold text-neutral-900">NISN</th>
+                <th class="px-3 py-2 font-semibold text-neutral-900">Nama</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each students as st (st.id)}
+                <tr class="border-t border-neutral-200">
+                  <td class="px-3 py-2 text-neutral-700">{st.nis}</td>
+                  <td class="px-3 py-2 text-neutral-700">{st.fullName}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </section>
+  </div>
+{/if}

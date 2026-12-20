@@ -1,0 +1,105 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const id = Astro.params.id ?? '';
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('school_admin');
+const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
+
+const Q = `query($id: ID) { users(limit: 200) { id fullName email phone isActive roles { role schoolId } } guardianLinks(studentId: $id) { id fullName relationship } auditLogs(userId: $id, limit: 20) }`;
+const res = await gql<{ users?: any[]; guardianLinks?: any[]; auditLogs?: string[] }>(Q, { id }, accessToken ?? undefined);
+if (!res.data?.users && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
+  return Astro.redirect('/auth/login');
+}
+const user = (res.data?.users ?? []).find((u: any) => u.id === id);
+if (!user) {
+  return new Response('User not found', { status: 404 });
+}
+const links = res.data?.guardianLinks ?? [];
+const audits: Array<{ action: string; at: string | null }> = (res.data?.auditLogs ?? []).map((s) => {
+  try { return JSON.parse(s); } catch { return { action: s, at: null }; }
+});
+---
+
+<DashboardShell title="User Detail" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/users" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+  <div class="mx-auto w-full max-w-3xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="User Detail" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Users', href: '/users' }, { label: user.fullName }]} />
+
+    <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
+      <p class="text-sm text-neutral-500">Status: {user.isActive ? 'Active' : 'Inactive'}</p>
+      <p class="text-sm text-neutral-500">Role: {user.roles.map((r: any) => r.role).join(', ') || '-'}</p>
+
+      <form method="POST" action="/api/users/update" class="mt-4 space-y-3">
+        <input type="hidden" name="userId" value={user.id} />
+        <div>
+          <label class="block text-xs font-semibold">Full name</label>
+          <input name="fullName" value={user.fullName} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold">Email</label>
+          <input name="email" value={user.email} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold">Phone</label>
+          <input name="phone" value={user.phone ?? ''} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        </div>
+        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Save</button>
+      </form>
+
+      <div class="mt-6 flex gap-3">
+        {user.isActive ? (
+          <form method="POST" action="/api/users/deactivate">
+            <input type="hidden" name="userId" value={user.id} />
+            <button type="submit" class="rounded-lg border border-danger-300 px-4 py-2 text-sm text-danger-600">Deactivate</button>
+          </form>
+        ) : (
+          <form method="POST" action="/api/users/reactivate">
+            <input type="hidden" name="userId" value={user.id} />
+            <button type="submit" class="rounded-lg border border-success-300 px-4 py-2 text-sm text-success-600">Reactivate</button>
+          </form>
+        )}
+      </div>
+    </section>
+
+    <section class="mt-6 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
+      <h2 class="text-sm font-bold">Link Guardian – Child</h2>
+      {links.length > 0 && (
+        <ul class="mt-2 space-y-1 text-sm">
+          {links.map((g: any) => <li>{g.fullName} ({g.relationship ?? 'guardian'})</li>)}
+        </ul>
+      )}
+      <form method="POST" action="/api/users/link-guardian" class="mt-3 space-y-3">
+        <input type="hidden" name="guardianId" value={user.id} />
+        <div>
+          <label class="block text-xs font-semibold">Student ID</label>
+          <input name="studentId" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold">Primary</label>
+          <select name="isPrimary" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+            <option value="false">No</option>
+            <option value="true">Yes</option>
+          </select>
+        </div>
+        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Link</button>
+      </form>
+    </section>
+
+    <section class="mt-6 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
+      <h2 class="text-sm font-bold">Account Audit Trail (U14)</h2>
+      {audits.length === 0 ? <p class="mt-2 text-sm text-neutral-500">No recorded activity yet.</p> : (
+        <ul class="mt-2 space-y-1 text-xs">
+          {audits.map((a) => <li><code>{a.action}</code> · {a.at ?? '-'}</li>)}
+        </ul>
+      )}
+      <form method="POST" action="/api/users/request-reset" class="mt-4">
+        <input type="hidden" name="userId" value={user.id} />
+        <button type="submit" class="rounded-lg border px-4 py-2 text-sm">Issue reset token (24h, single-use)</button>
+      </form>
+    </section>
+  </div>
+</DashboardShell>

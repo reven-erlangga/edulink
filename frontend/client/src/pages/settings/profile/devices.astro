@@ -1,0 +1,50 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import Button from '@edulink/ui/atoms/Button.svelte';
+import { fetchMe, shellDataFor } from '@/lib/me';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const err = Astro.url.searchParams.get('error') ?? '';
+const ok = Astro.url.searchParams.get('ok') ?? '';
+
+const res = await gql<{ sessions: Array<{ id: string; device: string | null; ip: string | null; expiresAt: string; createdAt: string }> }>(
+  `query { sessions { id device ip expiresAt createdAt } }`, undefined, accessToken ?? undefined,
+);
+if (!res.data?.sessions && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
+  return Astro.redirect('/auth/login');
+}
+const sessions = res.data?.sessions ?? [];
+const shell = shellDataFor(await fetchMe(accessToken));
+---
+<DashboardShell title="Perangkat & Sesi" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath={Astro.url.pathname} navSections={shell.nav.sections} mobileNav={shell.nav.mobile} user={shell.user}>
+  <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Perangkat & Sesi" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Profil', href: '/settings/profile' }, { label: 'Perangkat' }]} />
+    <p class="mt-2 text-sm text-neutral-500">Lihat dan cabut perangkat yang masuk dengan akun Anda.</p>
+    {err && <p class="mt-3 text-sm text-danger-600 dark:text-danger-400">{err}</p>}
+    {ok && <p role="status" class="mt-3 text-sm text-emerald-600 dark:text-emerald-400">Selesai.</p>}
+    <div class="mt-4 space-y-3">
+      {sessions.map((s) => (
+        <div class="flex items-center justify-between rounded-xl border border-neutral-200 bg-neutral-0 p-4">
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-neutral-900">{s.device ?? 'Perangkat tidak dikenal'}</p>
+            <p class="text-xs text-neutral-500">IP {s.ip ?? '-'} · masuk sejak {s.createdAt} · kedaluwarsa {s.expiresAt}</p>
+          </div>
+          <form method="POST" action="/api/auth/revoke-session">
+            <input type="hidden" name="sessionId" value={s.id} />
+            <Button type="submit" variant="danger" size="sm">Cabut</Button>
+          </form>
+        </div>
+      ))}
+      {sessions.length === 0 && <p class="text-sm text-neutral-500">Tidak ada sesi aktif.</p>}
+    </div>
+    <div class="mt-6 flex flex-wrap gap-3">
+      <Button href="/settings/profile/change-password" variant="outline">Ganti kata sandi</Button>
+      <form method="POST" action="/api/auth/revoke-all">
+        <Button type="submit" variant="outline">Keluar dari semua perangkat</Button>
+      </form>
+    </div>
+  </div>
+</DashboardShell>

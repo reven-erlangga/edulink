@@ -1,0 +1,202 @@
+---
+/**
+ * TEMPLATE · MobileShell
+ *
+ * Shell permukaan mobile-first (teacher/education, plans/30): Topbar ringkas
+ * (tema, tanpa pencarian/panel berat) + konten + bottom navigation.
+ * Di tablet/desktop sidebar permanen muncul (md+) dari navSections yang sama —
+ * pola yang sama dengan DashboardShell, persist terpisah per surface.
+ *
+ * Seperti DashboardShell: init tema anti-FOUC + ClientRouter, data navigasi
+ * serializable, tanpa data fetching dan tanpa conditional render bisnis.
+ */
+import '@edulink/ui/styles';
+import { ClientRouter } from 'astro:transitions';
+
+import Sidebar from '@edulink/ui/organisms/Sidebar.svelte';
+import Topbar from '@edulink/ui/organisms/Topbar.svelte';
+import MobileNav from '@edulink/ui/organisms/MobileNav.svelte';
+import Avatar from '@edulink/ui/atoms/Avatar.svelte';
+import Icon from '@edulink/ui/icons/Icon.svelte';
+import type { NavSection } from '@edulink/ui/organisms/nav.types';
+import type { ShellUser, TenantBranding } from './DashboardShell.astro';
+
+export type { ShellUser, TenantBranding };
+
+export interface Props {
+  title: string;
+  tenantName: string;
+  tenant?: TenantBranding | undefined;
+  description?: string;
+  /** Pathname aktif, dari Astro.url.pathname */
+  activePath: string;
+  /** Grup menu sidebar desktop (md+) — dari navForRole yang sama dengan mobileNav */
+  navSections?: NavSection[] | undefined;
+  mobileNav?: {
+    key: string;
+    label: string;
+    href: string;
+    iconName: import('@edulink/ui/icons/paths').IconName;
+    badge?: string | number;
+  }[];
+  user?: ShellUser | undefined;
+  /** Beranda surface ini (klik logo) */
+  homeHref?: string;
+  /** Tujuan kartu user di footer sidebar */
+  profileHref?: string;
+  /** Tautan manifest PWA surface ini */
+  manifestHref?: string | undefined;
+  /** Muat registrasi service worker (/pwa-register.js) */
+  pwaScript?: boolean;
+  brandColor?: string | undefined;
+  logoUrl?: string | undefined;
+  locale?: string;
+}
+
+const {
+  title,
+  tenantName,
+  tenant,
+  description = 'Sistem manajemen sekolah',
+  activePath,
+  navSections = [],
+  mobileNav = [],
+  user,
+  homeHref = '/',
+  profileHref = '/settings/profile',
+  manifestHref = undefined,
+  pwaScript = false,
+  brandColor,
+  logoUrl,
+  locale = 'id-ID',
+} = Astro.props;
+
+const shortName = tenant?.shortName ?? tenantName;
+const homeLabel = 'Beranda ' + tenantName;
+const logo = logoUrl ?? tenant?.logoUrl;
+---
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title} · {tenantName}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#2456d6" />
+    {manifestHref && <link rel="manifest" href={manifestHref} />}
+    {pwaScript && <script is:inline src="/pwa-register.js"></script>}
+    <meta name="generator" content={Astro.generator} />
+    <ClientRouter />
+    <script is:inline>
+      const initThemeAndLocale = () => {
+        try {
+          const storedTheme = localStorage.getItem('edulink-theme');
+          const isSystemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          const isDark = storedTheme ? storedTheme === 'dark' : isSystemDark;
+          document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+          document.documentElement.classList.toggle('dark', isDark);
+          const savedLocale = localStorage.getItem('edulink-locale');
+          if (savedLocale) {
+            document.documentElement.lang = savedLocale;
+          }
+        } catch (e) {
+          /* abaikan — storage bisa diblokir */
+        }
+      };
+      initThemeAndLocale();
+      document.addEventListener('astro:after-swap', initThemeAndLocale);
+    </script>
+    {
+      brandColor && (
+        <style is:global define:vars={{ brand: brandColor }}>
+          :root {
+            --tenant-brand: var(--brand);
+          }
+        </style>
+      )
+    }
+  </head>
+
+  <body class="bg-neutral-100 text-neutral-800 min-h-dvh">
+    <a href="#main" class="skip-link">Lompat ke konten utama</a>
+
+    <div class="flex min-h-dvh flex-col md:flex-row">
+      <!-- Sidebar desktop/tablet (persist terpisah dari DashboardShell) -->
+      <div class="hidden md:flex md:shrink-0 md:sticky md:top-0 md:h-dvh" transition:persist="app-sidebar-mobile">
+        <Sidebar sections={navSections} activePath={activePath} client:load>
+          <Fragment slot="header">
+            <a href={homeHref} class="flex items-center gap-2.5" aria-label={homeLabel}>
+              {logo ? (
+                <img src={logo} alt="" class="size-8 shrink-0 rounded-md object-contain" />
+              ) : (
+                <span
+                  class="bg-brand-600 flex size-8 shrink-0 items-center justify-center rounded-md text-white"
+                  aria-hidden="true"
+                >
+                  <Icon name="school" size="md" />
+                </span>
+              )}
+              <span
+                class="text-neutral-900 min-w-0 truncate text-sm font-bold group-data-[collapsed=true]/sidebar:hidden"
+              >
+                {shortName}
+              </span>
+            </a>
+          </Fragment>
+
+          <Fragment slot="footer">
+            {user && (
+              <a
+                href={profileHref}
+                class="hover:bg-neutral-50 flex items-center gap-2.5 rounded-md p-1.5 transition-colors"
+              >
+                <Avatar name={user.name} src={user.avatarUrl} size="sm" />
+                <span
+                  class="flex min-w-0 flex-1 items-center gap-2 group-data-[collapsed=true]/sidebar:hidden"
+                >
+                  <span class="min-w-0 flex-1">
+                    <span class="text-neutral-800 block truncate text-xs font-medium">
+                      {user.name}
+                    </span>
+                    {user.role && (
+                      <span class="text-neutral-400 block truncate text-2xs">{user.role}</span>
+                    )}
+                  </span>
+                  <Icon name="settings" size="xs" class="text-neutral-400 shrink-0" />
+                </span>
+              </a>
+            )}
+          </Fragment>
+        </Sidebar>
+      </div>
+
+      <div class="flex min-w-0 flex-1 flex-col">
+        <Topbar
+          activePath={activePath}
+          user={user}
+          showFullscreen={false}
+          showLocale={false}
+          client:load
+        >
+          <Fragment slot="periodPicker">
+            <slot name="periodPicker" />
+          </Fragment>
+        </Topbar>
+
+        <main id="main" class="flex-1 pb-24 md:pb-0" transition:name="main-content">
+          <slot />
+        </main>
+
+        <footer class="text-neutral-400 border-neutral-200 border-t px-4 py-4 text-2xs md:px-6">
+          <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
+            <p>© {new Date().getFullYear()} {tenantName}</p>
+            <p>EduLink</p>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <MobileNav items={mobileNav} activePath={activePath} client:load />
+  </body>
+</html>

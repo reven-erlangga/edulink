@@ -1,0 +1,29 @@
+---
+/**
+ * Per-period attendance (US-21): resolves a timetable slot to its session
+ * and hands off to the daily roll-call grid, which already supports
+ * subject-scoped sessions. No duplicate input UI.
+ */
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const slotId = Astro.params.id ?? '';
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+if (!accessToken) return Astro.redirect('/auth/login');
+
+const res = await gql<{ timetableSlots: Array<{ id: string; classId: string; subjectId: string | null }> }>(
+  `query { timetableSlots { id classId subjectId } }`, undefined, accessToken,
+);
+const slot = (res.data?.timetableSlots ?? []).find((s) => s.id === slotId);
+if (!slot) return new Response('Schedule slot not found', { status: 404 });
+
+const today = new Date().toISOString().slice(0, 10);
+const created = await gql<{ createAttendanceSession: { id: string } }>(
+  `mutation($c: ID!, $d: String!, $s: ID) { createAttendanceSession(classId: $c, sessionDate: $d, subjectId: $s) { id } }`,
+  { c: slot.classId, d: today, s: slot.subjectId },
+  accessToken,
+);
+if (created.errors?.length || !created.data?.createAttendanceSession) {
+  return Astro.redirect('/attendance?error=SESSION_FAILED');
+}
+return Astro.redirect(`/attendance?sessionId=${created.data.createAttendanceSession.id}`, 302);
+---

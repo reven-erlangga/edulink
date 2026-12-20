@@ -1,0 +1,62 @@
+---
+/**
+ * PAGES · auth/hydra/logout — endpoint logout kustom Hydra (plans/30 §5.3).
+ * Hydra me-redirect browser ke sini dengan logout_challenge; halaman ini
+ * menerima logout via Admin API lalu kembali ke post_logout_redirect_uri.
+ * Tanpa challenge (dibuka manual): tampilkan tombol keluar lokal.
+ */
+import TenantShell from '@edulink/ui/templates/TenantShell.astro';
+import Button from '@edulink/ui/atoms/Button.svelte';
+import '@edulink/ui/styles';
+import { HYDRA_PUBLIC_URL, hydraAdmin, hydraEnabled } from '@/lib/hydra';
+import { AT_COOKIE, RT_COOKIE, SD_COOKIE } from '@/lib/gql/server';
+import { AUTH_SRC_COOKIE, AUTH_SURFACE_COOKIE, HYDRA_EXP_COOKIE } from '@/lib/hydra';
+
+const challenge = Astro.url.searchParams.get('logout_challenge') ?? '';
+
+async function clearLocalSession() {
+  Astro.cookies.delete(AT_COOKIE, { path: '/' });
+  Astro.cookies.delete(RT_COOKIE, { path: '/' });
+  Astro.cookies.delete(SD_COOKIE, { path: '/' });
+  Astro.cookies.delete(AUTH_SRC_COOKIE, { path: '/' });
+  Astro.cookies.delete(AUTH_SURFACE_COOKIE, { path: '/' });
+  Astro.cookies.delete(HYDRA_EXP_COOKIE, { path: '/' });
+  try {
+    await Astro.session?.destroy();
+  } catch {
+    /* sesi login app best-effort */
+  }
+}
+
+if (challenge && hydraEnabled) {
+  try {
+    await hydraAdmin(`/admin/oauth2/auth/requests/logout?logout_challenge=${encodeURIComponent(challenge)}`);
+    const accepted = await hydraAdmin(
+      `/admin/oauth2/auth/requests/logout/accept?logout_challenge=${encodeURIComponent(challenge)}`,
+      { method: 'PUT', body: {} },
+    );
+    await clearLocalSession();
+    const redirectTo = accepted.redirect_to as string;
+    // Tanpa id_token_hint/post_logout (sesi lama), Hydra mengembalikan
+    // halaman fallback bawaannya — arahkan ke login client agar konsisten.
+    if (redirectTo.startsWith(HYDRA_PUBLIC_URL) && redirectTo.includes('/oauth2/fallbacks/')) {
+      return Astro.redirect('/auth/login', 302);
+    }
+    return Astro.redirect(redirectTo, 302);
+  } catch {
+    await clearLocalSession();
+    return Astro.redirect('/auth/login', 302);
+  }
+}
+---
+<TenantShell title="Keluar" tenantName="EduLink">
+  <main class="mx-auto flex min-h-[80dvh] w-full max-w-md flex-col items-center justify-center px-4 py-10 sm:px-6">
+    <div class="w-full rounded-xl border border-neutral-200 bg-neutral-0 p-6 text-center shadow-sm sm:p-8">
+      <h1 class="text-xl font-semibold text-neutral-900">Keluar dari EduLink?</h1>
+      <p class="mt-2 text-sm text-neutral-500">Sesi aplikasi di browser ini akan diakhiri.</p>
+      <form method="POST" action="/api/auth/logout" class="mt-6">
+        <Button type="submit" variant="danger" fullWidth>Keluar</Button>
+      </form>
+    </div>
+  </main>
+</TenantShell>

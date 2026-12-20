@@ -1,0 +1,26 @@
+{
+  "name": "@edulink/mobile-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "svelte": "./src/index.ts"
+    },
+    "./styles/*": "./src/styles/*",
+    "./ui/*": "./src/ui/*",
+    "./pwa": "./src/pwa/sw.ts"
+  },
+  "dependencies": {
+    "echarts": "^6.1.0",
+    "framework7-svelte": "^9.4.0",
+    "jsqr": "^1.4.0",
+    "qrcode": "^1.5.4",
+    "workbox-precaching": "^7.4.1"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6"
+  }
+}

@@ -1,0 +1,111 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import AttendanceOfflineQueue from '@/components/AttendanceOfflineQueue.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('teacher');
+const MOCK_USER = { name: 'Teacher', role: 'Teacher' };
+if (!accessToken) return Astro.redirect('/auth/login');
+const err = Astro.url.searchParams.get('error') ?? '';
+const saved = Astro.url.searchParams.get('saved') ?? '';
+const sessionId = Astro.url.searchParams.get('sessionId') ?? '';
+
+type ClassRow = { id: string; name: string };
+type SubjectRow = { id: string; code: string; name: string };
+const ctx = await gql<{ classes: Array<ClassRow>; subjects: Array<SubjectRow> }>(
+  `query { classes { id name } subjects { id code name } }`, undefined, accessToken,
+);
+const classes = ctx.data?.classes ?? [];
+const subjects = ctx.data?.subjects ?? [];
+
+let session: { id: string; classId: string; sessionDate: string; status: string } | null = null;
+let sessionSchoolId = '';
+let students: Array<{ id: string; nis: string; fullName: string }> = [];
+let records: Record<string, { status: string; note: string | null }> = {};
+if (sessionId) {
+  const s = await gql<{
+    attendanceSession: { id: string; classId: string; sessionDate: string; status: string } | null;
+    attendanceRecords: Array<{ studentId: string; status: string; note: string | null }>;
+    classDetail: { schoolId: string } | null;
+  }>(
+    `query($id: ID!) { attendanceSession(sessionId: $id) { id classId sessionDate status } attendanceRecords(sessionId: $id) { studentId status note } }`,
+    { id: sessionId }, accessToken,
+  );
+  const sess = s.data?.attendanceSession ?? null;
+  session = sess ? { id: sess.id, classId: sess.classId, sessionDate: sess.sessionDate, status: sess.status } : null;
+  if (session) {
+    const [e, c] = await Promise.all([
+      gql<{ enrollments: Array<{ studentId: string; studentNis: string; studentName: string }> }>(
+        `query($c: ID) { enrollments(classId: $c) { studentId studentNis studentName } }`,
+        { c: session.classId }, accessToken,
+      ),
+      gql<{ classDetail: { schoolId: string } | null }>(
+        `query($c: ID!) { classDetail(classId: $c) { schoolId } }`,
+        { c: session.classId }, accessToken,
+      ),
+    ]);
+    students = (e.data?.enrollments ?? []).map((x) => ({ id: x.studentId, nis: x.studentNis, fullName: x.studentName }));
+    sessionSchoolId = c.data?.classDetail?.schoolId ?? '';
+    for (const r of s.data?.attendanceRecords ?? []) records[r.studentId] = { status: r.status, note: r.note };
+  }
+}
+const locked = session?.status === 'submitted';
+const today = new Date().toISOString().slice(0, 10);
+---
+<DashboardShell title="Attendance" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/attendance" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+  <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Daily Attendance" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Attendance' }]} />
+    <p class="mt-2 text-sm text-neutral-500">One screen per class. Everyone defaults to present — tap to change. Reason required for sick/permission/absent (US-20).</p>
+    {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err === 'PRECONDITION_FAILED' ? 'Session locked — ask an admin (override required).' : err}</p>}
+    {saved && <p class="mt-3 text-sm text-emerald-600">Saved.</p>}
+
+    <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+      <h2 class="text-sm font-bold">Open session</h2>
+      <form method="POST" action="/api/attendance/sessions/create" class="mt-3 grid gap-3 sm:grid-cols-4">
+        <select name="classId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          {classes.map((c) => <option value={c.id}>{c.name}</option>)}
+        </select>
+        <select name="subjectId" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <option value="">Daily (all subjects)</option>
+          {subjects.map((s) => <option value={s.id}>{s.code} — {s.name}</option>)}
+        </select>
+        <input name="sessionDate" type="date" value={today} required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Open</button>
+      </form>
+      <p class="mt-2 text-xs text-neutral-500">Same class + date + subject reopens the existing session (re-submit within 24h allowed). Per-period sessions (US-21) pick a subject.</p>
+    </section>
+
+    {session && (
+      <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+        <h2 class="text-sm font-bold">Roll call — {session.sessionDate} · status: {session.status}</h2>
+        {locked && <p class="mt-1 text-xs text-amber-600">Submitted. Re-submit allowed within the edit window; after that it locks.</p>}
+        <form method="POST" action="/api/attendance/records/create" id="attendance-form" class="mt-3 space-y-2">
+          <input type="hidden" name="sessionId" value={session.id} />
+          <div class="grid gap-2">
+            {students.map((st) => (
+              <div class="grid grid-cols-[1fr_130px_1fr] items-center gap-2 rounded-lg border px-3 py-2">
+                <span class="text-sm"><strong class="font-mono">{st.nis}</strong> {st.fullName}</span>
+                <input type="hidden" name="studentId" value={st.id} />
+                <select name="status" class="rounded-lg border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+                  {['hadir', 'terlambat', 'sakit', 'izin', 'alpa'].map((o) => (
+                    <option value={o} selected={(records[st.id]?.status ?? 'hadir') === o}>{o}</option>
+                  ))}
+                </select>
+                <input name="note" value={records[st.id]?.note ?? ''} placeholder="Note (required for sick/permission/absent)" class="rounded-lg border px-2 py-1.5 text-sm placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+              </div>
+            ))}
+            {students.length === 0 && <p class="text-sm text-neutral-500">No active enrollments in this class.</p>}
+          </div>
+          {students.length > 0 && <button class="mt-3 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Submit attendance</button>}
+        </form>
+        {sessionSchoolId && <AttendanceOfflineQueue sessionId={session.id} schoolId={sessionSchoolId} client:idle />}
+      </section>
+    )}
+
+    <p class="mt-4 text-sm"><a class="text-brand-600 underline" href="/attendance/history">Monthly recap & export →</a></p>
+  </div>
+</DashboardShell>

@@ -1,0 +1,42 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('school_admin');
+const USER = { name: 'Admin Sekolah', role: 'Admin Sekolah' };
+
+const Q = `query { announcements { id title body audience isPinned publishedAt } }`;
+const res = await gql<{ announcements?: any[] }>(Q, undefined, accessToken ?? undefined);
+if (!res.data && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
+  return Astro.redirect('/auth/login');
+}
+const items = res.data?.announcements ?? [];
+---
+
+<DashboardShell title="Pengumuman" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/announcements" navSections={nav.sections} mobileNav={nav.mobile} user={USER}>
+  <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="Pengumuman Sekolah" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Pengumuman' }]} />
+
+    <section class="mt-4 space-y-3">
+      {items.map((a: any) => (
+        <article class="rounded-xl border border-neutral-200 bg-neutral-0 p-5">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-base font-bold text-neutral-900">{a.title}</h2>
+            <span class="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-600">{a.audience}</span>
+          </div>
+          <p class="mt-2 whitespace-pre-line text-sm text-neutral-700">{a.body}</p>
+          <p class="mt-3 text-xs text-neutral-400">Diterbitkan: {a.publishedAt}</p>
+        </article>
+      ))}
+      {items.length === 0 && (
+        <div class="rounded-xl border border-neutral-200 bg-neutral-0 p-6 text-sm text-neutral-500">
+          Belum ada pengumuman.
+        </div>
+      )}
+    </section>
+  </div>
+</DashboardShell>

@@ -1,0 +1,35 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('parent');
+const MOCK_USER = { name: 'Guardian', role: 'Guardian' };
+if (!accessToken) return Astro.redirect('/auth/login');
+
+const res = await gql<{ myChildren: Array<{ id: string; nis: string; fullName: string }> }>(
+  `query { myChildren { id nis fullName } }`, undefined, accessToken,
+);
+if (!res.data?.myChildren && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
+  return Astro.redirect('/auth/login');
+}
+const kids = res.data?.myChildren ?? [];
+---
+<DashboardShell title="My Children" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/parent" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+  <div class="mx-auto w-full max-w-4xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title="My Children" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Children' }]} />
+    <p class="mt-2 text-sm text-neutral-500">Linked children only — a guardian sees nothing else (US-60, W1).</p>
+    <div class="mt-4 grid gap-3 sm:grid-cols-2">
+      {kids.map((k) => (
+        <a href={`/parent/children/${k.id}`} class="rounded-xl border bg-neutral-0 p-5 hover:border-brand-400">
+          <p class="font-semibold">{k.fullName}</p>
+          <p class="mt-1 font-mono text-sm text-neutral-500">{k.nis}</p>
+        </a>
+      ))}
+      {kids.length === 0 && <p class="text-sm text-neutral-500">No linked children. Ask the school admin to link your guardian account.</p>}
+    </div>
+  </div>
+</DashboardShell>

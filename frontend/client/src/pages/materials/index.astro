@@ -1,0 +1,69 @@
+---
+/**
+ * Page · Materi & Bahan Ajar (lampiran di MinIO + tautan video HLS).
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import MaterialLibrary from '@/components/MaterialLibrary.svelte';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+import { navForRole } from '@/lib/nav';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+if (!accessToken) return Astro.redirect('/auth/login');
+
+const tenant = Astro.locals.tenant;
+const nav = navForRole('teacher');
+
+const res = await gql<any>(
+  `query {
+     me { fullName roles { role } }
+     classes { id name }
+     subjects { id name code }
+     materials { id classId subjectId title description url videoId createdAt
+       attachments { id key name mime sizeBytes url } }
+     learningVideos { id title status }
+   }`,
+  undefined,
+  accessToken,
+);
+const classes = res.data?.classes ?? [];
+const subjects = res.data?.subjects ?? [];
+const materials = res.data?.materials ?? [];
+const videos = res.data?.learningVideos ?? [];
+const me = res.data?.me;
+const roles = new Set<string>((me?.roles ?? []).map((r: any) => r.role));
+const canUpload = roles.has('owner') || roles.has('admin') || roles.has('teacher') || roles.has('principal');
+const user = { name: me?.fullName ?? 'Pengguna', role: [...roles].join(', ') || 'Pengguna' };
+---
+
+<DashboardShell
+  title="Materi & Bahan Ajar"
+  tenantName={tenant?.name ?? 'EduLink'}
+  tenant={tenant}
+  activePath="/materials"
+  navSections={nav.sections}
+  mobileNav={nav.mobile}
+  user={user}
+>
+  <div class="mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader
+      title="Materi & Bahan Ajar"
+      description="Lampiran file tersimpan di MinIO dan video pembelajaran diputar via streaming HLS tersegmentasi."
+    />
+    {res.errors?.[0]?.message && (
+      <p role="alert" class="mt-3 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-xs font-medium text-danger-700">
+        {res.errors[0].message}
+      </p>
+    )}
+    <div class="mt-6">
+      <MaterialLibrary
+        initialMaterials={materials}
+        classes={classes}
+        subjects={subjects}
+        videos={videos.map((v: any) => ({ id: v.id, title: v.title, status: v.status }))}
+        canUpload={canUpload}
+        client:load
+      />
+    </div>
+  </div>
+</DashboardShell>

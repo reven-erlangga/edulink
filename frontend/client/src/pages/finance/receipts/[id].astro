@@ -1,0 +1,48 @@
+---
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const id = Astro.params.id ?? '';
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+if (!accessToken) return Astro.redirect('/auth/login');
+
+// Printable receipt (US-42 AC4) — print to PDF from the browser.
+const res = await gql<{ studentBills: Array<{ id: string; title: string; amount: number; discountAmount: number; paidAmount: number; dueDate: string; status: string; studentId: string }> }>(
+  `query { studentBills { id title amount discountAmount paidAmount dueDate status studentId } }`,
+  undefined, accessToken,
+);
+const all = res.data?.studentBills ?? [];
+const payRes = await gql<{ billPayments: Array<{ id: string; studentBillId: string; amount: number; method: string; referenceNo: string | null; status: string; paidAt: string }> }>(
+  `query($p: ID) { billPayments(paymentId: $p) { id studentBillId amount method referenceNo status paidAt } }`,
+  { p: id }, accessToken,
+);
+const pay = (payRes.data?.billPayments ?? []).find((p) => p.id === id);
+if (!pay) return new Response('Receipt not found', { status: 404 });
+const bill = all.find((b) => b.id === pay.studentBillId);
+const tenant = Astro.locals.tenant;
+const orgName = tenant?.name ?? 'EduLink';
+const fmtRp = (n: number) => `Rp ${Number(n || 0).toLocaleString('en-US')}`;
+---
+<html lang="en">
+<head><meta charset="utf-8" /><title>Receipt {pay.id.slice(0, 8)} — {orgName}</title>
+<style>
+  body { font-family: system-ui, sans-serif; color: #111; }
+  main { max-width: 640px; margin: 2rem auto; padding: 2rem; border: 1px solid #ddd; border-radius: 12px; }
+  table { width: 100%; font-size: 14px; border-collapse: collapse; }
+  td { padding: 6px 0; border-bottom: 1px solid #eee; }
+  @media print { button { display: none; } main { border: none; margin: 0; } }
+</style></head>
+<body>
+<main>
+  <h1>{orgName}</h1>
+  <p>Payment receipt · {pay.id.slice(0, 8)} · status: <strong>{pay.status}</strong></p>
+  <table>
+    <tr><td>Bill</td><td><strong>{bill?.title ?? pay.studentBillId.slice(0, 8)}</strong></td></tr>
+    <tr><td>Amount paid</td><td><strong>{fmtRp(pay.amount)}</strong></td></tr>
+    <tr><td>Method</td><td>{pay.method}{pay.referenceNo ? ` · ref ${pay.referenceNo}` : ''}</td></tr>
+    <tr><td>Paid at</td><td>{pay.paidAt?.slice(0, 16).replace('T', ' ')}</td></tr>
+    <tr><td>Bill total paid</td><td>{bill ? fmtRp(bill.paidAmount) : '—'} / {bill ? fmtRp(bill.amount - bill.discountAmount) : '—'}</td></tr>
+  </table>
+  <button onclick="window.print()" style="margin-top:1rem;padding:.5rem 1rem;border:1px solid #ccc;border-radius:8px;">Print / Save PDF</button>
+</main>
+</body>
+</html>

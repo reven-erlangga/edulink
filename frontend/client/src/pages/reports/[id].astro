@@ -1,0 +1,61 @@
+---
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import { navForRole } from '@/lib/nav';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
+
+const id = Astro.params.id ?? '';
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const tenant = Astro.locals.tenant;
+const nav = navForRole('teacher');
+const MOCK_USER = { name: 'Teacher', role: 'Teacher' };
+if (!accessToken) return Astro.redirect('/auth/login');
+const published = Astro.url.searchParams.get('published') ?? '';
+const err = Astro.url.searchParams.get('error') ?? '';
+
+const res = await gql<{ reportCards: Array<{ id: string; studentId: string; academicYearId: string; status: string; finalAverage: number | null; payloadJson: string; publishedAt: string | null }> }>(
+  `query { reportCards { id studentId academicYearId status finalAverage payloadJson publishedAt } }`,
+  undefined, accessToken,
+);
+const card = (res.data?.reportCards ?? []).find((c) => c.id === id);
+if (!card) return new Response('Report not found', { status: 404 });
+let payload: { student_name?: string; academic_year?: string; overall_average?: number; coverage?: number; blocked?: boolean; rank?: number | null; class_size?: number | null; subjects?: Array<{ subject_name: string; final_score: number; passing_grade: number; passed: boolean; predicate: string }> } = {};
+try { payload = JSON.parse(card.payloadJson); } catch { payload = {}; }
+---
+<DashboardShell title="Report Detail" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/reports" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+  <div class="mx-auto w-full max-w-4xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title={payload.student_name ?? 'Report Card'} crumbs={[{ label: 'Reports', href: '/reports' }, { label: card.id.slice(0, 8) }]} />
+    {published && <p class="mt-3 text-sm text-emerald-600">Published. Guardians notified.</p>}
+    {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err}</p>}
+    <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+      <p class="text-sm">Status: <strong>{card.status}</strong>
+        {card.finalAverage != null && <> · Average: <strong>{card.finalAverage}</strong></>}
+        {payload.rank != null && <> · Rank: <strong>#{payload.rank}</strong> of {payload.class_size}</>}
+        {payload.coverage != null && <> · Coverage: <strong>{Math.round(payload.coverage * 100)}%</strong></>}
+      </p>
+      {card.status === 'blocked' && <p class="mt-2 text-sm text-danger-600">Blocked: grade completeness below minimum. Complete the grades, then generate again.</p>}
+      {card.status === 'draft' && (
+        <form method="POST" action="/api/reports/publish" class="mt-3">
+          <input type="hidden" name="reportCardId" value={card.id} />
+          <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Publish (immutable)</button>
+        </form>
+      )}
+      <table class="mt-4 w-full text-sm">
+        <thead class="bg-neutral-50"><tr>
+          <th class="px-3 py-2 text-left">Subject</th><th class="px-3 py-2 text-right">Score</th>
+          <th class="px-3 py-2 text-right">KKM</th><th class="px-3 py-2 text-left">Predicate</th><th class="px-3 py-2 text-left">Pass</th>
+        </tr></thead>
+        <tbody>
+          {(payload.subjects ?? []).map((s) => (
+            <tr class="border-t">
+              <td class="px-3 py-2">{s.subject_name}</td><td class="px-3 py-2 text-right">{s.final_score}</td>
+              <td class="px-3 py-2 text-right">{s.passing_grade}</td><td class="px-3 py-2">{s.predicate}</td>
+              <td class="px-3 py-2">{s.passed ? 'Yes' : 'No'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {(payload.subjects ?? []).length === 0 && <p class="text-sm text-neutral-500">No subject scores in this report.</p>}
+    </section>
+  </div>
+</DashboardShell>
