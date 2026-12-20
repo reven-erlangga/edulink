@@ -5,6 +5,8 @@ Namespace permission `platform.*` (plans/08 §8.6).
 """
 from __future__ import annotations
 
+from typing import Any
+
 import uuid
 from datetime import datetime
 
@@ -45,7 +47,7 @@ class PlatformAuditLog(Base):
     target_type: Mapped[str | None] = mapped_column(String(60))  # organization|school|user|...
     target_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     reason: Mapped[str | None] = mapped_column(Text)             # wajib utk suspend/danger ops
-    payload: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )
@@ -61,7 +63,7 @@ class ProductEvent(Base):
     organization_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
     user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
     actor_role: Mapped[str | None] = mapped_column(String(30))
-    properties: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    properties: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -86,6 +88,10 @@ class Plan(Base, TimestampMixin):
     max_admin_users: Mapped[int | None] = mapped_column(Integer)
     max_teacher_users: Mapped[int | None] = mapped_column(Integer)
     retention_days_after_terminate: Mapped[int] = mapped_column(Integer, default=90, nullable=False)
+    features: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_public: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
 

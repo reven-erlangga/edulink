@@ -9,7 +9,7 @@ RLS pins (dipasang oleh service tenant di awal request):
 """
 from __future__ import annotations
 
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import settings
 
@@ -27,8 +27,8 @@ class DatabaseRegistry:
     def __init__(self) -> None:
         self.tenant: AsyncEngine = _make_async_engine(settings().database_url_tenant.replace("+psycopg", "+asyncpg"))
         self.platform: AsyncEngine = _make_async_engine(settings().database_url_platform.replace("+psycopg", "+asyncpg"))
-        self.tenant_session: async_sessionmaker = async_sessionmaker(bind=self.tenant, expire_on_commit=False)
-        self.platform_session: async_sessionmaker = async_sessionmaker(bind=self.platform, expire_on_commit=False)
+        self.tenant_session: async_sessionmaker[AsyncSession] = async_sessionmaker(bind=self.tenant, expire_on_commit=False)
+        self.platform_session: async_sessionmaker[AsyncSession] = async_sessionmaker(bind=self.platform, expire_on_commit=False)
 
 
 registry = DatabaseRegistry()

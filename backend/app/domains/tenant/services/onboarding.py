@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import create_engine, text as sa_text
@@ -37,7 +38,7 @@ def create_organization(
     full_name: str,
     actor_platform_user_id: UUID | None = None,
     plan_code: str | None = None,
-) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID]:
+) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, None]:
     """Wizard A (inti) → organization + owner + settings.
 
     Balik (org_id, owner_user_id, role_id, None).
@@ -54,28 +55,28 @@ def create_organization(
             ).first()
             if dup:
                 raise ValueError(f"subdomain `{subdomain}` sudah digunakan")
-            org_id = conn.execute(
+            org_id = cast(uuid.UUID, conn.execute(
                 sa_text(
                     "INSERT INTO organizations (id, name, slug, subdomain, is_active) "
                     "VALUES (:id, :n, :s, :s, true) RETURNING id"
                 ),
                 {"id": uuid.uuid4(), "n": name, "s": slug},
-            ).scalar()
-            owner_id = conn.execute(
+            ).scalar())
+            owner_id = cast(uuid.UUID, conn.execute(
                 sa_text(
                     "INSERT INTO users (id, organization_id, email, password_hash, full_name) "
                     "VALUES (:id, :o, :e, :p, :n) RETURNING id"
                 ),
                 {"id": uuid.uuid4(), "o": org_id, "e": owner_email,
                  "p": password_hasher.hash(owner_password), "n": full_name},
-            ).scalar()
-            role_id = conn.execute(
+            ).scalar())
+            role_id = cast(uuid.UUID, conn.execute(
                 sa_text(
                     "INSERT INTO user_roles (id, organization_id, user_id, school_id, role, granted_by) "
                     "VALUES (:id, :o, :u, CAST(NULL as uuid), 'owner', :u) RETURNING id"
                 ),
                 {"id": uuid.uuid4(), "o": org_id, "u": owner_id},
-            ).scalar()
+            ).scalar())
             conn.execute(
                 sa_text(
                     "INSERT INTO organization_settings (id, organization_id) VALUES (:id, :o)"
@@ -99,7 +100,7 @@ def create_organization(
         engine.dispose()
 
 
-def _register_catalog_row(org_id, subdomain: str, name: str, owner_email: str, plan_code: str) -> None:
+def _register_catalog_row(org_id: UUID, subdomain: str, name: str, owner_email: str, plan_code: str) -> None:
     from sqlalchemy import create_engine, text as sa_text
 
     pl = create_engine(settings().database_url_platform)
@@ -118,16 +119,49 @@ def _register_catalog_row(org_id, subdomain: str, name: str, owner_email: str, p
         pl.dispose()
 
 
+def check_school_quota(organization_id: UUID, current_count: int) -> None:
+    """Cek kuota jumlah sekolah berdasarkan paket langganan organization (plans/17 §17.4)."""
+    engine_plat = create_engine(settings().migration_url_platform)
+    try:
+        with engine_plat.connect() as conn:
+            row = conn.execute(
+                sa_text(
+                    """
+                    SELECT p.name, p.max_schools
+                    FROM tenants t
+                    JOIN plans p ON p.code = t.plan_code
+                    WHERE t.id = :id
+                    """
+                ),
+                {"id": organization_id},
+            ).mappings().first()
+            if row and row["max_schools"] is not None:
+                max_s = int(row["max_schools"])
+                if current_count >= max_s:
+                    raise ValueError(
+                        f"Batas jumlah sekolah untuk paket {row['name']} telah tercapai "
+                        f"(maksimal {max_s} sekolah). Silakan upgrade paket Anda untuk menambah sekolah."
+                    )
+    finally:
+        engine_plat.dispose()
+
+
 def create_school(
     organization_id: UUID,
     name: str,
     code: str,
     actor_user_id: UUID | None = None,
 ) -> uuid.UUID:
-    """Wizard B (inti) — 1 sekolah; dibatasi kuota plan (Fase 2: cek plans.max_schools)."""
+    """Wizard B (inti) — 1 sekolah; dibatasi kuota plan (plans/17 §17.4 plans.max_schools)."""
     engine = create_engine(settings().migration_url_tenant)
     try:
         with engine.begin() as conn:
+            current_count = conn.execute(
+                sa_text("SELECT COUNT(*) FROM schools WHERE organization_id = :o"),
+                {"o": organization_id},
+            ).scalar() or 0
+            check_school_quota(organization_id, current_count)
+
             dup = conn.execute(
                 sa_text(
                     "SELECT 1 FROM schools WHERE organization_id = :o AND code = :c"
@@ -136,13 +170,13 @@ def create_school(
             ).scalar()
             if dup:
                 raise ValueError(f"kode sekolah `{code}` sudah digunakan")
-            school_id = conn.execute(
+            school_id = cast(uuid.UUID, conn.execute(
                 sa_text(
                     "INSERT INTO schools (id, organization_id, name, code, onboarding_state, is_active) "
                     "VALUES (:id, :o, :n, :c, 'new', true) RETURNING id"
                 ),
                 {"id": uuid.uuid4(), "o": organization_id, "n": name, "c": code},
-            ).scalar()
+            ).scalar())
         audit(
             action="school.create",
             actor_user_id=actor_user_id,

@@ -7,7 +7,7 @@ own_class menyusul Fase 2 (butuh class_subjects).
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 from uuid import UUID
 
 from app.core.config import settings
@@ -15,17 +15,17 @@ from app.core.permissions import ORG_LEVEL_ROLES
 from app.core.rbac import Context as AuthzContext
 from app.core.rbac import UserRoleRow
 from sqlalchemy import create_engine, text as sa_text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 
-def owner_engine():
+def owner_engine() -> Any:
     return create_engine(settings().migration_url_tenant)
 
 
 class Access:
     """Pasca-login identitas + scope; authz = rbac.Context (permissions union)."""
 
-    def __init__(self, user_id, organization_id, roles, roles_rows, org_schools, db_name: str | None = None) -> None:
+    def __init__(self, user_id: UUID, organization_id: UUID, roles: list[str], roles_rows: list[UserRoleRow], org_schools: set[UUID], db_name: str | None = None) -> None:
         self.user_id = user_id
         self.organization_id = organization_id
         self.db_name = db_name
@@ -40,6 +40,10 @@ class Access:
                 # batasi ke sekolah aktif org-nya sama
                 if row.school_id in org_schools:
                     schools.add(row.school_id)
+        # Parent/student bisa org-wide (school_id NULL — migrasi 0006): snapshot RLS
+        # memakai seluruh sekolah org; narrowing data tetap lewat students_scope.
+        if not schools and ("parent" in roles or "student" in roles):
+            schools |= org_schools
         self.accessible_schools = schools
 
     @property
@@ -50,7 +54,7 @@ class Access:
     def has_org_role(self) -> bool:
         return any(r in ORG_LEVEL_ROLES for r in self.roles)
 
-    def students_scope(self) -> tuple[str, dict]:
+    def students_scope(self) -> tuple[str, dict[str, Any]]:
         """Narrowing row-level `students` — plans/08 §8.4–§8.5.
 
         Return (where_sql, params). Lookup memakai tabel `students` tanpa alias.
@@ -69,7 +73,7 @@ class Access:
         if roles & {"principal", "finance", "librarian", "staff", "it"}:
             return "", {}
         scope_sql: list[str] = []
-        params: dict = {"uid": str(self.user_id)}
+        params: dict[str, Any] = {"uid": str(self.user_id)}
         if "teacher" in roles:
             scope_sql.append(
                 "EXISTS (SELECT 1 FROM enrollments e JOIN classes c2 ON c2.id = e.class_id "
@@ -90,7 +94,7 @@ class Access:
         return "(" + " OR ".join(scope_sql) + ")", params
 
 
-def owner_engine_for(db_name: str | None = None):
+def owner_engine_for(db_name: str | None = None) -> Any:
     """Owner engine untuk tenant DB tertentu (provisioning/auth bootstrap).
 
     None = pooled `edulink_tenant` (dev/QA + template master)."""
@@ -145,8 +149,10 @@ def compute_access(
 
 @asynccontextmanager
 async def pinned_session(
-    engine: AsyncEngine, organization_id: UUID, accessible_schools: set[UUID]
-) -> AsyncIterator:
+    engine: AsyncEngine | None, organization_id: UUID, accessible_schools: set[UUID]
+) -> AsyncIterator[Any]:
+    if engine is None:
+        raise RuntimeError("tenant engine belum tersedia — authenticate() harus dipanggil lebih dulu")
     """Koneksi runtime role (edulink_api) + pin RLS context dalam satu transaksi.
 
     set_config(...) dipasang SEKALI transaksi; commit/rollback menghapusnya —
@@ -169,5 +175,5 @@ def runtime_engine() -> AsyncEngine:
     return create_async_engine(settings().database_url_tenant.replace("+psycopg", "+asyncpg"))
 
 
-def session_factory(engine) -> async_sessionmaker:
+def session_factory(engine: AsyncEngine) -> async_sessionmaker[Any]:
     return async_sessionmaker(bind=engine, expire_on_commit=False)

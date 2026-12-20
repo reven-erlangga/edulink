@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from uuid import UUID
 
-from sqlalchemy import create_engine, text as sa_text
+from sqlalchemy import Engine, create_engine, text as sa_text
 
 from app.core.config import settings
 from app.core.permissions import IT_ASSIGNABLE_ROLES_DEFAULT
@@ -28,11 +28,11 @@ from app.domains.tenant.services.auth import revoke_all
 from app.domains.tenant.services.scope import Access
 
 
-def _owner_engine():
+def _owner_engine() -> Engine:
     return create_engine(settings().migration_url_tenant)
 
 
-def it_config_from_resolution(assignable_csv: str | None, can_manage_admins) -> ItConfig:
+def it_config_from_resolution(assignable_csv: str | None, can_manage_admins: bool | str | None) -> ItConfig:
     """Key dari config engine (plans/17 §17.2) — string dipisah koma."""
     if assignable_csv is None or not assignable_csv.strip():
         assignable = IT_ASSIGNABLE_ROLES_DEFAULT
@@ -165,7 +165,7 @@ def role_unassign(
     return bool(affected)
 
 
-def _fetch_target_roles(engine, user_id: UUID) -> list[UserRoleRow]:
+def _fetch_target_roles(engine: Engine, user_id: UUID) -> list[UserRoleRow]:
     with engine.connect() as conn:
         rows = conn.execute(
             sa_text(

@@ -6,6 +6,8 @@ teachers, activation_codes. Semua di `edulink_tenant` (RLS aktif).
 """
 from __future__ import annotations
 
+from typing import Any
+
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
@@ -32,10 +34,10 @@ class Curriculum(Base):
     code: Mapped[str] = mapped_column(String(30), primary_key=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
-    structure: Mapped[dict] = mapped_column(JSONB, server_default="{}")
-    grading_scale: Mapped[dict] = mapped_column(JSONB, server_default="{}")
-    default_weights: Mapped[dict] = mapped_column(JSONB, server_default="{}")
-    report_components: Mapped[dict] = mapped_column(JSONB, server_default="[]")
+    structure: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
+    grading_scale: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
+    default_weights: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
+    report_components: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="[]")
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
 
 
@@ -111,6 +113,10 @@ class Class(Base, TimestampMixin):
     major_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     homeroom_teacher_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     capacity: Mapped[int] = mapped_column(Integer, server_default="32")
+    room_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Numeric(9, 6), nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Numeric(9, 6), nullable=True)
+    geofence_radius_m: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     __table_args__ = (
         Index("uq_class_in_ay", "school_id", "academic_year_id", "name", unique=True),
@@ -124,7 +130,7 @@ class Subject(Base, TimestampMixin):
     organization_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True, nullable=False)
     code: Mapped[str] = mapped_column(String(30), nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    grade_level_ids: Mapped[list] = mapped_column(ARRAY(Uuid), server_default="{}")
+    grade_level_ids: Mapped[list[Any]] = mapped_column(ARRAY(Uuid), server_default="{}")
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="true", nullable=False)
 
     __table_args__ = (
@@ -181,8 +187,9 @@ class Student(Base, TimestampMixin):
     photo_url: Mapped[str | None] = mapped_column(String(500))
     religion: Mapped[str | None] = mapped_column(String(30))
     entry_year: Mapped[str | None] = mapped_column(String(6))
+    preferred_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
-    extra: Mapped[dict] = mapped_column(JSONB, server_default="{}")
+    extra_data: Mapped[dict[str, Any]] = mapped_column("extra_data", JSONB, server_default="{}")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (

@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+from typing import Any
+
 import uuid
 from datetime import datetime
 
@@ -44,20 +46,20 @@ class ConfigRegistry(Base):
 
     __tablename__ = "config_registry"
 
-    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    key: Mapped[str] = mapped_column("config_key", String(120), primary_key=True)
     value_type: Mapped[str] = mapped_column(String(10), nullable=False)  # int|bool|string|jsonb|enum|time
-    default_value: Mapped[dict] = mapped_column(JSONB, nullable=False)  # {"v": <default>} penampung
+    default_value: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)  # {"v": <default>} penampung
     label: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
-    scope: Mapped[list] = mapped_column(ARRAY(String), default=lambda: ["organization"])
+    scope: Mapped[list[Any]] = mapped_column(ARRAY(String), default=lambda: ["organization"])
     overridable_by_plan: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     min_value: Mapped[int | None] = mapped_column(Integer)
     max_value: Mapped[int | None] = mapped_column(Integer)
-    allowed_values: Mapped[list | None] = mapped_column(ARRAY(String))
-    options: Mapped[dict | None] = mapped_column(JSONB)  # [{value,label}]
-    group: Mapped[str] = mapped_column(String(60), nullable=False)  # 'Akademik','Keuangan',...
+    allowed_values: Mapped[list[str] | None] = mapped_column(ARRAY(String))
+    options: Mapped[dict[str, Any] | None] = mapped_column(JSONB)  # [{value,label}]
+    group: Mapped[str] = mapped_column("config_group", String(60), nullable=False)  # 'Akademik','Keuangan',...
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
-    depends_on: Mapped[dict | None] = mapped_column(JSONB)
+    depends_on: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     is_sensitive: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -70,7 +72,7 @@ class ConfigOverride(Base):
     __tablename__ = "config_overrides"
 
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "postgresql"), primary_key=True, autoincrement=True)
-    key: Mapped[str] = mapped_column(String(120), ForeignKey("config_registry.key"), nullable=False, index=True)
+    key: Mapped[str] = mapped_column("config_key", String(120), ForeignKey("config_registry.config_key"), nullable=False, index=True)
     scope: Mapped[str] = mapped_column(String(20), nullable=False)
     plan_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     organization_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
@@ -79,19 +81,19 @@ class ConfigOverride(Base):
     subject_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     class_subject_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
     user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
-    value: Mapped[dict] = mapped_column(JSONB, nullable=False)  # {"v": ...}
+    value: Mapped[dict[str, Any]] = mapped_column("config_value", JSONB, nullable=False)  # {"v": ...}
     effective_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     set_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     set_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
         # plans/04 §4.2 — jalur resolution cepat (partially-captured by common scopes)
-        Index("ix_cfg_ov_org_key", "organization_id", "key", postgresql_where=text("scope = 'organization'")),
-        Index("ix_cfg_ov_school_key", "school_id", "key", postgresql_where=text("scope = 'school'")),
-        Index("ix_cfg_ov_cs_key", "class_subject_id", "key", postgresql_where=text("scope = 'subject'")),
+        Index("ix_cfg_ov_org_key", "organization_id", "config_key", postgresql_where=text("scope = 'organization'")),
+        Index("ix_cfg_ov_school_key", "school_id", "config_key", postgresql_where=text("scope = 'school'")),
+        Index("ix_cfg_ov_cs_key", "class_subject_id", "config_key", postgresql_where=text("scope = 'subject'")),
         # 1 override per (key, semua kolom scope)
         UniqueConstraint(
-            "key", "plan_id", "organization_id", "school_id",
+            "config_key", "plan_id", "organization_id", "school_id",
             "class_id", "subject_id", "class_subject_id", "user_id",
             name="uq_config_overrides_scope",
         ),
@@ -109,10 +111,10 @@ class OrganizationSetting(Base, UuidPk, TimestampMixin):
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Jakarta", nullable=False)
     locale: Mapped[str] = mapped_column(String(10), default="id-ID", nullable=False)
     currency: Mapped[str] = mapped_column(String(10), default="IDR", nullable=False)
-    settings: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
-    integrations: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
-    schedule_settings: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
-    billing_settings: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    settings: Mapped[dict[str, Any]] = mapped_column("settings_value", JSONB, default=dict, server_default="{}")
+    integrations: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    schedule_settings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    billing_settings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     updated_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
 
 

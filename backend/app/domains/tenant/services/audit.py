@@ -6,7 +6,9 @@ JSON payload diserialisasi manual (sync psycopg tidak adapt dict → jsonb).
 from __future__ import annotations
 
 import json
+import threading
 import uuid
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import create_engine, text as sa_text
@@ -14,8 +16,21 @@ from sqlalchemy import create_engine, text as sa_text
 from app.core.config import settings
 
 
-def _j(v: dict | None) -> str | None:
+def _j(v: dict[str, Any] | None) -> str | None:
     return json.dumps(v) if v is not None else None
+
+_ENGINE_CACHE: dict[str, object] = {}
+_ENGINE_LOCK = threading.Lock()
+
+
+def _cached_engine(url: str) -> Any:
+    """Engine sync bersama per URL — hindari create/dispose pada setiap audit."""
+    with _ENGINE_LOCK:
+        engine = _ENGINE_CACHE.get(url)
+        if engine is None:
+            engine = create_engine(url)
+            _ENGINE_CACHE[url] = engine
+        return engine
 
 
 def audit(
@@ -25,13 +40,13 @@ def audit(
     school_id: UUID | None = None,
     entity_type: str | None = None,
     entity_id: UUID | None = None,
-    before: dict | None = None,
-    after: dict | None = None,
-    meta: dict | None = None,
+    before: dict[str, Any] | None = None,
+    after: dict[str, Any] | None = None,
+    meta: dict[str, Any] | None = None,
 ) -> uuid.UUID:
-    engine = create_engine(settings().migration_url_tenant)
+    engine = _cached_engine(settings().migration_url_tenant)
     audit_id = uuid.uuid4()
-    try:
+    if True:
         with engine.begin() as conn:
             conn.execute(
                 sa_text(
@@ -58,8 +73,6 @@ def audit(
                 },
             )
         return audit_id
-    finally:
-        engine.dispose()
 
 
 def audit_deny(
@@ -83,11 +96,11 @@ def audit_platform(
     target_type: str | None,
     target_id: UUID | None,
     reason: str | None = None,
-    payload: dict | None = None,
+    payload: dict[str, Any] | None = None,
 ) -> None:
     """Audit edulink_platform (`04` platform_audit_logs) — `10` §10.5."""
-    engine = create_engine(settings().migration_url_platform)
-    try:
+    engine = _cached_engine(settings().migration_url_platform)
+    if True:
         with engine.begin() as conn:
             conn.execute(
                 sa_text(
@@ -108,5 +121,3 @@ def audit_platform(
                     "payload": _j(payload),
                 },
             )
-    finally:
-        engine.dispose()

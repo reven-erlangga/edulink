@@ -5,6 +5,8 @@ Role enum single-word; level ditentukan school_id NULL/NOT NULL (plans/08 §8.3)
 """
 from __future__ import annotations
 
+from typing import Any
+
 import uuid
 from datetime import datetime
 
@@ -14,6 +16,8 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
+    Numeric,
     String,
     Text,
     Uuid,
@@ -33,7 +37,7 @@ class Organization(Base, UuidPk, TimestampMixin):
 
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     slug: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
-    branding: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    branding: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     subdomain: Mapped[str | None] = mapped_column(String(120), unique=True)
     custom_domain: Mapped[str | None] = mapped_column(String(255))  # P2
@@ -66,9 +70,12 @@ class School(Base, UuidPk, TimestampMixin):
     code: Mapped[str] = mapped_column(String(20), nullable=False)
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Jakarta")
     address: Mapped[str | None] = mapped_column(Text)
+    latitude: Mapped[float | None] = mapped_column(Numeric(9, 6), nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Numeric(9, 6), nullable=True)
+    geofence_radius_m: Mapped[int | None] = mapped_column(Integer, nullable=True)
     onboarding_state: Mapped[str] = mapped_column(String(30), default="new")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    education_level_ids: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    education_level_ids: Mapped[list[Any]] = mapped_column(JSONB, default=list, server_default="[]")
 
     __table_args__ = (
         Index("uq_org_school_code", "organization_id", "code", unique=True),
@@ -90,7 +97,7 @@ class User(Base, UuidPk, TimestampMixin):
     photo_url: Mapped[str | None] = mapped_column(String(500))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    extra: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    extra_data: Mapped[dict[str, Any]] = mapped_column("extra_data", JSONB, default=dict, server_default="{}")
 
     __table_args__ = (
         Index("uq_org_user_email", "organization_id", "email", unique=True),
