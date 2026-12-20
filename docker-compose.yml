@@ -1,41 +1,509 @@
-# EduLink — dev infra via docker-compose (DIPINDAHN — untuk dockerization di kemudian hari)
-#
-# Untuk development hari ini, jangan jalan-layanan via di sini. Gunakan layanan **EnvKit**
-# (postgres :5432, redis :6379, mailpit :8025) — lihat Makefile (`make up`).
-# docker-compose ini disiapkan Fase "dockerization": image tanda dibangun saat itu,
-# dan port sudah beda dari EnvKit (5435 / 6380) supaya aman co-exist.
-#
-# 2 database fisik dalam 1 cluster: edulink_tenant + edulink_platform (plans/03 §3.3.1)
 name: edulink
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19.0-alpine
     container_name: edulink-postgres
+    restart: "no"
+    logging: *default-logging
     environment:
       POSTGRES_USER: edulink
       POSTGRES_PASSWORD: edulink
-      # bootstrap database ada di db/init/*.sql (dipakai otomatis saat pertama kali)
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
     ports:
-      - "5435:5432"     # 5435 — aman dari tabrakan Postgres EnvKit (5432)
+      - "5435:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U edulink"]
       interval: 5s
       timeout: 3s
       retries: 10
+    mem_reservation: 192M
+    deploy:
+      resources:
+        limits:       { cpus: "0.75", memory: 512M }
+        reservations: { cpus: "0.10", memory: 192M }
 
   redis:
-    image: redis:7-alpine
+    image: redis:8.6.10-alpine
     container_name: edulink-redis
+    restart: "no"
+    logging: *default-logging
     ports:
-      - "6380:6379"   # host 6380 — 6379 dipakai redis EnvKit
+      - "6380:6379"
     volumes:
       - redisdata:/data
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes",
+              "--maxmemory", "200mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 96M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 256M }
+        reservations: { cpus: "0.05", memory: 96M }
+
+  rabbitmq:
+    image: rabbitmq:4.4.2-management-alpine
+    container_name: edulink-rabbitmq
+    restart: "no"
+    logging: *default-logging
+    environment:
+      RABBITMQ_DEFAULT_USER: edulink
+      RABBITMQ_DEFAULT_PASS: edulink
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_reservation: 128M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 384M }
+        reservations: { cpus: "0.10", memory: 128M }
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.60.2
+    container_name: edulink-meilisearch
+    restart: "no"
+    logging: *default-logging
+    environment:
+      MEILI_ENV: development
+      MEILI_MASTER_KEY: "${MEILISEARCH_MASTER_KEY:-dev-only-change-me-meili}"
+      MEILI_NO_ANALYTICS: "true"
+    ports:
+      - "7700:7700"
+    volumes:
+      - meilidata:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:7700/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.10", memory: 64M }
+
+  temporal-postgres:
+    image: postgres:19.0-alpine
+    container_name: edulink-temporal-postgres
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: "${TEMPORAL_POSTGRES_PASSWORD:-temporal}"
+    volumes:
+      - temporalpgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temporal"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+  temporal:
+    image: temporalio/auto-setup:1.29.7
+    container_name: edulink-temporal
+    restart: "no"
+    logging: *default-logging
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: "${TEMPORAL_POSTGRES_PASSWORD:-temporal}"
+      POSTGRES_SEEDS: temporal-postgres
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CLI_ADDRESS: temporal:7233
+      PROMETHEUS_ENDPOINT: 0.0.0.0:9090
+    ports:
+      - "7233:7233"
+    depends_on:
+      temporal-postgres:
+        condition: service_healthy
+    mem_reservation: 256M
+    deploy:
+      resources:
+        limits:       { cpus: "0.75", memory: 768M }
+        reservations: { cpus: "0.10", memory: 256M }
+
+  temporal-ui:
+    image: temporalio/ui:2.61.0
+    container_name: edulink-temporal-ui
+    restart: "no"
+    logging: *default-logging
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:8083
+    ports:
+      - "8083:8080"
+    depends_on:
+      temporal:
+        condition: service_started
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+  temporal-worker:
+    build:
+      context: .
+      dockerfile: portal/Dockerfile
+    image: edulink-portal:dev
+    container_name: edulink-temporal-worker
+    restart: "no"
+    logging: *default-logging
+    command: ["rr", "serve"]
+    environment:
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: edulink-portal/development
+      DOPBASE_TOKEN: "${DOPBASE_PORTAL_TOKEN}"
+      TEMPORAL_ADDRESS: temporal:7233
+    depends_on:
+      postgres:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+    mem_reservation: 128M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 384M }
+        reservations: { cpus: "0.10", memory: 128M }
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: edulink-backend:dev
+    container_name: edulink-backend
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "8101:8100"
+    environment:
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: edulink-backend/development
+      DOPBASE_TOKEN: "${DOPBASE_BACKEND_TOKEN}"
+      # SSO Ory Hydra (plans/30) — default mati di dev sampai hydra dijalankan
+      EDULINK_HYDRA_ENABLED: "${EDULINK_HYDRA_ENABLED:-false}"
+      EDULINK_HYDRA_ISSUER: "${HYDRA_ISSUER:-http://localhost:4444/}"
+      EDULINK_HYDRA_INTROSPECTION_URL: http://hydra:4445/admin/oauth2/introspect
+      EDULINK_HYDRA_CLIENT_ID: edulink-backend
+      EDULINK_HYDRA_CLIENT_SECRET: "${HYDRA_BACKEND_CLIENT_SECRET:-dev-only-hydra-backend-secret}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      dopbase:
+        condition: service_healthy
+    mem_reservation: 256M
+    deploy:
+      resources:
+        limits:       { cpus: "1.00", memory: 512M }
+        reservations: { cpus: "0.10", memory: 256M }
+
+  client:
+    build:
+      context: .
+      dockerfile: frontend/client/Dockerfile
+    image: edulink-client:dev
+    container_name: edulink-client
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "4323:4321"
+    environment:
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: edulink-client/development
+      DOPBASE_TOKEN: "${DOPBASE_CLIENT_TOKEN}"
+      EDULINK_BACKEND_URL: http://backend:8100/graphql
+      # SSO Ory Hydra (plans/30) — admin URL internal compose, public untuk redirect browser
+      HYDRA_PUBLIC_URL: "${HYDRA_PUBLIC_URL:-http://localhost:4444}"
+      HYDRA_ADMIN_URL: http://hydra:4445
+      HYDRA_CLIENT_EDULINK_CLIENT_SECRET: "${HYDRA_CLIENT_SECRET:-dev-only-hydra-client-secret}"
+      HYDRA_CLIENT_EDULINK_TEACHER_SECRET: "${HYDRA_TEACHER_CLIENT_SECRET:-dev-only-hydra-teacher-secret}"
+      HYDRA_CLIENT_EDULINK_EDUCATION_SECRET: "${HYDRA_EDUCATION_CLIENT_SECRET:-dev-only-hydra-education-secret}"
+    depends_on:
+      backend:
+        condition: service_healthy
+      dopbase:
+        condition: service_healthy
+      hydra:
+        condition: service_started
+    mem_reservation: 96M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.10", memory: 96M }
+
+  portal:
+    build:
+      context: .
+      dockerfile: portal/Dockerfile
+    image: edulink-portal:dev
+    container_name: edulink-portal
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "4324:4322"
+    environment:
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: edulink-portal/development
+      DOPBASE_TOKEN: "${DOPBASE_PORTAL_TOKEN}"
+      HASH_DRIVER: argon2id
+      TEMPORAL_ADDRESS: temporal:7233
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+      dopbase:
+        condition: service_healthy
+    mem_reservation: 128M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 384M }
+        reservations: { cpus: "0.10", memory: 128M }
+
+  tolgee:
+    image: tolgee/tolgee:v3.263.1
+    container_name: edulink-tolgee
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "8085:8080"
+    environment:
+      TOLGEE_POSTGRES_AUTOSTART_ENABLED: "false"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tolgee
+      SPRING_DATASOURCE_USERNAME: tolgee
+      SPRING_DATASOURCE_PASSWORD: tolgee
+      TOLGEE_AUTHENTICATION_ENABLED: "true"
+      TOLGEE_AUTHENTICATION_INITIAL_USERNAME: admin
+      TOLGEE_AUTHENTICATION_INITIAL_PASSWORD: admin
+      TOLGEE_AUTHENTICATION_JWT_SECRET: "${TOLGEE_JWT_SECRET:-dev-only-change-me-tolgee-jwt-secret}"
+      TOLGEE_FRONT_END_URL: http://localhost:8085
+      TOLGEE_TELEMETRY_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: "-Xmx512m -XX:+UseSerialGC"
+    volumes:
+      - tolgee-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/ || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_reservation: 512M
+    deploy:
+      resources:
+        limits:       { cpus: "1.00", memory: 1536M }
+        reservations: { cpus: "0.25", memory: 512M }
+
+  # Seed project edulink-teacher (key + terjemahan id/en) otomatis setelah Tolgee siap.
+  tolgee-init:
+    image: python:3.12-alpine
+    container_name: edulink-tolgee-init
+    restart: "no"
+    network_mode: "service:tolgee"
+    environment:
+      TOLGEE_URL: http://localhost:8080
+      TOLGEE_ADMIN_USER: admin
+      TOLGEE_ADMIN_PASS: admin
+      TOLGEE_PROJECT_NAME: edulink-teacher
+    volumes:
+      - ./backend/scripts/seed_tolgee.py:/seed_tolgee.py:ro
+      - ./frontend/app/teacher/src/i18n:/i18n/teacher:ro
+      - ./frontend/app/education/src/i18n:/i18n/education:ro
+    command: ["python", "/seed_tolgee.py"]
+    depends_on:
+      tolgee:
+        condition: service_healthy
+
+  dopbase:
+    image: dopbase/dopbase:0.2.4
+    container_name: edulink-dopbase
+    restart: "no"
+    init: true
+    stop_grace_period: 15s
+    logging: *default-logging
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    ports:
+      - "127.0.0.1:8840:8840"
+    environment:
+      DOPBASE_ROOT_EMAIL: "${DOPBASE_ROOT_EMAIL:-root@edulink.local}"
+      DOPBASE_PUBLIC_URL: "${DOPBASE_PUBLIC_URL:-http://localhost:8840}"
+      DOPBASE_ERROR_REPORTING: "false"
+    volumes:
+      - dopbase-data:/data
+    networks:
+      default:
+        aliases:
+          - dopbase.local
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8840/api/v1/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 16M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 128M }
+        reservations: { cpus: "0.05", memory: 16M }
+
+  openobserve:
+    image: openobserve/openobserve:v1.2.0
+    container_name: edulink-openobserve
+    profiles: ["observability"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "5080:5080"
+    volumes:
+      - openobserve-data:/data
+    environment:
+      ZO_DATA_DIR: /data
+      ZO_HTTP_PORT: "5080"
+      ZO_ROOT_USER_EMAIL: "${ZO_ROOT_USER_EMAIL:-root@edulink.local}"
+      ZO_ROOT_USER_PASSWORD: "${ZO_ROOT_USER_PASSWORD:-Dev-only-change-me-root1!}"
+    mem_reservation: 384M
+    deploy:
+      resources:
+        limits:       { cpus: "0.75", memory: 768M }
+        reservations: { cpus: "0.10", memory: 384M }
+
+  openobserve-init:
+    image: python:3.12-alpine
+    container_name: edulink-openobserve-init
+    profiles: ["observability"]
+    restart: "no"
+    logging: *default-logging
+    depends_on:
+      openobserve:
+        condition: service_started
+    volumes:
+      - ./observability/provision-openobserve.py:/provision.py:ro
+      - ./observability/dashboards:/dashboards:ro
+    environment:
+      OPENOBSERVE_URL: http://openobserve:5080
+      OPENOBSERVE_ORG: default
+      DASHBOARDS_DIR: /dashboards
+      ZO_ROOT_USER_EMAIL: "${ZO_ROOT_USER_EMAIL:-root@edulink.local}"
+      ZO_ROOT_USER_PASSWORD: "${ZO_ROOT_USER_PASSWORD:-Dev-only-change-me-root1!}"
+    command: ["python", "/provision.py"]
+    mem_reservation: 32M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 64M }
+        reservations: { cpus: "0.05", memory: 32M }
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.158.0
+    container_name: edulink-otel-collector
+    profiles: ["observability"]
+    restart: "no"
+    logging: *default-logging
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      openobserve:
+        condition: service_started
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.10", memory: 64M }
+
+  # SSO — Ory Hydra (plans/30). Admin API (4445) HANYA internal/loopback:
+  # jangan pernah publikasikan ke jaringan publik (tidak ada auth bawaan di OSS).
+  hydra-db:
+    image: postgres:16-alpine
+    container_name: edulink-hydra-db
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: hydra
+      POSTGRES_PASSWORD: "${HYDRA_DB_PASSWORD:-hydra}"
+      POSTGRES_DB: hydra
+    volumes:
+      - hydra-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hydra -d hydra"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  hydra:
+    image: oryd/hydra:v26.2.0
+    container_name: edulink-hydra
+    restart: "no"
+    logging: *default-logging
+    # --dev: issuer HTTP hanya untuk dev lokal compose ini. Produksi WAJIB https + tanpa --dev.
+    command: ["serve", "all", "--dev"]
+    environment:
+      DSN: postgres://hydra:${HYDRA_DB_PASSWORD:-hydra}@hydra-db:5432/hydra?sslmode=disable
+      SECRETS_SYSTEM: "${HYDRA_SECRETS_SYSTEM:-dev-only-change-me-hydra-system-secret}"
+      URLS_SELF_ISSUER: "${HYDRA_ISSUER:-http://localhost:4444/}"
+      URLS_LOGIN: "${HYDRA_LOGIN_URL:-http://login.localhost:4321/auth/hydra/login}"
+      URLS_CONSENT: ${HYDRA_CONSENT_URL:-http://login.localhost:4321/auth/hydra/consent}
+      URLS_LOGOUT: ${HYDRA_LOGOUT_URL:-http://login.localhost:4321/auth/hydra/logout}
+      TTL_ACCESS_TOKEN: 15m
+      TTL_AUTH_CODE: 2m
+      TTL_REFRESH_TOKEN: 720h
+      # CORS publik: SPA teacher/education menukar kode + refresh token dari browser.
+      # Preflight (OPTIONS) tak membawa kredensial client, jadi origin harus
+      # terdaftar global di sini; endpoint token juga memeriksa allowed_cors_origins
+      # per client (backend/scripts/register_hydra_clients.py).
+      SERVE_PUBLIC_CORS_ENABLED: "true"
+      SERVE_PUBLIC_CORS_ALLOWED_ORIGINS: "${HYDRA_CORS_ALLOWED_ORIGINS:-http://localhost:4323,http://localhost:4324,http://*.localhost:4323,http://*.localhost:4324,https://*.edulink.com}"
+      SERVE_PUBLIC_CORS_ALLOWED_HEADERS: "Authorization,Content-Type"
+      SERVE_PUBLIC_CORS_ALLOWED_METHODS: "GET,POST,OPTIONS"
+    ports:
+      - "4444:4444"
+      - "127.0.0.1:4445:4445"
+    depends_on:
+      hydra-db:
+        condition: service_healthy
 
 volumes:
+  hydra-db-data:
   pgdata:
   redisdata:
+  rabbitdata:
+  openobserve-data:
+  meilidata:
+  tolgee-data:
+  dopbase-data:
+  temporalpgdata:

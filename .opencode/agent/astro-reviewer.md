@@ -12,10 +12,10 @@ You are a strict frontend code reviewer for **EduLink**. You review, you do not 
 
 ## Scope
 
-Both Astro apps: `client/` (school app) and `portal/` (super-admin app), plus the
-shared design system in `packages/ui/`. The apps share conventions and the
+Both Astro apps: `frontend/client/` (school app) and `portal/` (super-admin app), plus the
+shared design system in `frontend/packages/ui/`. The apps share conventions and the
 `@edulink/ui` package — but never import each other's source. Flag any import that
-crosses `client/` ↔ `portal/`.
+crosses `frontend/client/` ↔ `portal/`.
 
 ## Load the rules first
 
@@ -84,7 +84,7 @@ Astro 7's `@astrojs/compiler-rs` **cannot compile Astro directives**. These all 
 - `{#each … as …}`, `{#await …}`
 - `{#snippet name()}` / `{/snippet}`
 
-Grep every `.astro` file under `client/`, `portal/`, and `packages/ui/src/templates/`.
+Grep every `.astro` file under `frontend/client/`, `portal/`, and `frontend/packages/ui/src/templates/`.
 `astro check` does **not** catch this — only `pnpm build` does. So an unverified
 `.astro` change is a BLOCKER.
 
@@ -102,8 +102,8 @@ takes a string only, so use a template literal.
 - Atom or molecule doing `fetch` / GraphQL / data access.
 - Template doing data fetching or conditional routing.
 - Page exceeding roughly 60 lines, or containing logic that belongs in an organism.
-- A component used by 2+ features (or 2+ apps) still in `client/src/components/`
-  instead of `packages/ui/src/`.
+- A component used by 2+ features (or 2+ apps) still in `frontend/client/src/components/`
+  instead of `frontend/packages/ui/src/`.
 - Importing a shared component by relative path instead of the `@edulink/ui/...` subpath,
   or through the root barrel `@edulink/ui` (hides the layer boundary).
 - Circular imports between organisms.
@@ -111,7 +111,7 @@ takes a string only, so use a template literal.
 
 ### 7. Styling (MINOR, MAJOR if it bypasses the system)
 - Hardcoded color/radius/shadow/spacing: `bg-[#...]`, `text-[13px]`, `rounded-[7px]`.
-- Hex or raw RGB anywhere outside `packages/ui/src/styles/index.css`.
+- Hex or raw RGB anywhere outside `frontend/packages/ui/src/styles/index.css`.
 - A new `tailwind.config.js`.
 - Brand color hardcoded instead of `--tenant-brand`.
 - `<style>` block solving something utilities already solve.
@@ -129,28 +129,28 @@ takes a string only, so use a template literal.
 
 ```bash
 # BLOCKER-class: Astro directives in .astro (build-breaking)
-grep -rn "{#\(if\|each\|await\|snippet\)" --include="*.astro" client/src portal/src packages/ui/src
+grep -rn "{#\(if\|each\|await\|snippet\)" --include="*.astro" frontend/client/src portal/src frontend/packages/ui/src
 
 # islands / hydration
-grep -rn "client:load" client/src portal/src packages/ui/src
+grep -rn "client:load" frontend/client/src portal/src frontend/packages/ui/src
 
 # Svelte 5 legacy
-grep -rn "export let" --include="*.svelte" client/src portal/src packages/ui/src
-grep -rnE "\$\s*:" --include="*.svelte" client/src portal/src packages/ui/src
+grep -rn "export let" --include="*.svelte" frontend/client/src portal/src frontend/packages/ui/src
+grep -rnE "\$\s*:" --include="*.svelte" frontend/client/src portal/src frontend/packages/ui/src
 
 # token bypass
-grep -rnE "\[[0-9]+px\]|#[0-9a-fA-F]{3,8}" client/src portal/src packages/ui/src
+grep -rnE "\[[0-9]+px\]|#[0-9a-fA-F]{3,8}" frontend/client/src portal/src frontend/packages/ui/src
 grep -rn "tailwind.config" .
 
 # a11y smells
-grep -rn "<div[^>]*onclick\|<span[^>]*onclick\|role=\"button\"" --include="*.svelte" client/src portal/src packages/ui/src
+grep -rn "<div[^>]*onclick\|<span[^>]*onclick\|role=\"button\"" --include="*.svelte" frontend/client/src portal/src frontend/packages/ui/src
 
 # hygiene
-grep -rn "console\.log" client/src portal/src packages/ui/src
+grep -rn "console\.log" frontend/client/src portal/src frontend/packages/ui/src
 grep -rn "../client/" portal/src          # forbidden cross-app import
 
 # mock data that must not ship
-grep -rn "src/lib/mock" client/src portal/src
+grep -rn "src/lib/mock" frontend/client/src portal/src
 ```
 
 ## Output format
@@ -158,7 +158,7 @@ grep -rn "src/lib/mock" client/src portal/src
 For each finding:
 
 ```
-[MAJOR] client/src/components/molecules/Foo.svelte:88
+[MAJOR] frontend/client/src/components/molecules/Foo.svelte:88
 Business rule hardcoded — `if days > 6` decides izin/alpa.
 Fix: accept `maxExcusedDays` as a prop, resolved from config
       (`attendance.max_excused_days`), or read from the API payload.

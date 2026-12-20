@@ -1,6 +1,6 @@
 ---
 name: astro-frontend-rules
-description: Use when creating, editing, or reviewing any frontend code in EduLink — .astro pages/layouts, Svelte components (.svelte), design tokens or atoms in packages/ui (shared design system) plus feature components in client/src/components and portal/src/components, Tailwind v4 styling, islands, middleware, or GraphQL client calls in client/ and portal/. Enforces official Astro rules (islands architecture, zero client JS by default, SSR-only token handling) and Atomic Design layers (atoms → molecules → organisms → templates → pages) with Svelte 5 runes as the first-priority choice for interactive UI. Includes the hard toolchain limit that .astro files may NOT use {#if}/{#each}/{#snippet} directives. Trigger keywords - Astro, astro, Svelte, svelte, island, islands, .astro, .svelte, component, frontend, UI, Tailwind, tailwind, atomic design, atom, molecule, organism, template, design system, design token, hydration, client:load, packages/ui.
+description: Use when creating, editing, or reviewing any frontend code in EduLink — .astro pages/layouts, Svelte components (.svelte), design tokens or atoms in packages/ui (shared design system) plus feature components in frontend/client/src/components and portal/src/components, Tailwind v4 styling, islands, middleware, or GraphQL client calls in frontend/client/ and portal/. Enforces official Astro rules (islands architecture, zero client JS by default, SSR-only token handling) and Atomic Design layers (atoms → molecules → organisms → templates → pages) with Svelte 5 runes as the first-priority choice for interactive UI. Includes the hard toolchain limit that .astro files may NOT use {#if}/{#each}/{#snippet} directives. Trigger keywords - Astro, astro, Svelte, svelte, island, islands, .astro, .svelte, component, frontend, UI, Tailwind, tailwind, atomic design, atom, molecule, organism, template, design system, design token, hydration, client:load, packages/ui.
 ---
 
 # Astro + Svelte Frontend Rules (EduLink)
@@ -11,7 +11,7 @@ habit conflict, **these win**.
 Reference docs live in `plans/` (`03` arsitektur, `07` aturan bisnis, `12` offline,
 `17` config). Read the relevant `plans/` file when a rule depends on product behavior.
 
-Repo layout: `client/` (school app), `portal/` (platform super-admin app),
+Repo layout: `frontend/client/` (school app), `portal/` (platform super-admin app),
 `backend/` (FastAPI, not built yet), `plans/` (product docs).
 
 ---
@@ -24,7 +24,7 @@ Repo layout: `client/` (school app), `portal/` (platform super-admin app),
 | Interactive UI | **Svelte 5** (runes mode) | Never React/Vue, never vanilla JS islands |
 | Server island (pure markup) | `.astro` in a template | Never a Svelte component with zero interactivity |
 | Styling | Tailwind v4 + token from `@edulink/ui/styles` | Never hex literals, never raw `.css` files |
-| Token source | `packages/ui/src/styles/index.css` (shared) | Never redefine a token locally |
+| Token source | `frontend/packages/ui/src/styles/index.css` (shared) | Never redefine a token locally |
 
 **Svelte-first rule.** If something is interactive → Svelte island. If it is pure
 markup that renders identically on server and client → `.astro` component.
@@ -106,7 +106,7 @@ What DOES compile, and what to write instead:
 
 Rules that follow from it:
 
-- Push real branching into Svelte components (`packages/ui/src/**`). A Svelte component
+- Push real branching into Svelte components (`frontend/packages/ui/src/**`). A Svelte component
   may use `{#if}` / `{#each}` freely — that path works.
 - Templates stay declarative: they take props and render slots. No branching logic.
 - Maps of class names / tones belong in `.astro` frontmatter as `const`, then referenced
@@ -114,7 +114,7 @@ Rules that follow from it:
 
 ### 2.6 Naming & files
 - Pages: `src/pages/**.astro`. Dynamic: `[id].astro`.
-- Templates live in `packages/ui/src/templates/` and are shared by `client/` and
+- Templates live in `frontend/packages/ui/src/templates/` and are shared by `frontend/client/` and
   `portal/`. Never duplicate the same shell per app.
 - Route files never contain business logic. They compose templates + organisms.
 
@@ -167,22 +167,22 @@ Directory structure is enforced. Each layer may only import from the layer above
 it in the list (atoms may import nothing from the design system).
 
 ```
-client/src/pages/            → PAGES     (routes; composition only)
-packages/ui/src/templates/   → TEMPLATES (app shell, layout)   .astro
-packages/ui/src/organisms/   → ORGANISMS (sidebar, dashboard card, form)
-packages/ui/src/molecules/   → MOLECULES (search field, stat card)
-packages/ui/src/atoms/       → ATOMS     (button, badge, input)
-packages/ui/src/layout/      → LAYOUT    (Stack, Grid, Split — space only)
-packages/ui/src/charts/      → CHARTS    (via library ECharts; chart adalah island
+frontend/client/src/pages/            → PAGES     (routes; composition only)
+frontend/packages/ui/src/templates/   → TEMPLATES (app shell, layout)   .astro
+frontend/packages/ui/src/organisms/   → ORGANISMS (sidebar, dashboard card, form)
+frontend/packages/ui/src/molecules/   → MOLECULES (search field, stat card)
+frontend/packages/ui/src/atoms/       → ATOMS     (button, badge, input)
+frontend/packages/ui/src/layout/      → LAYOUT    (Stack, Grid, Split — space only)
+frontend/packages/ui/src/charts/      → CHARTS    (via library ECharts; chart adalah island
                                      `client:visible` karena mengukur container saat mount.
                                      ECharts init saat hidrasi (SSR menaruh wadah kosong
                                      setinggi `height` — tanpa layout shift). Warna via
                                      `resolveToken()` agar ikut dark mode; refresh warna
                                      saat tema berubah lewat event `edulink:theme-changed`.)
-packages/ui/src/icons/       → ICONS     (registry path, tanpa library ikon)
+frontend/packages/ui/src/icons/       → ICONS     (registry path, tanpa library ikon)
 
-Feature-specific UI milik SATU app saja tetap boleh di `client/src/components/`.
-Naik ke `packages/ui/` begitu dipakai 2+ feature atau 2+ app.
+Feature-specific UI milik SATU app saja tetap boleh di `frontend/client/src/components/`.
+Naik ke `frontend/packages/ui/` begitu dipakai 2+ feature atau 2+ app.
 ```
 
 Import per layer (supaya batas layer kelihatan, dan tree-shaking optimal):
@@ -204,20 +204,20 @@ Type-only module tetap pakai subpath eksplisit:
 
 Setiap komponen di `atoms/`, `molecules/`, dan `organisms/` WAJIB diletakkan di dalam folder masing-masing (co-location per folder):
 ```
-packages/ui/src/atoms/button/
+frontend/packages/ui/src/atoms/button/
 ├── Button.svelte          # Svelte 5 component
 ├── button.types.ts        # TypeScript props & interfaces
 ├── button.styles.css      # Scoped styling/tokens (jika diperlukan)
 └── index.ts               # Re-export component & types
 ```
-Layer index (`packages/ui/src/atoms/index.ts`, `molecules/index.ts`, `organisms/index.ts`) mere-ekspor semua folder komponen sehingga konsumen bisa mengimpor baik via subpath maupun layer namespace.
+Layer index (`frontend/packages/ui/src/atoms/index.ts`, `molecules/index.ts`, `organisms/index.ts`) mere-ekspor semua folder komponen sehingga konsumen bisa mengimpor baik via subpath maupun layer namespace.
 
 ### 4.1 ATOM
 - One responsibility. One visual thing.
 - No data fetching, no store, no routing, no business rule.
 - Fully controlled via props.
 - Reusable across **every** feature and both apps.
-- Lives in `packages/ui/src/atoms/<component-name>/`.
+- Lives in `frontend/packages/ui/src/atoms/<component-name>/`.
 - Types extracted to co-located `<name>.types.ts` and exported via `index.ts`.
 
 ```svelte
@@ -236,7 +236,7 @@ Layer index (`packages/ui/src/atoms/index.ts`, `molecules/index.ts`, `organisms/
 - Composes 2–5 atoms.
 - Owns a small amount of **local** UI state.
 - Still no data fetching.
-- Lives in `packages/ui/src/molecules/` (shared default), atau `client/src/components/`
+- Lives in `frontend/packages/ui/src/molecules/` (shared default), atau `frontend/client/src/components/`
   kalau hanya dipakai satu feature.
 
 ### 4.3 ORGANISM
@@ -244,16 +244,16 @@ Layer index (`packages/ui/src/atoms/index.ts`, `molecules/index.ts`, `organisms/
 - **May** fetch data and own server state.
 - Owns feature-specific business rule *presentation* (never re-implements a rule —
   resolve it from the API/config, plans/17).
-- Lives in `packages/ui/src/organisms/` (shared) atau `client/src/components/` (feature-specific).
+- Lives in `frontend/packages/ui/src/organisms/` (shared) atau `frontend/client/src/components/` (feature-specific).
 
 ### 4.4 TEMPLATE
 - Page-level chrome: shell, nav, skip link, document head.
-- Lives in `packages/ui/src/templates/`.
+- Lives in `frontend/packages/ui/src/templates/`.
 - No data fetching, no conditional page routing.
 
 ### 4.5 PAGE
 - Thin composition: import organisms, pass data, done.
-- Lives in `client/src/pages/`.
+- Lives in `frontend/client/src/pages/`.
 - **Target: under ~60 lines of frontmatter + composition.** If a page exceeds that,
   something belongs in an organism.
 
@@ -262,13 +262,13 @@ Layer index (`packages/ui/src/atoms/index.ts`, `molecules/index.ts`, `organisms/
 - [ ] No lower layer imports a higher layer.
 - [ ] No circular imports between organisms.
 - [ ] No `.astro` component inside a Svelte component.
-- [ ] A component used by 2+ features (atau 2+ app) belongs in `packages/ui/`.
+- [ ] A component used by 2+ features (atau 2+ app) belongs in `frontend/packages/ui/`.
 
 ---
 
 ## 5. Styling rules (Tailwind v4)
 
-- Tokens live in `packages/ui/src/styles/index.css` via `@theme`. Never hardcode a color,
+- Tokens live in `frontend/packages/ui/src/styles/index.css` via `@theme`. Never hardcode a color,
   radius, shadow, or spacing value in a component.
 - Tenant branding uses the runtime variables `--tenant-brand`, `--tenant-accent`.
 - Use the utility form: `bg-brand-600`, `text-danger-500`, `rounded-md`.
@@ -276,7 +276,7 @@ Layer index (`packages/ui/src/atoms/index.ts`, `molecules/index.ts`, `organisms/
   pass overrides.
 - Di `.astro`, `class={[...]}` **tidak** boleh — `class` di sana hanya menerima
   string. Pakai template literal: `` class={`a ${cond ? 'b' : 'c'}`} ``.
-- `packages/ui/src/styles/index.css` wajib punya `@source '..';` tepat setelah
+- `frontend/packages/ui/src/styles/index.css` wajib punya `@source '..';` tepat setelah
   `@import 'tailwindcss'`. Tanpa itu Tailwind v4 tidak memindai `.svelte` di dalam
   package yang di-symlink via `node_modules` (kasus monorepo pnpm) — gejalanya halaman
   tampil "telanjang"/jelek: hanya class dari file `.astro` yang ke-generate. Jangan hapus.
@@ -298,14 +298,14 @@ Layer index (`packages/ui/src/atoms/index.ts`, `molecules/index.ts`, `organisms/
 
 - **Server-first.** Fetch in `.astro` frontmatter, pass plain data down. Islands
   hydrate after render.
-- GraphQL calls go through a typed client in `client/src/lib/gql/`. Never raw `fetch`
+- GraphQL calls go through a typed client in `frontend/client/src/lib/gql/`. Never raw `fetch`
   with a hand-written query string in a component.
 - Types come from codegen output. Never hand-write response types that duplicate the
   schema.
 - Never pass the full `me` object down through multiple layers. Select what each
   organism needs.
 - Offline queue logic (IndexedDB, idempotency keys, sync status) belongs in
-  `client/src/lib/offline/`, consumed by organisms. Never inline in a component.
+  `frontend/client/src/lib/offline/`, consumed by organisms. Never inline in a component.
 - Mutations must show: pending state, success state, and a **specific** Indonesian
   error message naming the field that failed (plans/09 §9.9).
 

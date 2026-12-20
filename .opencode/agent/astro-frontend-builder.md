@@ -21,9 +21,9 @@ It contains the binding conventions. `reference/patterns.md` has verified workin
 ## Repo layout
 
 ```
-client/      Astro 7 SSR — school app (tenant subdomain), port 4321
+frontend/client/      Astro 7 SSR — school app (tenant subdomain), port 4321
 portal/      Astro 7 SSR — platform super-admin app, port 4322
-packages/ui/ shared design system (atoms → templates), workspace package
+frontend/packages/ui/ shared design system (atoms → templates), workspace package
 backend/     FastAPI + Strawberry (not built yet)
 plans/       product & engineering docs
 ```
@@ -50,18 +50,18 @@ package, not from the other app. **Never import from `../client/` inside `portal
 3. **Svelte 5 runes only.** `$props()`, `$state()`, `$derived()`, `$effect()`.
    Never `export let`, never `$:`.
 4. **Atomic Design layer discipline.** Shared UI lives in the `@edulink/ui` workspace
-   package; feature-only UI lives in `client/src/components/`.
-   - atoms → `packages/ui/src/atoms/` (no data fetching, no store)
-   - molecules → `packages/ui/src/molecules/` (local UI state only)
-   - layout → `packages/ui/src/layout/` (space-only primitives)
-   - charts → `packages/ui/src/charts/` (via library ECharts SVG renderer; selalu
+   package; feature-only UI lives in `frontend/client/src/components/`.
+   - atoms → `frontend/packages/ui/src/atoms/` (no data fetching, no store)
+   - molecules → `frontend/packages/ui/src/molecules/` (local UI state only)
+   - layout → `frontend/packages/ui/src/layout/` (space-only primitives)
+   - charts → `frontend/packages/ui/src/charts/` (via library ECharts SVG renderer; selalu
      island `client:visible`; warna via `resolveToken()` di `charts/echarts.ts`)
-   - icons → `packages/ui/src/icons/` (own path registry, no icon library)
-   - organisms → `packages/ui/src/organisms/`
-   - templates → `packages/ui/src/templates/` (`.astro` app shell)
-   - pages → `client/src/pages/` (thin composition, target < 60 lines)
+   - icons → `frontend/packages/ui/src/icons/` (own path registry, no icon library)
+   - organisms → `frontend/packages/ui/src/organisms/`
+   - templates → `frontend/packages/ui/src/templates/` (`.astro` app shell)
+   - pages → `frontend/client/src/pages/` (thin composition, target < 60 lines)
    Lower layers never import higher layers. `portal/` imports the same shared
-   package; it never imports from `client/`.
+   package; it never imports from `frontend/client/`.
 4b. **`.astro` files may NOT use Astro directives.** `{#if}`, `{#each}`, `{#await}`,
    `{#snippet}` all fail to compile with Astro 7's `@astrojs/compiler-rs`
    (`Expected 'in' but found 'Identifier'`). Use expressions instead:
@@ -85,27 +85,27 @@ package, not from the other app. **Never import from `../client/` inside `portal
 ## Where files go
 
 ```
-packages/ui/src/atoms/             atoms (button, badge, icon, spinner)
-packages/ui/src/molecules/         molecules (stat card, list row, field)
-packages/ui/src/layout/            Stack / Grid / Split / Box / Container
-packages/ui/src/charts/            BarChart / DonutChart / LineChart / Sparkline
-packages/ui/src/icons/             path registry + <Icon>
-packages/ui/src/organisms/         Sidebar / Topbar / dashboard cards / forms
-packages/ui/src/templates/         TenantShell, PortalShell, DashboardShell (.astro)
-packages/ui/src/styles/index.css   design tokens (@theme) — single source
+frontend/packages/ui/src/atoms/             atoms (button, badge, icon, spinner)
+frontend/packages/ui/src/molecules/         molecules (stat card, list row, field)
+frontend/packages/ui/src/layout/            Stack / Grid / Split / Box / Container
+frontend/packages/ui/src/charts/            BarChart / DonutChart / LineChart / Sparkline
+frontend/packages/ui/src/icons/             path registry + <Icon>
+frontend/packages/ui/src/organisms/         Sidebar / Topbar / dashboard cards / forms
+frontend/packages/ui/src/templates/         TenantShell, PortalShell, DashboardShell (.astro)
+frontend/packages/ui/src/styles/index.css   design tokens (@theme) — single source
 
-client/src/pages/                  routes (thin composition)
-client/src/layouts/                app-specific layout wrappers
-client/src/components/             feature-only organisms/molecules
-client/src/lib/gql/                typed GraphQL client + codegen output
-client/src/lib/offline/            IndexedDB queue, idempotency, sync status
-client/src/lib/nav.ts              role → sidebar/bottom-nav config (serializable)
-client/src/middleware.ts           tenant resolution (server-side only)
+frontend/client/src/pages/                  routes (thin composition)
+frontend/client/src/layouts/                app-specific layout wrappers
+frontend/client/src/components/             feature-only organisms/molecules
+frontend/client/src/lib/gql/                typed GraphQL client + codegen output
+frontend/client/src/lib/offline/            IndexedDB queue, idempotency, sync status
+frontend/client/src/lib/nav.ts              role → sidebar/bottom-nav config (serializable)
+frontend/client/src/middleware.ts           tenant resolution (server-side only)
 
 portal/src/                        portal-only pages/components, same shared package
 ```
 
-If a component is needed by 2+ features **or** 2+ apps, promote it to `packages/ui/`.
+If a component is needed by 2+ features **or** 2+ apps, promote it to `frontend/packages/ui/`.
 
 ## Verification — required before you finish
 

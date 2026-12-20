@@ -1,0 +1,173 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  postgresql:
+    endpoint: postgres:5432
+    transport: tcp
+    username: edulink
+    password: edulink
+    databases:
+      - edulink_tenant
+      - edulink_platform
+    tls:
+      insecure: true
+    collection_interval: 15s
+    query_sample_collection:
+      max_rows_per_query: 500
+    top_query_collection:
+      top_n_query: 50
+      max_explain_each_interval: 50
+      query_plan_cache_size: 100
+      collection_interval: 15s
+    events:
+      db.server.query_sample: { enabled: true }
+      db.server.top_query: { enabled: true }
+    connection_pool:
+      max_idle_time: 10m
+      max_lifetime: 0
+      max_idle: 2
+      max_open: 5
+    metrics:
+      postgresql.blks_hit:
+        enabled: true
+      postgresql.blks_read:
+        enabled: true
+      postgresql.deadlocks:
+        enabled: true
+
+  redis:
+    endpoint: redis:6379
+    collection_interval: 15s
+
+  prometheus/rabbitmq:
+    config:
+      scrape_configs:
+        - job_name: rabbitmq
+          scrape_interval: 15s
+          static_configs:
+            - targets: ["rabbitmq:15692"]
+
+  prometheus/tolgee:
+    config:
+      scrape_configs:
+        - job_name: tolgee
+          scrape_interval: 15s
+          metrics_path: /actuator/prometheus
+          static_configs:
+            - targets: ["tolgee:8080"]
+
+  prometheus/temporal:
+    config:
+      scrape_configs:
+        - job_name: temporal
+          scrape_interval: 15s
+          static_configs:
+            - targets: ["temporal:9090"]
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 160
+    spike_limit_mib: 30
+  transform/tag_source:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          - set(attributes["o2_vantage"], "server")
+  resource/postgres:
+    attributes:
+      - key: server.address
+        value: postgres
+        action: upsert
+      - key: host.name
+        value: postgres
+        action: upsert
+      - key: db.system
+        value: postgresql
+        action: upsert
+  resource/redis:
+    attributes:
+      - key: server.address
+        value: redis
+        action: upsert
+      - key: host.name
+        value: redis
+        action: upsert
+      - key: db.system
+        value: redis
+        action: upsert
+  resource/rabbitmq:
+    attributes:
+      - key: server.address
+        value: rabbitmq
+        action: upsert
+      - key: host.name
+        value: rabbitmq
+        action: upsert
+  resource/tolgee:
+    attributes:
+      - key: server.address
+        value: tolgee
+        action: upsert
+      - key: host.name
+        value: tolgee
+        action: upsert
+  resource/temporal:
+    attributes:
+      - key: server.address
+        value: temporal
+        action: upsert
+      - key: host.name
+        value: temporal
+        action: upsert
+  batch:
+    send_batch_size: 10000
+    timeout: 10s
+
+exporters:
+  otlphttp/openobserve:
+    endpoint: http://openobserve:5080/api/default
+    headers:
+      Authorization: Basic cm9vdEBlZHVsaW5rLmxvY2FsOkRldi1vbmx5LWNoYW5nZS1tZS1yb290MSE=
+  otlphttp/openobserve_logs:
+    endpoint: http://openobserve:5080/api/default
+    headers:
+      Authorization: Basic cm9vdEBlZHVsaW5rLmxvY2FsOkRldi1vbmx5LWNoYW5nZS1tZS1yb290MSE=
+      stream-name: _o2_dbm_server
+
+service:
+  pipelines:
+    metrics/postgres:
+      receivers: [postgresql]
+      processors: [memory_limiter, resource/postgres, batch]
+      exporters: [otlphttp/openobserve]
+    metrics/redis:
+      receivers: [redis]
+      processors: [memory_limiter, resource/redis, batch]
+      exporters: [otlphttp/openobserve]
+    metrics/rabbitmq:
+      receivers: [prometheus/rabbitmq]
+      processors: [memory_limiter, resource/rabbitmq, batch]
+      exporters: [otlphttp/openobserve]
+    metrics/tolgee:
+      receivers: [prometheus/tolgee]
+      processors: [memory_limiter, resource/tolgee, batch]
+      exporters: [otlphttp/openobserve]
+    metrics/temporal:
+      receivers: [prometheus/temporal]
+      processors: [memory_limiter, resource/temporal, batch]
+      exporters: [otlphttp/openobserve]
+    logs:
+      receivers: [postgresql]
+      processors: [transform/tag_source, resource/postgres, batch]
+      exporters: [otlphttp/openobserve_logs]
+    logs/app:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/openobserve]

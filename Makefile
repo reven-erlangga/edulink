@@ -5,7 +5,8 @@ PY = python3
 VENV = .venv
 PGCONTAINER = postgres   # nama container postgres milik EnvKit
 
-.PHONY: venv up db-init seed seed-config migrate migrate-tenant migrate-platform test dev clean
+.PHONY: venv up db-init seed seed-config migrate migrate-tenant migrate-platform seed-tolgee test dev clean \
+	build build-prod report report-prod docker-up docker-down
 
 venv: backend/bin/marker
 backend/bin/marker: backend/pyproject.toml
@@ -54,3 +55,32 @@ dev:
 
 clean:
 	rm -rf $(VENV)
+
+# ── Docker stack (DopBase + observability + dashboard) ──────────────────────
+
+build:
+	docker compose build backend client portal
+	docker compose --profile observability up -d
+	@$(PY) scripts/infra_report.py --env dev
+
+build-prod:
+	docker build -f backend/Dockerfile -t edulink-backend:prod .
+	docker build -f frontend/client/Dockerfile -t edulink-client:prod .
+	docker build -f portal/Dockerfile -t edulink-portal:prod .
+	@$(PY) scripts/infra_report.py --env prod
+
+report:
+	@$(PY) scripts/infra_report.py --env dev
+
+report-prod:
+	@$(PY) scripts/infra_report.py --env prod
+
+docker-up:
+	docker compose --profile observability up -d
+
+docker-down:
+	docker compose --profile observability down
+
+# Seed project Tolgee edulink-teacher (jalankan saat layanan Tolgee :8085 menyala)
+seed-tolgee:
+	$(VENV)/bin/python backend/scripts/seed_tolgee.py

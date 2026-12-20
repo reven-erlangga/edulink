@@ -12,7 +12,7 @@ Astro di file ini — semua percabangan via expression.
 
 ```astro
 ---
-// client/src/pages/kelas/[id].astro
+// frontend/client/src/pages/kelas/[id].astro
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import DashboardGrid from '@edulink/ui/organisms/DashboardGrid.svelte';
 import ClassHeader from '@/components/organisms/ClassHeader.svelte';
@@ -62,7 +62,7 @@ dan hampir selalu butuh penyesuaian per layar.
 ## 2. Organism dengan data + state
 
 ```svelte
-<!-- client/src/components/organisms/AttendanceGrid.svelte -->
+<!-- frontend/client/src/components/organisms/AttendanceGrid.svelte -->
 <script lang="ts">
   // Komponen Svelte BOLEH memakai {#each} — hanya .astro yang tidak.
   import Badge from '@edulink/ui/atoms/Badge.svelte';
@@ -161,8 +161,8 @@ dan hampir selalu butuh penyesuaian per layar.
 
 ## 4. Template Astro — app shell
 
-Sudah ada di `packages/ui/src/templates/` — `TenantShell.astro`, `PortalShell.astro`,
-`DashboardShell.astro` — dipakai bersama oleh `client/` dan `portal/`.
+Sudah ada di `frontend/packages/ui/src/templates/` — `TenantShell.astro`, `PortalShell.astro`,
+`DashboardShell.astro` — dipakai bersama oleh `frontend/client/` dan `portal/`.
 Pola penting:
 
 ```astro
@@ -222,13 +222,13 @@ Snippet tidak bisa di-serialize melewati batas island. Pola yang sama berlaku un
 `StatCard`, `ActionTile`/`QuickLinks`, dan `ListRow` (`leadingIcon`).
 
 Kalau sebuah komponen dipakai lintas fitur **atau** lintas app, naikkan ke
-`packages/ui/src/<layer>/`.
+`frontend/packages/ui/src/<layer>/`.
 
 ---
 
 ## 6. Tailwind v4 tanpa config file
 
-Token didefinisikan sekali di `packages/ui/src/styles/index.css`, di-import satu kali
+Token didefinisikan sekali di `frontend/packages/ui/src/styles/index.css`, di-import satu kali
 per app lewat `@edulink/ui/styles`:
 
 ```css
@@ -252,7 +252,7 @@ non-standar Tailwind.
 
 ## 7. Middleware — tenant dari hostname
 
-`client/src/middleware.ts`. Inti aturan:
+`frontend/client/src/middleware.ts`. Inti aturan:
 
 ```ts
 const slug = extractSlug(context.url.hostname);   // server-side
