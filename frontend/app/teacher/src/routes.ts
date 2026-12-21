@@ -28,6 +28,8 @@ import StudentPage from './pages/StudentPage.svelte';
 import GroupsPage from './pages/GroupsPage.svelte';
 import ChatRoomPage from './pages/ChatRoomPage.svelte';
 import TasksPage from './pages/TasksPage.svelte';
+import VideosPage from './pages/VideosPage.svelte';
+import MaterialsPage from './pages/MaterialsPage.svelte';
 
 export const routes: Router.RouteParameters[] = [
   { path: '/', component: HomePage },
@@ -47,6 +49,8 @@ export const routes: Router.RouteParameters[] = [
   { path: '/exams', component: ExamsPage },
   { path: '/exams/:id', component: ExamDetailPage },
   { path: '/announcements', component: AnnouncementsPage },
+  { path: '/videos', component: VideosPage },
+  { path: '/materials', component: MaterialsPage },
   { path: '/reports', component: ReportsPage },
   { path: '/analytics', component: AnalyticsPage },
   { path: '/leave', component: LeavePage },

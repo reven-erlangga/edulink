@@ -446,6 +446,14 @@
         <span class="dash-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M9 21v-5h6v5"/></svg></span>
         {t('home.menu.classes')}
       </a>
+      <a class="prevent-router dash-menu-card" href="/videos" onclick={(e: Event) => tabLink(e, '/videos')}>
+        <span class="dash-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 8.5v7l6-3.5-6-3.5ZM21 8H3v8h18V8Z"/></svg></span>
+        {t('home.menu.videos')}
+      </a>
+      <a class="prevent-router dash-menu-card" href="/materials" onclick={(e: Event) => tabLink(e, '/materials')}>
+        <span class="dash-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5m-1.4-9.4a2 2 0 1 1 2.8 2.8L12 15l-4 1 1-4 8.6-8.4Z"/></svg></span>
+        {t('home.menu.materials')}
+      </a>
     </nav>
   </div>
 </Page>

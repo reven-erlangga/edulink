@@ -20,7 +20,7 @@
   let audience = $state('all');
   let pinned = $state(false);
 
-  const AUD_LABEL: Record<string, string> = { all: 'Semua', parent: 'Orang tua', teacher: 'Guru' };
+  const AUD_LABEL: Record<string, string> = { all: 'Semua', parent: 'Orang tua', teacher: 'Guru', student: 'Siswa' };
 
   async function load(): Promise<void> {
     failed = false;
