@@ -1088,10 +1088,10 @@ test('Objective: Fase 0 presensi otomatis — config engine fix + UI admin, auto
   assert.match(ext, /async def config_settings[\s\S]*?school_id: strawberry\.ID \| None = None/, 'query configSettings menerima schoolId');
   // UI admin config: form presensi + API route
   const cfgPage = read('frontend/client/src/pages/settings/config.astro');
-  assert.match(cfgPage, /Presensi Otomatis/, 'seksi presensi otomatis');
+  assert.match(cfgPage, /attendanceTitle/, 'seksi presensi otomatis (STR dari Tolgee JSON)');
   assert.match(cfgPage, /action="\/api\/settings\/config"/, 'form simpan config');
   assert.match(cfgPage, /configSettings\(schoolId: \$s\)/, 'query config per sekolah');
-  assert.match(cfgPage, /Terapkan ke/, 'pemilih lingkup yayasan/sekolah');
+  assert.match(cfgPage, /STR\.applyTo/, 'pemilih lingkup yayasan/sekolah (STR dari Tolgee JSON)');
   const cfgApi = read('frontend/client/src/pages/api/settings/config.ts');
   assert.match(cfgApi, /setConfigSetting/, 'API route memanggil mutation');
   assert.match(cfgApi, /valueType === 'bool'/, 'parsing tipe bool');
@@ -1212,7 +1212,7 @@ test('Objective: Fase 1 presensi — QR dinamis + geofence (backend, guru, siswa
   }
   // Admin client: panel geofence + API
   const cfg = read('frontend/client/src/pages/settings/config.astro');
-  assert.match(cfg, /Lokasi &amp; Geofence Sekolah/, 'panel geofence');
+  assert.match(cfg, /geofenceTitle/, 'panel geofence (STR locale)');
   assert.match(cfg, /attendanceGeofenceSettings/, 'query geofence admin');
   assert.match(cfg, /data-geo-here/, 'tombol ambil lokasi');
   assert.match(cfg, /action="\/api\/settings\/geofence"/, 'form geofence');
