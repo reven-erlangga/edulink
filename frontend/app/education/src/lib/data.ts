@@ -30,6 +30,7 @@ export interface SlotItem {
 }
 
 export interface StudentDash {
+  student?: { id: string; fullName: string; nis: string } | null;
   schedule_today: Array<{ subject: string; start: string; end: string; room: string | null }>;
   recent_grades: Array<{ title: string; score: number }>;
   unpaid_bills: Array<{ title: string; due: number; due_date: string | null }>;

@@ -158,6 +158,26 @@
             <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg></span>
             {t('home.quick_bills')}
           </a>
+          <a class="prevent-router dash-quick-card" href={`/assignments?child=${selectedChild.id}`} onclick={(e: Event) => tabLink(e, `/assignments?child=${selectedChild.id}`)}>
+            <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 11l3 3 8-8M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span>
+            {t('home.menu_assignments')}
+          </a>
+          <a class="prevent-router dash-quick-card" href={`/videos?child=${selectedChild.id}`} onclick={(e: Event) => tabLink(e, `/videos?child=${selectedChild.id}`)}>
+            <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 8.5v7l6-3.5-6-3.5ZM21 8H3v8h18V8Z"/></svg></span>
+            {t('home.menu_videos')}
+          </a>
+          <a class="prevent-router dash-quick-card" href={`/materials?child=${selectedChild.id}`} onclick={(e: Event) => tabLink(e, `/materials?child=${selectedChild.id}`)}>
+            <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5m-1.4-9.4a2 2 0 1 1 2.8 2.8L12 15l-4 1 1-4 8.6-8.4Z"/></svg></span>
+            {t('home.menu_materials')}
+          </a>
+          <a class="prevent-router dash-quick-card" href={`/extracurriculars?child=${selectedChild.id}`} onclick={(e: Event) => tabLink(e, `/extracurriculars?child=${selectedChild.id}`)}>
+            <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+            {t('home.menu_extracurriculars')}
+          </a>
+          <a class="prevent-router dash-quick-card" href={`/announcements?child=${selectedChild.id}`} onclick={(e: Event) => tabLink(e, `/announcements?child=${selectedChild.id}`)}>
+            <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8M13.7 21a2 2 0 0 1-3.4 0"/></svg></span>
+            {t('home.menu_announcements')}
+          </a>
           <a class="prevent-router dash-quick-card" href={chatHref} onclick={(e: Event) => tabLink(e, chatHref)}>
             <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
             {t('home.quick_groups')}{#if chatUnread > 0} ({chatUnread}){/if}
@@ -227,6 +247,40 @@
             <span class="dash-chip dash-chip-primary">{t('home.exams_badge')}</span>
           </span>
           <span class="edu-card-meta"><span class="edu-meta-item">{t('exam.subtitle_student')}</span></span>
+        </a>
+      </div>
+
+      <h2 class="dash-section">{t('home.learn_section')}</h2>
+      <div class="dash-list">
+        <a class="prevent-router edu-card" href="/assignments" onclick={(e: Event) => tabLink(e, '/assignments')}>
+          <span class="edu-card-head">
+            <span class="edu-card-title">{t('home.menu_assignments')}</span>
+          </span>
+          <span class="edu-card-meta"><span class="edu-meta-item">{t('assignments.subtitle')}</span></span>
+        </a>
+        <a class="prevent-router edu-card" href="/videos" onclick={(e: Event) => tabLink(e, '/videos')}>
+          <span class="edu-card-head">
+            <span class="edu-card-title">{t('home.menu_videos')}</span>
+          </span>
+          <span class="edu-card-meta"><span class="edu-meta-item">{t('videos.subtitle')}</span></span>
+        </a>
+        <a class="prevent-router edu-card" href="/materials" onclick={(e: Event) => tabLink(e, '/materials')}>
+          <span class="edu-card-head">
+            <span class="edu-card-title">{t('home.menu_materials')}</span>
+          </span>
+          <span class="edu-card-meta"><span class="edu-meta-item">{t('materials.subtitle')}</span></span>
+        </a>
+        <a class="prevent-router edu-card" href="/extracurriculars" onclick={(e: Event) => tabLink(e, '/extracurriculars')}>
+          <span class="edu-card-head">
+            <span class="edu-card-title">{t('home.menu_extracurriculars')}</span>
+          </span>
+          <span class="edu-card-meta"><span class="edu-meta-item">{t('extracurriculars.subtitle')}</span></span>
+        </a>
+        <a class="prevent-router edu-card" href="/announcements" onclick={(e: Event) => tabLink(e, '/announcements')}>
+          <span class="edu-card-head">
+            <span class="edu-card-title">{t('home.menu_announcements')}</span>
+          </span>
+          <span class="edu-card-meta"><span class="edu-meta-item">{t('announcements.subtitle')}</span></span>
         </a>
       </div>
 

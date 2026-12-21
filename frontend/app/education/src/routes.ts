@@ -15,6 +15,12 @@ import SettingsDevicesPage from './pages/SettingsDevicesPage.svelte';
 import SettingsPasswordPage from './pages/SettingsPasswordPage.svelte';
 import SettingsProfilePage from './pages/SettingsProfilePage.svelte';
 import GroupsPage from './pages/GroupsPage.svelte';
+import AssignmentsPage from './pages/AssignmentsPage.svelte';
+import AssignmentDetailPage from './pages/AssignmentDetailPage.svelte';
+import VideosPage from './pages/VideosPage.svelte';
+import AnnouncementsPage from './pages/AnnouncementsPage.svelte';
+import MaterialsPage from './pages/MaterialsPage.svelte';
+import ExtracurricularsPage from './pages/ExtracurricularsPage.svelte';
 import ChatRoomPage from './pages/ChatRoomPage.svelte';
 
 export const routes: Router.RouteParameters[] = [
@@ -26,6 +32,12 @@ export const routes: Router.RouteParameters[] = [
   { path: '/attendance/checkin/:sessionId', component: CheckinPage },
   { path: '/attendance', component: AttendancePage },
   { path: '/bills', component: BillsPage },
+  { path: '/assignments', component: AssignmentsPage },
+  { path: '/assignments/:assignmentId', component: AssignmentDetailPage },
+  { path: '/videos', component: VideosPage },
+  { path: '/announcements', component: AnnouncementsPage },
+  { path: '/materials', component: MaterialsPage },
+  { path: '/extracurriculars', component: ExtracurricularsPage },
   { path: '/exams', component: ExamsPage },
   { path: '/exams/:examId', component: ExamTakePage },
   { path: '/groups', component: GroupsPage },

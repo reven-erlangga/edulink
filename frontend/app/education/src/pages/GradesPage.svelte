@@ -17,6 +17,11 @@
   let assessmentId = $state('');
   let entries = $state<Array<{ studentId: string; score: number }>>([]);
   let recentGrades = $state<Array<{ title: string; score: number }>>([]);
+  interface ReportCardRow { id: string; studentId: string; status: string; finalAverage: number | null; publishedAt: string | null }
+  let reportCards = $state<ReportCardRow[]>([]);
+  const visibleReports = $derived(
+    reportCards.filter((rc) => rc.status === 'published' && (!isParent || rc.studentId === childId)),
+  );
   let loaded = $state(false);
   let failed = $state(false);
 
@@ -41,6 +46,18 @@
     }
   }
 
+  async function loadReportCards(): Promise<void> {
+    try {
+      const data = await gql<{ reportCards: ReportCardRow[] }>(
+        CONFIG as never,
+        'query { reportCards { id studentId status finalAverage publishedAt } }',
+      );
+      reportCards = data.reportCards ?? [];
+    } catch {
+      reportCards = [];
+    }
+  }
+
   async function init(): Promise<void> {
     failed = false;
     loaded = false;
@@ -58,6 +75,7 @@
       assessments = data.assessments ?? [];
       assessmentId = assessments[0]?.id ?? '';
       await loadEntries();
+      await loadReportCards();
     } catch {
       failed = true;
     }
@@ -74,7 +92,7 @@
       <h2 class="page-section">{t('common.pick_child')}</h2>
       <div class="dash-chips" style="margin:0 16px 6px">
         {#each children as c (c.id)}
-          <button type="button" class="dash-pick" class:active={childId === c.id} aria-pressed={childId === c.id} onclick={() => (childId = c.id)}>{c.fullName}</button>
+          <button type="button" class="dash-pick" class:active={childId === c.id} aria-pressed={childId === c.id} onclick={() => { childId = c.id; void loadReportCards(); }}>{c.fullName}</button>
         {/each}
       </div>
     {/if}
@@ -117,6 +135,23 @@
       {:else}
         <div class="page-pad-x">
           <EmptyState title={selectedAssessment.title} body={t('grades.student_note', { max: selectedAssessment.maxScore })} icon="M4 20V11M10 20V5M16 20v-7M21 20H3" compact />
+        </div>
+      {/if}
+
+      <h2 class="page-section">{t('grades.report_title')}</h2>
+      {#if visibleReports.length === 0}
+        <div class="page-pad-x"><EmptyState title={t('grades.report_title')} body={t('grades.report_empty')} icon="M4 20V11M10 20V5M16 20v-7M21 20H3" compact /></div>
+      {:else}
+        <div class="list-gap">
+          {#each visibleReports as rc (rc.id)}
+            <div class="edu-card">
+              <span class="edu-card-head">
+                <span class="edu-card-title">{t('grades.final_average')}</span>
+                <span class="dash-chip dash-chip-success">{rc.finalAverage ?? '—'}</span>
+              </span>
+              {#if rc.publishedAt}<span class="edu-card-meta"><span class="edu-meta-item">{t('grades.report_published_on', { date: rc.publishedAt.slice(0, 10) })}</span></span>{/if}
+            </div>
+          {/each}
         </div>
       {/if}
 
