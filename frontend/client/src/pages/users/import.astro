@@ -1,44 +1,47 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
 import { navForRole } from '@/lib/nav';
 
 const tenant = Astro.locals.tenant;
-const nav = navForRole('school_admin');
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'users-import');
+const nav = navForRole('school_admin', Astro.locals.locale);
 const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
 const err = Astro.url.searchParams.get('error') ?? '';
 ---
-<DashboardShell title="Import Users" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/users" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+<DashboardShell title={STR.shellTitle} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/users" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-3xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="Import Users (CSV)" crumbs={[{ label: 'Users', href: '/users' }, { label: 'Import' }]} />
-    <p class="mt-2 text-sm text-neutral-500">Upload a CSV (max 10,000 rows). Headers are flexible — map the columns below (US-12). Row errors are reported per row; nothing is imported when any error exists (US-11).</p>
+    <PageHeader title={STR.pageTitle} crumbs={[{ label: STR.users, href: '/users' }, { label: STR.importCrumb }]} />
+    <p class="mt-2 text-sm text-neutral-500">{STR.intro}</p>
     {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err}</p>}
     <form method="POST" action="/api/users/import" enctype="multipart/form-data" class="mt-5 space-y-4 rounded-xl border bg-neutral-0 p-6">
       <div>
-        <label class="block text-xs font-semibold">CSV file</label>
+        <label class="block text-xs font-semibold">{STR.csvFile}</label>
         <input type="file" name="file" accept=".csv,text/csv" required class="mt-1 w-full text-sm focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <p class="mt-1 text-xs text-neutral-500">Example headers: name,email,phone,role — or: fullName,email,phone,role</p>
+        <p class="mt-1 text-xs text-neutral-500">{STR.exampleHeaders}</p>
       </div>
       <div class="grid grid-cols-2 gap-3">
-        <div><label class="block text-xs font-semibold">Name column</label><input name="colName" value="nama" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
-        <div><label class="block text-xs font-semibold">Email column</label><input name="colEmail" value="email" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
-        <div><label class="block text-xs font-semibold">Phone column</label><input name="colPhone" value="telepon" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
-        <div><label class="block text-xs font-semibold">Role column</label><input name="colRole" value="peran" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+        <div><label class="block text-xs font-semibold">{STR.nameColumn}</label><input name="colName" value="nama" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+        <div><label class="block text-xs font-semibold">{STR.emailColumn}</label><input name="colEmail" value="email" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+        <div><label class="block text-xs font-semibold">{STR.phoneColumn}</label><input name="colPhone" value="telepon" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+        <div><label class="block text-xs font-semibold">{STR.roleColumn}</label><input name="colRole" value="peran" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
       </div>
       <div>
-        <label class="block text-xs font-semibold">Default school ID (for school-level roles)</label>
-        <input name="schoolId" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-mono bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" placeholder="fill UUID when CSV has no school column" />
+        <label class="block text-xs font-semibold">{STR.defaultSchoolId}</label>
+        <input name="schoolId" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-mono bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" placeholder={STR.defaultSchoolPlaceholder} />
       </div>
       <div class="flex justify-end gap-3">
-        <a href="/users" class="rounded-lg border px-4 py-2 text-sm">Cancel</a>
-        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Validate & Import</button>
+        <a href="/users" class="rounded-lg border px-4 py-2 text-sm">{STR.cancel}</a>
+        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.validateImport}</button>
       </div>
     </form>
     <details class="mt-4 rounded-xl border bg-neutral-0 p-4">
-      <summary class="cursor-pointer text-sm font-semibold">Or paste JSON (legacy mode)</summary>
+      <summary class="cursor-pointer text-sm font-semibold">{STR.jsonSummary}</summary>
       <form method="POST" action="/api/users/import-json" class="mt-3 space-y-3">
         <textarea name="records" rows="6" placeholder='[{"fullName":"...","email":"...","role":"teacher"}]' class="w-full rounded-lg border px-3 py-2 text-sm font-mono bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20"></textarea>
-        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Import JSON</button>
+        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.importJson}</button>
       </form>
     </details>
   </div>

@@ -19,17 +19,21 @@
   import ClipboardDocumentCheck from 'svelte-heros-v2/ClipboardDocumentCheck.svelte';
   import ArrowUturnLeft from 'svelte-heros-v2/ArrowUturnLeft.svelte';
 
+  import { chromeStrings } from '../../i18n';
   import type { CommandPaletteProps, CommandPaletteItem } from './command-palette.types';
 
   let {
     open = $bindable(false),
-    placeholder = 'Cari dokumentasi, modul, kelas, siswa, guru…',
+    locale = 'id',
+    placeholder,
     items: customItems,
     onclose,
     onselect,
     class: className = '',
   }: CommandPaletteProps = $props();
 
+  const chrome = $derived(chromeStrings(locale));
+  const effectivePlaceholder = $derived(placeholder ?? (locale === 'en' ? 'Search docs, modules, classes, students, teachers…' : 'Cari dokumentasi, modul, kelas, siswa, guru…'));
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let inputEl = $state<HTMLInputElement | null>(null);
   let query = $state('');
@@ -37,7 +41,7 @@
   let isClosing = $state(false);
   let itemElements: Record<number, HTMLElement | null> = {};
 
-  const DEFAULT_ITEMS: CommandPaletteItem[] = [
+  const DEFAULT_ITEMS_ID: CommandPaletteItem[] = [
     // ── Halaman & Menu Utama ───────────────────────────
     {
       id: 'nav-dashboard',
@@ -235,6 +239,197 @@
     },
   ];
 
+  const DEFAULT_ITEMS_EN: CommandPaletteItem[] = [
+    {
+      id: 'nav-dashboard',
+      title: 'Dashboard',
+      subtitle: 'Analytics summary, student & attendance statistics',
+      category: 'Menu & Pages',
+      href: '/',
+      icon: 'dashboard',
+      keywords: ['beranda', 'home', 'statistik', 'overview', 'ringkasan', 'dashboard'],
+    },
+    {
+      id: 'nav-students',
+      title: 'Students',
+      subtitle: 'Student master list, NISN, active status & biodata',
+      category: 'Menu & Pages',
+      href: '/students',
+      icon: 'students',
+      keywords: ['murid', 'anak', 'nis', 'nisn', 'peserta didik', 'rombel', 'student'],
+    },
+    {
+      id: 'nav-teachers',
+      title: 'Teachers & Staff',
+      subtitle: 'Educator directory, NIP, taught subjects & employment status',
+      category: 'Menu & Pages',
+      href: '/teachers',
+      icon: 'teachers',
+      keywords: ['pengajar', 'ustadz', 'ustadzah', 'nip', 'staf', 'guru', 'teacher'],
+    },
+    {
+      id: 'nav-classes',
+      title: 'Classes',
+      subtitle: 'Class group management, levels, majors & homeroom teachers',
+      category: 'Menu & Pages',
+      href: '/classes',
+      icon: 'classes',
+      keywords: ['rombel', 'tingkat', 'jurusan', 'wali kelas', 'ruang', 'class'],
+    },
+    {
+      id: 'nav-attendance',
+      title: 'Attendance',
+      subtitle: 'Daily attendance, per-subject records & leave/sick recap',
+      category: 'Menu & Pages',
+      href: '/attendance',
+      icon: 'attendance',
+      keywords: ['absen', 'hadir', 'izin', 'sakit', 'alpa', 'rekap absensi', 'attendance'],
+    },
+    {
+      id: 'nav-schedule',
+      title: 'Lesson Schedule',
+      subtitle: 'Weekly teaching schedule & room conflict detection',
+      category: 'Menu & Pages',
+      href: '/schedule',
+      icon: 'schedule',
+      keywords: ['roster', 'waktu', 'jam pelajaran', 'kalender', 'jadwal', 'schedule'],
+    },
+    {
+      id: 'nav-grades',
+      title: 'Grades & Report Cards',
+      subtitle: 'Formative & summative grade entry, PTS, PAS & report printing',
+      category: 'Menu & Pages',
+      href: '/grades',
+      icon: 'grades',
+      keywords: ['nilai', 'rapor', 'kkm', 'pts', 'pas', 'ujian', 'evaluasi', 'grades'],
+    },
+    {
+      id: 'acad-materials',
+      title: 'Learning Modules & Materials',
+      subtitle: 'Lesson materials, module documents, slides & learning videos',
+      category: 'Learning Modules',
+      href: '/subjects',
+      icon: 'book',
+      badge: 'Academic',
+      keywords: ['materi', 'modul ajar', 'bahan ajar', 'buku', 'pertemuan', 'slide', 'download', 'materials'],
+    },
+    {
+      id: 'acad-curriculum',
+      title: 'Curriculum & Learning Outcomes',
+      subtitle: 'Kurikulum Merdeka structure (CP/ATP) and K13 per level',
+      category: 'Learning Modules',
+      href: '/subjects/curriculum',
+      icon: 'book',
+      badge: 'Merdeka',
+      keywords: ['kurikulum', 'merdeka', 'k13', 'cp', 'atp', 'silabus', 'rpp', 'capaian', 'curriculum'],
+    },
+    {
+      id: 'acad-subjects',
+      title: 'Subjects & Teachers',
+      subtitle: 'Subject list, weekly hour allocation & teaching assignments',
+      category: 'Learning Modules',
+      href: '/subjects',
+      icon: 'book',
+      keywords: ['mapel', 'mata pelajaran', 'guru ampu', 'beban ajar', 'kredit', 'subject'],
+    },
+    {
+      id: 'acad-admissions',
+      title: 'Admissions (New Student Enrollment)',
+      subtitle: 'New student registration, selection & incoming documents',
+      category: 'Learning Modules',
+      href: '/admissions',
+      icon: 'academic',
+      keywords: ['ppdb', 'daftar baru', 'calon siswa', 'registrasi', 'seleksi', 'admission'],
+    },
+    {
+      id: 'fin-invoices',
+      title: 'Invoices & Tuition (SPP)',
+      subtitle: 'Mass invoice generation, paid status & arrears',
+      category: 'Finance',
+      href: '/invoices',
+      icon: 'finance',
+      keywords: ['spp', 'tagihan', 'iuran', 'biaya', 'uang gedung', 'invoice'],
+    },
+    {
+      id: 'fin-payments',
+      title: 'Payment Recording',
+      subtitle: 'Admin cashier verification, receipts & payment mutations',
+      category: 'Finance',
+      href: '/payments',
+      icon: 'finance',
+      keywords: ['bayar', 'kwitansi', 'kasir', 'transfer', 'lunas', 'struk', 'payment'],
+    },
+    {
+      id: 'fin-arrears',
+      title: 'Tuition Arrears List',
+      subtitle: 'Monitoring students with tuition arrears & guardian reminders',
+      category: 'Finance',
+      href: '/reports/arrears',
+      icon: 'finance',
+      keywords: ['tunggakan', 'belum bayar', 'arrier', 'peringatan', 'spp telat', 'arrears'],
+    },
+    {
+      id: 'act-add-student',
+      title: 'Add New Student',
+      subtitle: 'Enter new student registration data into the system',
+      category: 'Quick Actions',
+      href: '/students/new',
+      icon: 'action',
+      badge: 'Action',
+      keywords: ['tambah siswa', 'siswa baru', 'input siswa', 'daftar murid', 'add student'],
+    },
+    {
+      id: 'act-add-teacher',
+      title: 'Add Teacher / Educator',
+      subtitle: 'Create a new educator account and set access rights',
+      category: 'Quick Actions',
+      href: '/teachers/new',
+      icon: 'action',
+      badge: 'Action',
+      keywords: ['tambah guru', 'guru baru', 'buat akun guru', 'input ustadz', 'add teacher'],
+    },
+    {
+      id: 'act-input-attendance',
+      title: "Input Today's Attendance",
+      subtitle: 'Open the quick attendance sheet for the current class',
+      category: 'Quick Actions',
+      href: '/attendance',
+      icon: 'action',
+      badge: 'Attendance',
+      keywords: ['absen sekarang', 'catat kehadiran', 'presensi hari ini', 'attendance'],
+    },
+    {
+      id: 'act-input-grades',
+      title: 'Input Quiz / Formative Grades',
+      subtitle: 'Bulk grade entry per subject',
+      category: 'Quick Actions',
+      href: '/grades',
+      icon: 'action',
+      badge: 'Grades',
+      keywords: ['input nilai', 'nilai tugas', 'isi nilai', 'ulangan', 'grades'],
+    },
+    {
+      id: 'sys-profile',
+      title: 'School & Account Profile',
+      subtitle: 'School name, logo, letterhead & account identity settings',
+      category: 'Settings',
+      href: '/settings/profile',
+      icon: 'settings',
+      keywords: ['profil', 'identitas', 'logo sekolah', 'kop', 'nama yayasan', 'profile'],
+    },
+    {
+      id: 'sys-settings',
+      title: 'System Settings & Access Rights',
+      subtitle: 'Role permissions, active semester configuration & integrations',
+      category: 'Settings',
+      href: '/settings',
+      icon: 'settings',
+      keywords: ['konfigurasi', 'pengaturan', 'role', 'akses', 'permission', 'sistem', 'settings'],
+    },
+  ];
+
+  const DEFAULT_ITEMS = $derived(locale === 'en' ? DEFAULT_ITEMS_EN : DEFAULT_ITEMS_ID);
+
   const allItems = $derived(customItems && customItems.length > 0 ? customItems : DEFAULT_ITEMS);
 
   // Filter items sesuai kata kunci
@@ -399,7 +594,7 @@
   bind:this={dialogEl}
   oncancel={handleCancel}
   onclick={handleBackdropClick}
-  aria-label="Pencarian Global"
+  aria-label={chrome.globalSearch}
   class={[
     'fixed top-[8vh] left-1/2 -translate-x-1/2 m-0 w-[calc(100%-2rem)] max-w-2xl',
     'rounded-2xl border border-neutral-200 bg-neutral-0 text-neutral-900',
@@ -420,7 +615,7 @@
         bind:value={query}
         onkeydown={handleInputKeyDown}
         type="search"
-        {placeholder}
+        placeholder={effectivePlaceholder}
         autocomplete="off"
         spellcheck="false"
         class="w-full bg-transparent text-sm sm:text-base font-medium text-neutral-900 placeholder:text-neutral-400 focus:outline-hidden"
@@ -434,7 +629,7 @@
               query = '';
               inputEl?.focus();
             }}
-            aria-label="Bersihkan pencarian"
+            aria-label={chrome.clearSearch}
             class="flex size-6 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-100 hover:text-neutral-600 transition-colors cursor-pointer"
           >
             <XMark class="size-4" />
@@ -444,7 +639,7 @@
         <button
           type="button"
           onclick={closeWithAnimation}
-          aria-label="Tutup pencarian (ESC)"
+          aria-label={chrome.closeSearch}
           class="hidden sm:inline-flex items-center rounded-md border border-neutral-200 bg-neutral-100 px-2 py-0.5 text-3xs font-semibold text-neutral-500 hover:border-neutral-300 transition-colors cursor-pointer"
         >
           ESC
@@ -568,16 +763,16 @@
     <div class="flex items-center justify-between border-t border-neutral-200 bg-neutral-50/75 px-4 py-2.5 text-3xs text-neutral-500">
       <div class="flex items-center gap-3">
         <span class="inline-flex items-center gap-1">
-          <kbd class="rounded border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 font-semibold text-neutral-700 shadow-2xs">↵</kbd>
+          <kbd class="rounded border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 font-semibold text-neutral-700">↵</kbd>
           <span>Pilih</span>
         </span>
         <span class="inline-flex items-center gap-1">
-          <kbd class="rounded border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 font-semibold text-neutral-700 shadow-2xs">↑</kbd>
-          <kbd class="rounded border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 font-semibold text-neutral-700 shadow-2xs">↓</kbd>
+          <kbd class="rounded border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 font-semibold text-neutral-700">↑</kbd>
+          <kbd class="rounded border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 font-semibold text-neutral-700">↓</kbd>
           <span>Navigasi</span>
         </span>
         <span class="inline-flex items-center gap-1">
-          <kbd class="rounded border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 font-semibold text-neutral-700 shadow-2xs">esc</kbd>
+          <kbd class="rounded border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 font-semibold text-neutral-700">esc</kbd>
           <span>Tutup</span>
         </span>
       </div>

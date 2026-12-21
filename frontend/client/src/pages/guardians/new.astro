@@ -6,16 +6,19 @@
  * dan detail kontak resmi.
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
 import { navForRole } from '@/lib/nav';
 
 const MOCK_USER = { name: 'Herald Wijaya', role: 'Admin Sekolah' };
-const nav = navForRole('school_admin');
+const nav = navForRole('school_admin', Astro.locals.locale);
 const tenant = Astro.locals.tenant;
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'guardians-new');
 ---
 
 <DashboardShell
-  title="Add Guardian"
+  title={STR.shellTitle}
   tenantName={tenant?.name ?? 'Global International'}
   tenant={tenant}
   activePath="/guardians"
@@ -25,67 +28,67 @@ const tenant = Astro.locals.tenant;
 >
   <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
     <PageHeader
-      title="Add New Guardian"
+      title={STR.pageTitle}
       crumbs={[
-        { label: 'Dashboard', href: '/' },
-        { label: 'Peoples' },
-        { label: 'Guardians', href: '/guardians' },
-        { label: 'Add Guardian' },
+        { label: STR.dashboard, href: '/' },
+        { label: STR.peoples },
+        { label: STR.guardians, href: '/guardians' },
+        { label: STR.addGuardian },
       ]}
     />
 
     <form class="mt-5 space-y-6" onsubmit="return false;">
       <!-- Section 1: Guardian Details -->
-      <div class="rounded-2xl border border-neutral-200 bg-neutral-0 p-6 shadow-2xs">
+      <div class="rounded-2xl border border-neutral-200 bg-neutral-0 p-6">
         <h3 class="text-sm font-bold text-neutral-900 border-b border-neutral-100 pb-3">
-          Guardian Information
+          {STR.guardianInfo}
         </h3>
         <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Full Name <span class="text-danger-500">*</span></label>
-            <input type="text" required placeholder="e.g. Avila Foster" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
+            <label class="block text-xs font-semibold text-neutral-700">{STR.fullName} <span class="text-danger-500">*</span></label>
+            <input type="text" required placeholder={STR.phFullName} class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Guardian Code / ID <span class="text-danger-500">*</span></label>
-            <input type="text" required placeholder="e.g. G124545" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
+            <label class="block text-xs font-semibold text-neutral-700">{STR.guardianCode} <span class="text-danger-500">*</span></label>
+            <input type="text" required placeholder={STR.phGuardianCode} class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Relationship to Student</label>
+            <label class="block text-xs font-semibold text-neutral-700">{STR.relationship}</label>
             <select class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 cursor-pointer bg-neutral-0 text-neutral-900">
-              <option value="uncle">Uncle</option>
-              <option value="aunt">Aunt</option>
-              <option value="grandparent">Grandparent</option>
-              <option value="legal-guardian">Legal Guardian</option>
+              <option value="uncle">{STR.uncle}</option>
+              <option value="aunt">{STR.aunt}</option>
+              <option value="grandparent">{STR.grandparent}</option>
+              <option value="legal-guardian">{STR.legalGuardian}</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Phone Number <span class="text-danger-500">*</span></label>
-            <input type="tel" required placeholder="e.g. +1 65738 58937" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
+            <label class="block text-xs font-semibold text-neutral-700">{STR.phoneNumber} <span class="text-danger-500">*</span></label>
+            <input type="tel" required placeholder={STR.phPhone} class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Email Address <span class="text-danger-500">*</span></label>
-            <input type="email" required placeholder="e.g. avi@example.com" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
+            <label class="block text-xs font-semibold text-neutral-700">{STR.emailAddress} <span class="text-danger-500">*</span></label>
+            <input type="email" required placeholder={STR.phEmail} class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Emergency Contact</label>
-            <input type="tel" placeholder="e.g. +1 98392 37378" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
+            <label class="block text-xs font-semibold text-neutral-700">{STR.emergencyContact}</label>
+            <input type="tel" placeholder={STR.phEmergency} class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
           </div>
         </div>
       </div>
 
       <!-- Section 2: Dependent Ward / Student -->
-      <div class="rounded-2xl border border-neutral-200 bg-neutral-0 p-6 shadow-2xs">
+      <div class="rounded-2xl border border-neutral-200 bg-neutral-0 p-6">
         <h3 class="text-sm font-bold text-neutral-900 border-b border-neutral-100 pb-3">
-          Ward / Student Information
+          {STR.wardInfo}
         </h3>
         <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Student Name <span class="text-danger-500">*</span></label>
-            <input type="text" required placeholder="e.g. Gifford Foster" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
+            <label class="block text-xs font-semibold text-neutral-700">{STR.studentName} <span class="text-danger-500">*</span></label>
+            <input type="text" required placeholder={STR.phStudentName} class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Student Roll / Admission No</label>
-            <input type="text" placeholder="e.g. AD9892430" class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
+            <label class="block text-xs font-semibold text-neutral-700">{STR.studentRoll}</label>
+            <input type="text" placeholder={STR.phStudentRoll} class="mt-1.5 w-full rounded-lg border border-neutral-200 px-3 py-2 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500" />
           </div>
         </div>
       </div>
@@ -96,13 +99,13 @@ const tenant = Astro.locals.tenant;
           href="/guardians"
           class="inline-flex h-10 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-0 px-5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 cursor-pointer"
         >
-          Cancel
+          {STR.cancel}
         </a>
         <button
           type="submit"
           class="inline-flex h-10 items-center justify-center rounded-lg bg-brand-600 px-6 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 cursor-pointer"
         >
-          Save Guardian
+          {STR.saveGuardian}
         </button>
       </div>
     </form>

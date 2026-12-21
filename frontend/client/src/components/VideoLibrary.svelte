@@ -3,7 +3,8 @@
   Upload video pembelajaran (ke MinIO → HLS tersegmentasi), daftar, status proses,
   dan kode embed iframe.
 -->
-<script lang="ts">
+<script lang="ts">  import { pageStrings } from '@/lib/i18n';
+
   interface VideoItem {
     id: string;
     classId: string;
@@ -36,9 +37,13 @@
     classes: Option[];
     subjects: Option[];
     canUpload: boolean;
+    /** Bahasa UI komponen ('id' default — seluruh label dari kamus ini). */
+    locale?: 'id' | 'en';
   }
 
-  let { initialVideos, classes, subjects, canUpload }: Props = $props();
+  let { initialVideos, classes, subjects, canUpload, locale = 'id' }: Props = $props();
+
+  const STR = $derived(pageStrings(locale, 'comp-video-library'));
 
   let videos = $state<VideoItem[]>([...initialVideos]);
   let filterClass = $state('');
@@ -86,7 +91,7 @@
     if (!iso) return '—';
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    return d.toLocaleDateString(locale === 'en' ? 'en-US' : 'id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
   }
 
   function onFileChange(e: Event) {
@@ -115,7 +120,7 @@
           reject(new Error(body?.detail || body?.message || `Upload gagal (${xhr.status})`));
         }
       };
-      xhr.onerror = () => reject(new Error('Koneksi terputus saat upload'));
+      xhr.onerror = () => reject(new Error(STR.errConnection));
       xhr.send(form);
     });
   }
@@ -125,15 +130,15 @@
     uploadError = '';
     notice = '';
     if (!formTitle.trim()) {
-      uploadError = 'Judul video wajib diisi.';
+      uploadError = STR.errTitleRequired;
       return;
     }
     if (!formClass) {
-      uploadError = 'Pilih kelas terlebih dahulu.';
+      uploadError = STR.errClassRequired;
       return;
     }
     if (!selectedFile) {
-      uploadError = 'Pilih file video terlebih dahulu.';
+      uploadError = STR.errFileRequired;
       return;
     }
     uploading = true;
@@ -173,11 +178,9 @@
       formSubject = '';
       selectedFile = null;
       notice =
-        item.status === 'processing'
-          ? 'Video terunggah ke MinIO. Transcode HLS berjalan di latar belakang — halaman akan memperbarui status otomatis.'
-          : 'Video siap diputar.';
+        item.status === 'processing' ? STR.noticeUploaded : STR.noticeReady;
     } catch (err) {
-      uploadError = err instanceof Error ? err.message : 'Upload video gagal.';
+      uploadError = err instanceof Error ? err.message : STR.errUploadFailed;
     } finally {
       uploading = false;
     }
@@ -191,7 +194,7 @@
         if (copiedId === v.id) copiedId = '';
       }, 2000);
     } catch {
-      notice = 'Clipboard tidak tersedia — salin kode embed secara manual.';
+      notice = STR.errClipboard;
     }
   }
 
@@ -200,7 +203,7 @@
     try {
       const res = await fetch(`/api/videos/${id}/retry`, { method: 'POST' });
       const body = await res.json();
-      if (!res.ok) throw new Error(body?.detail || 'Gagal memproses ulang');
+      if (!res.ok) throw new Error(body?.detail || STR.errRetry);
       videos = videos.map((v) =>
         v.id === id
           ? {
@@ -214,7 +217,7 @@
           : v,
       );
     } catch (err) {
-      uploadError = err instanceof Error ? err.message : 'Gagal memproses ulang video.';
+      uploadError = err instanceof Error ? err.message : STR.errRetryFailed;
     }
   }
 
@@ -261,27 +264,25 @@
   {#if canUpload}
     <section class="rounded-xl border border-neutral-200 bg-neutral-0 p-5 shadow-xs" aria-labelledby="upload-video-title">
       <div class="mb-4">
-        <h2 id="upload-video-title" class="text-base font-bold text-neutral-900">Unggah Video Pembelajaran</h2>
-        <p class="mt-1 text-xs text-neutral-500">
-          Video disimpan di MinIO lalu dipecah menjadi part HLS (segmen pendek + beberapa resolusi) agar pemutaran cepat dan hemat kuota.
-        </p>
+        <h2 id="upload-video-title" class="text-base font-bold text-neutral-900">{STR.uploadTitle}</h2>
+        <p class="mt-1 text-xs text-neutral-500">{STR.uploadHint}</p>
       </div>
 
       <form class="grid gap-3 sm:grid-cols-2" onsubmit={handleUpload}>
         <label class="flex flex-col gap-1 text-xs font-semibold text-neutral-700">
-          Judul video
+          {STR.fieldTitle}
           <input
             type="text"
             bind:value={formTitle}
             maxlength="200"
             required
-            placeholder="Contoh: Persamaan Linear Satu Variabel"
+            placeholder={STR.fieldTitlePh}
             class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm font-normal text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20"
           />
         </label>
 
         <label class="flex flex-col gap-1 text-xs font-semibold text-neutral-700">
-          Kelas
+          {STR.fieldClass}
           <select
             bind:value={formClass}
             required
@@ -294,12 +295,12 @@
         </label>
 
         <label class="flex flex-col gap-1 text-xs font-semibold text-neutral-700">
-          Mata pelajaran (opsional)
+          {STR.fieldSubject}
           <select
             bind:value={formSubject}
             class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm font-normal text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20"
           >
-            <option value="">— Tanpa mapel —</option>
+            <option value="">{STR.noSubject}</option>
             {#each subjects as s}
               <option value={s.id}>{s.code ? `${s.code} · ` : ''}{s.name}</option>
             {/each}
@@ -307,7 +308,7 @@
         </label>
 
         <label class="flex flex-col gap-1 text-xs font-semibold text-neutral-700">
-          File video (MP4, WebM, MOV, MKV)
+          {STR.fieldFile}
           <input
             type="file"
             accept="video/mp4,video/webm,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg"
@@ -317,11 +318,11 @@
         </label>
 
         <label class="flex flex-col gap-1 text-xs font-semibold text-neutral-700 sm:col-span-2">
-          Deskripsi (opsional)
+          {STR.fieldDescription}
           <textarea
             bind:value={formDescription}
             rows="2"
-            placeholder="Ringkasan isi video"
+            placeholder={STR.fieldDescriptionPh}
             class="rounded-lg border border-neutral-200 bg-neutral-0 px-3 py-2 text-sm font-normal text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20"
           ></textarea>
         </label>
@@ -343,7 +344,7 @@
             disabled={uploading}
             class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-600 px-4 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {uploading ? `Mengunggah… ${progress}%` : 'Unggah & Proses Video'}
+            {uploading ? `${STR.uploading} ${progress}%` : STR.uploadButton}
           </button>
           {#if uploading}
             <div class="h-2 w-40 overflow-hidden rounded-full bg-neutral-100" role="progressbar" aria-valuenow={progress} aria-valuemin="0" aria-valuemax="100" aria-label="Progres upload video">
@@ -358,16 +359,16 @@
   <section class="space-y-4" aria-labelledby="video-list-title">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h2 id="video-list-title" class="text-base font-bold text-neutral-900">Daftar Video ({filtered.length})</h2>
-        <p class="text-xs text-neutral-500">Streaming HLS · multi-resolusi · embed iframe</p>
+        <h2 id="video-list-title" class="text-base font-bold text-neutral-900">{STR.listTitle} ({filtered.length})</h2>
+        <p class="text-xs text-neutral-500">{STR.listSubtitle}</p>
       </div>
       <label class="flex items-center gap-2 text-xs font-medium text-neutral-600">
-        Filter kelas
+        {STR.filterClass}
         <select
           bind:value={filterClass}
           class="h-9 rounded-lg border border-neutral-200 bg-neutral-0 px-2.5 text-xs text-neutral-900 focus:border-brand-500 focus:outline-hidden"
         >
-          <option value="">Semua kelas</option>
+          <option value="">{STR.allClasses}</option>
           {#each classes as c}
             <option value={c.id}>{c.name}</option>
           {/each}
@@ -377,9 +378,9 @@
 
     {#if filtered.length === 0}
       <div class="rounded-xl border border-dashed border-neutral-300 bg-neutral-0 p-8 text-center">
-        <p class="text-sm font-semibold text-neutral-800">Belum ada video pembelajaran</p>
+        <p class="text-sm font-semibold text-neutral-800">{STR.emptyTitle}</p>
         <p class="mt-1 text-xs text-neutral-500">
-          {canUpload ? 'Unggah video pertama melalui formulir di atas.' : 'Guru belum mengunggah video untuk kelas ini.'}
+          {canUpload ? STR.emptyCanUpload : STR.emptyCannot}
         </p>
       </div>
     {:else}
@@ -391,18 +392,18 @@
                 <img src={v.thumbnailUrl} alt={`Thumbnail ${v.title}`} class="size-full object-cover" loading="lazy" />
               {:else}
                 <div class="flex size-full items-center justify-center text-xs font-medium text-neutral-300">
-                  {v.status === 'processing' ? 'Sedang diproses…' : 'Belum ada thumbnail'}
+                  {v.status === 'processing' ? STR.processing : STR.noThumbnail}
                 </div>
               {/if}
             </a>
             <div class="space-y-2 p-4">
               <div class="flex flex-wrap items-center gap-1.5">
                 {#if v.status === 'ready'}
-                  <span class="rounded-full bg-success-100 px-2 py-0.5 text-[11px] font-semibold text-success-800">Siap</span>
+                  <span class="rounded-full bg-success-100 px-2 py-0.5 text-[11px] font-semibold text-success-800">{STR.ready}</span>
                 {:else if v.status === 'processing'}
-                  <span class="rounded-full bg-info-100 px-2 py-0.5 text-[11px] font-semibold text-info-800">Transcode…</span>
+                  <span class="rounded-full bg-info-100 px-2 py-0.5 text-[11px] font-semibold text-info-800">{STR.processing}</span>
                 {:else}
-                  <span class="rounded-full bg-danger-100 px-2 py-0.5 text-[11px] font-semibold text-danger-800">Gagal</span>
+                  <span class="rounded-full bg-danger-100 px-2 py-0.5 text-[11px] font-semibold text-danger-800">{STR.failed}</span>
                 {/if}
                 <span class="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-700">{className(v.classId)}</span>
               </div>
@@ -410,7 +411,7 @@
               <p class="text-xs text-neutral-500">
                 {fmtDuration(v.durationSeconds)} · {fmtSize(v.sizeBytes)}
                 {#if v.status === 'ready'}
-                  · {v.segmentsCount} part × {v.segmentSeconds} dtk · {v.renditionCount} resolusi
+                  · {v.segmentsCount} {STR.partsLabel} × {v.segmentSeconds} {STR.secondsSuffix} · {v.renditionCount} {STR.resolutionsSuffix}
                 {/if}
               </p>
               {#if v.description}
@@ -421,7 +422,7 @@
               {/if}
               <div class="flex flex-wrap items-center gap-2 pt-1">
                 <a href={v.watchUrl} class="inline-flex h-8 items-center rounded-md bg-brand-600 px-2.5 text-xs font-semibold text-white hover:bg-brand-700">
-                  Tonton
+                  {STR.view}
                 </a>
                 {#if v.status === 'ready'}
                   <button
@@ -429,7 +430,7 @@
                     onclick={() => copyEmbed(v)}
                     class="inline-flex h-8 items-center rounded-md border border-neutral-200 px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
                   >
-                    {copiedId === v.id ? 'Kode embed tersalin' : 'Salin embed'}
+                    {copiedId === v.id ? STR.embedCopied : STR.copyEmbed}
                   </button>
                 {/if}
                 {#if v.status === 'failed'}
@@ -438,11 +439,11 @@
                     onclick={() => retryVideo(v.id)}
                     class="inline-flex h-8 items-center rounded-md border border-neutral-200 px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
                   >
-                    Proses ulang
+                    {STR.retry}
                   </button>
                 {/if}
               </div>
-              <p class="text-[11px] text-neutral-400">Diunggah {fmtDate(v.createdAt)}</p>
+              <p class="text-[11px] text-neutral-400">{STR.uploadedOn} {fmtDate(v.createdAt)}</p>
             </div>
           </article>
         {/each}

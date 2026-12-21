@@ -3,6 +3,7 @@
  * Page · Discussion Forum (Forum Tanya-Jawab per Topik Materi & Tugas).
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
 import DiscussionForum from '@/components/DiscussionForum.svelte';
 
@@ -11,13 +12,15 @@ import { navForRole } from '@/lib/nav';
 
 const { targetType: _targetType, id } = Astro.params;
 const MOCK_USER = { name: 'Ratna Sari, M.Pd.', role: 'Guru Pengampu · Matematika' };
-const nav = navForRole('teacher');
+const nav = navForRole('teacher', Astro.locals.locale);
 const tenant = Astro.locals.tenant;
 const threads = MOCK_DISCUSSIONS;
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'discussions-targetType-id');
 ---
 
 <DashboardShell
-  title="Forum Tanya-Jawab KBM"
+  title={STR.shellTitle}
   tenantName={tenant?.name ?? 'SMP Nusantara Unggul'}
   tenant={tenant}
   activePath="/messages"
@@ -27,15 +30,15 @@ const threads = MOCK_DISCUSSIONS;
 >
   <div class="mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6">
     <PageHeader
-      title="Forum Tanya-Jawab & Interaksi KBM"
-      description="Ruang tanya jawab interaktif seputar modul materi dan instruksi tugas bersama guru pengampu."
+      title={STR.title}
+      description={STR.description}
     >
       <Fragment slot="actions">
         <a
           href="/assignments"
           class="bg-neutral-100 text-neutral-900 hover:bg-neutral-200 inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold transition-colors cursor-pointer"
         >
-          ← Kembali ke Tugas
+          {STR.backToAssignments}
         </a>
       </Fragment>
     </PageHeader>
@@ -46,6 +49,7 @@ const threads = MOCK_DISCUSSIONS;
         activeThreadId={id}
         currentUserRole="teacher"
         currentUserName="Ratna Sari, M.Pd."
+        locale={locale}
         client:load
       />
     </div>

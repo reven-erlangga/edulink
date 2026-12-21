@@ -1,13 +1,16 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('school_admin');
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
 const MOCK_USER = { name: 'User', role: 'User' };
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'notifications-index');
 if (!accessToken) return Astro.redirect('/auth/login');
 const unreadOnly = Astro.url.searchParams.get('unread') === '1';
 
@@ -21,13 +24,13 @@ if (!res.data?.notifications && res.errors?.[0]?.extensions?.code === 'UNAUTHENT
 const items = res.data?.notifications ?? [];
 const unread = items.filter((n) => !n.isRead).length;
 ---
-<DashboardShell title="Notifications" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/notifications" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/notifications" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-4xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="Notifications" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Notifications' }]} />
+    <PageHeader title={STR.title} crumbs={[{ label: STR.dashboard, href: '/' }, { label: STR.title }]} />
     <div class="mt-4 flex items-center justify-between">
-      <p class="text-sm text-neutral-500">{unread} unread · events: report published, bills, assignments (US-51).</p>
+      <p class="text-sm text-neutral-500">{unread} {STR.unreadWord} · {STR.eventsNote}</p>
       <a href={unreadOnly ? '/notifications' : '/notifications?unread=1'} class="text-sm text-brand-600 underline">
-        {unreadOnly ? 'Show all' : 'Unread only'}
+        {unreadOnly ? STR.showAll : STR.unreadOnly}
       </a>
     </div>
     <div class="mt-4 space-y-3">
@@ -37,18 +40,18 @@ const unread = items.filter((n) => !n.isRead).length;
           <p class="mt-1 text-sm text-neutral-600">{n.body}</p>
           <div class="mt-2 flex items-center gap-3">
             <span class="text-xs text-neutral-400">{n.createdAt.slice(0, 16).replace('T', ' ')}</span>
-            {n.link && <a href={n.link} class="text-xs text-brand-600 underline">Open</a>}
+            {n.link && <a href={n.link} class="text-xs text-brand-600 underline">{STR.open}</a>}
             {!n.isRead && (
               <form method="POST" action="/api/notifications/read">
                 <input type="hidden" name="notificationId" value={n.id} />
                 <input type="hidden" name="back" value={unreadOnly ? '/notifications?unread=1' : '/notifications'} />
-                <button class="text-xs text-brand-600">Mark read</button>
+                <button class="text-xs text-brand-600">{STR.markRead}</button>
               </form>
             )}
           </div>
         </div>
       ))}
-      {items.length === 0 && <p class="text-sm text-neutral-500">No notifications.</p>}
+      {items.length === 0 && <p class="text-sm text-neutral-500">{STR.empty}</p>}
     </div>
   </div>
 </DashboardShell>

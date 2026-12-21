@@ -13,7 +13,8 @@
  *   (statis) — bukan untuk meneruskan komponen ke dalam island.
  * - Shell TIDAK melakukan data fetching dan TIDAK melakukan conditional render.
  *   keputusan "tampilkan atau sembunyikan" selalu berada di komponennya, bukan di template.
- * - Mobile: sidebar jadi drawer, MobileNav tampil dengan maksimal 5 item.
+ * - Panel admin tidak memakai bottom-nav: layar kecil dilayani drawer sidebar
+ *   yang sama (responsive murni), modul menunya dari RBAC user login.
  *
  * ⚠️ BATASAN TOOLCHAIN — `.astro` TIDAK BOLEH memakai directive:
  *   `{#if}`, `{#each}`, `{#await}`, `{#snippet}` semuanya GAGAL di-build
@@ -48,10 +49,10 @@ import { ClientRouter } from 'astro:transitions';
 
 import Sidebar from '@edulink/ui/organisms/Sidebar.svelte';
 import Topbar from '@edulink/ui/organisms/Topbar.svelte';
-import MobileNav from '@edulink/ui/organisms/MobileNav.svelte';
 import Avatar from '@edulink/ui/atoms/Avatar.svelte';
 import Icon from '@edulink/ui/icons/Icon.svelte';
 import type { NavSection } from '@edulink/ui/organisms/nav.types';
+import { chromeStrings } from '../i18n';
 import type { IconName } from '@edulink/ui/icons/paths';
 
 export interface TenantBranding {
@@ -77,7 +78,11 @@ export interface Props {
   activePath: string;
   /** Grup menu sidebar — serializable */
   navSections: NavSection[];
-  /** Item bottom nav mobile — serializable, maksimal 5 */
+  /**
+   * @deprecated Panel admin tidak memakai bottom-nav mobile — navigasi kecil
+   * layar dilayani drawer sidebar yang sama. Prop dipertahankan agar halaman
+   * lama tidak pecah; tidak lagi dirender.
+   */
   mobileNav?: {
     key: string;
     label: string;
@@ -104,32 +109,34 @@ const {
   title,
   tenantName,
   tenant,
-  description = 'Sistem manajemen sekolah',
+  description,
   activePath,
   navSections,
-  mobileNav = [],
   user,
   primaryAction,
   showMenuButton = false,
   brandColor,
   logoUrl,
-  locale = 'id-ID',
+  locale: localeProp = 'id-ID',
   manifestHref = undefined,
   pwaScript = false,
 } = Astro.props;
 
+const locale = ((Astro.locals.locale as string | undefined) ?? (localeProp?.startsWith('en') ? 'en' : 'id')) === 'en' ? 'en' : 'id';
+const chrome = chromeStrings(locale);
+const descriptionText = description ?? chrome.defaultDescription;
 const shortName = tenant?.shortName ?? tenantName;
 const homeLabel = "Beranda " + tenantName;
 const logo = logoUrl ?? tenant?.logoUrl;
 ---
 
 <!doctype html>
-<html lang={locale}>
+<html lang={locale === 'en' ? 'en' : 'id-ID'}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title} · {tenantName}</title>
-    <meta name="description" content={description} />
+    <meta name="description" content={descriptionText} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta name="theme-color" content="#2456d6" />
     {manifestHref && <link rel="manifest" href={manifestHref} />}
@@ -168,7 +175,7 @@ const logo = logoUrl ?? tenant?.logoUrl;
   </head>
 
   <body class="bg-neutral-100 text-neutral-800 min-h-dvh">
-    <a href="#main" class="skip-link">Lompat ke konten utama</a>
+    <a href="#main" class="skip-link">{chrome.skipLink}</a>
 
     <div class="flex min-h-dvh flex-col md:flex-row">
       <!-- ── Sidebar (desktop) ──────────────────────────────────────────
@@ -181,7 +188,7 @@ const logo = logoUrl ?? tenant?.logoUrl;
            menu aktif dari pathname sendiri dan memulihkan state collapse/scroll
            dari localStorage, jadi remount per navigasi tetap murah dan benar. -->
       <div class="hidden md:flex md:shrink-0 md:sticky md:top-0 md:h-dvh">
-        <Sidebar sections={navSections} activePath={activePath} client:load>
+        <Sidebar sections={navSections} activePath={activePath} locale={locale} client:load>
           <Fragment slot="header">
             <a href="/" class="flex items-center gap-2.5" aria-label={homeLabel}>
               {logo ? (
@@ -234,7 +241,8 @@ const logo = logoUrl ?? tenant?.logoUrl;
           activePath={activePath}
           user={user}
           showMenuButton={true}
-          search={{ placeholder: 'Search', hint: '⌘K' }}
+          locale={locale}
+          search={{ placeholder: chrome.searchPlaceholder, hint: '⌘K' }}
           showThemeToggle
           showFullscreen
           showLocale
@@ -246,7 +254,7 @@ const logo = logoUrl ?? tenant?.logoUrl;
         </Topbar>
 
         <!-- Konten halaman -->
-        <main id="main" class="flex-1 pb-24 md:pb-0" transition:name="main-content">
+        <main id="main" class="flex-1 pb-8" transition:name="main-content">
           <slot />
         </main>
 
@@ -264,10 +272,10 @@ const logo = logoUrl ?? tenant?.logoUrl;
          ini panel navigasi "menghilang" di ponsel/tablet kecil dan hanya 5 item
          bottom-nav yang bisa dijangkau. Tombol menu Topbar membuka drawer lewat
          event 'edulink:nav-toggle' (lihat script di bawah). -->
-    <div id="mobile-drawer" class="fixed inset-0 z-50 md:hidden" data-open="false" aria-hidden="true">
-      <div id="mobile-drawer-backdrop" class="bg-neutral-900/50 absolute inset-0 opacity-0 transition-opacity duration-200"></div>
+    <div id="mobile-drawer" class="pointer-events-none fixed inset-0 z-50 md:hidden [data-open='true']:pointer-events-auto" data-open="false" aria-hidden="true">
+      <div id="mobile-drawer-backdrop" class="bg-black/45 dark:bg-black/65 absolute inset-0 opacity-0 backdrop-blur-[2px] transition-opacity duration-200"></div>
       <div id="mobile-drawer-panel" class="absolute inset-y-0 left-0 h-full -translate-x-full transition-transform duration-200">
-        <Sidebar sections={navSections} activePath={activePath} variant="drawer" client:load>
+        <Sidebar sections={navSections} activePath={activePath} variant="drawer" locale={locale} client:load>
           <Fragment slot="header">
             <a href="/" class="flex items-center gap-2.5" aria-label={homeLabel}>
               <span class="bg-brand-600 flex size-8 shrink-0 items-center justify-center rounded-md text-white" aria-hidden="true">
@@ -276,9 +284,90 @@ const logo = logoUrl ?? tenant?.logoUrl;
               <span class="text-neutral-900 min-w-0 truncate text-sm font-bold">{shortName}</span>
             </a>
           </Fragment>
+
+          <Fragment slot="footer">
+            {user && (
+              <a
+                href="/settings/profile"
+                class="hover:bg-neutral-100 flex items-center gap-2.5 rounded-md p-1.5 transition-colors"
+              >
+                <Avatar name={user.name} src={user.avatarUrl} size="sm" />
+                <span class="flex min-w-0 flex-1 items-center gap-2">
+                  <span class="min-w-0 flex-1">
+                    <span class="text-neutral-800 block truncate text-xs font-medium">
+                      {user.name}
+                    </span>
+                    {user.role && (
+                      <span class="text-neutral-400 block truncate text-2xs">{user.role}</span>
+                    )}
+                  </span>
+                  <Icon name="settings" size="xs" class="text-neutral-400 shrink-0" />
+                </span>
+              </a>
+            )}
+          </Fragment>
         </Sidebar>
       </div>
     </div>
+    <script is:inline>
+      // Persist posisi scroll sidebar desktop: dengarkan scroll di fase capture
+      // (event scroll tak membual dari viewport OverlayScrollbars), simpan ke
+      // localStorage, dan pulihkan setelah swap/hidrasi — posisi menu tidak
+      // melompat ke atas tiap pindah halaman. Instance drawer dikecualikan.
+      if (!window.__edulinkSidebarScrollBound) {
+        window.__edulinkSidebarScrollBound = true;
+        const SIDEBAR_SCROLL_KEY = 'edulink:sidebar-scroll';
+        const desktopViewport = () => {
+          const panel = document.getElementById('mobile-drawer-panel');
+          for (const aside of document.querySelectorAll('aside')) {
+            if (panel && panel.contains(aside)) continue;
+            const nav = aside.querySelector('nav');
+            if (!nav) continue;
+            // Viewport OverlayScrollbars: div anak pertama <nav> (overflow scroll),
+            // BUKAN <nav> itu sendiri (overflow hidden saat OS terpasang).
+            const inner = nav.firstElementChild;
+            if (inner instanceof HTMLElement && getComputedStyle(inner).overflowY !== 'visible') return inner;
+            return nav;
+          }
+          return null;
+        };
+        const saveSidebarScroll = (e) => {
+          const target = e.target;
+          if (!(target instanceof HTMLElement)) return;
+          const aside = target.closest('aside');
+          if (!aside) return;
+          // Tampilan drill (sub-menu parent): jangan timpa posisi menu utama.
+          // Viewport OS adalah LELUHUR container drill, jadi cek keberadaan
+          // [data-drill-view] di dalam aside — bukan closest() dari target.
+          if (aside.querySelector('[data-drill-view]')) return;
+          const panel = document.getElementById('mobile-drawer-panel');
+          if (panel && panel.contains(aside)) return;
+          try {
+            localStorage.setItem(SIDEBAR_SCROLL_KEY, String(Math.round(target.scrollTop || 0)));
+          } catch {
+            /* abaikan — storage bisa diblokir */
+          }
+        };
+        const restoreSidebarScroll = () => {
+          const vp = desktopViewport();
+          if (!vp) return;
+          try {
+            const saved = Number(localStorage.getItem(SIDEBAR_SCROLL_KEY));
+            if (saved > 0) vp.scrollTop = saved;
+          } catch {
+            /* abaikan */
+          }
+        };
+        document.addEventListener('scroll', saveSidebarScroll, { capture: true, passive: true });
+        const restoreDeferred = () => {
+          restoreSidebarScroll();
+          setTimeout(restoreSidebarScroll, 300);
+          setTimeout(restoreSidebarScroll, 1000);
+        };
+        document.addEventListener('astro:after-swap', restoreDeferred);
+        restoreDeferred();
+      }
+    </script>
     <script is:inline>
       // Drawer mobile: dengarkan toggle dari Topbar, tutup saat backdrop/Escape/
       // selesai navigasi ClientRouter. Dijaga flag window agar script inline yang
@@ -293,7 +382,12 @@ const logo = logoUrl ?? tenant?.logoUrl;
           root.style.pointerEvents = open ? 'auto' : 'none';
           const panel = document.getElementById('mobile-drawer-panel');
           const backdrop = document.getElementById('mobile-drawer-backdrop');
-          if (panel) panel.style.transform = open ? 'translateX(0)' : '';
+          // Tailwind v4 translate-* memakai properti CSS `translate` TERPISAH dari
+          // `transform` — keduanya harus diatur, kalau tidak panel tetap tergeser -100%.
+          if (panel) {
+            panel.style.transform = open ? 'translateX(0)' : '';
+            panel.style.translate = open ? '0px' : '';
+          }
           if (backdrop) backdrop.style.opacity = open ? '1' : '0';
         };
         const isOpen = () => document.getElementById('mobile-drawer')?.dataset.open === 'true';
@@ -310,9 +404,5 @@ const logo = logoUrl ?? tenant?.logoUrl;
       }
     </script>
 
-    <!-- ── Bottom nav (mobile) ────────────────────────────────────────────
-         Selalu dirender; `MobileNav` sendiri yang Hide saat `items` kosong.
-         Shell tidak melakukan conditional render (lihat catatan di header). -->
-    <MobileNav items={mobileNav} activePath={activePath} client:load />
   </body>
 </html>

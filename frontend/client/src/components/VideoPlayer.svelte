@@ -4,15 +4,21 @@
 -->
 <script lang="ts">
   import type HlsType from 'hls.js';
+  import { pageStrings } from '@/lib/i18n';
 
   interface Props {
     src: string | null;
     poster?: string | null;
     title?: string;
     autoplay?: boolean;
+    /** Bahasa UI komponen ('id' default — seluruh label dari kamus ini). */
+    locale?: 'id' | 'en';
   }
 
-  let { src, poster = null, title = 'Video pembelajaran', autoplay = false }: Props = $props();
+  let { src, poster = null, title, autoplay = false, locale = 'id' }: Props = $props();
+
+  const STR = $derived(pageStrings(locale, 'comp-video-player'));
+  let displayTitle = $derived(title ?? STR.defaultTitle);
 
   let videoEl = $state<HTMLVideoElement | null>(null);
   let error = $state<string | null>(null);
@@ -49,7 +55,7 @@
             hls.on(Hls.Events.ERROR, (_event, data) => {
               if (data.fatal && !cancelled) {
                 loading = false;
-                error = 'Gagal memuat video. Periksa koneksi lalu coba lagi.';
+                error = STR.errLoadFailed;
               }
             });
           } else if (el.canPlayType('application/vnd.apple.mpegurl')) {
@@ -64,11 +70,11 @@
             );
           } else {
             loading = false;
-            error = 'Browser ini tidak mendukung pemutaran HLS.';
+            error = STR.errHlsUnsupported;
           }
         } catch {
           loading = false;
-          error = 'Pemutar video gagal dimuat.';
+          error = STR.errPlayerLoad;
         }
       } else {
         el.src = url;
@@ -99,9 +105,9 @@
         playsinline
         preload="metadata"
         poster={poster ?? undefined}
-        aria-label={title}
+        aria-label={displayTitle}
       >
-        <track kind="captions" label="Tidak ada takarir" />
+        <track kind="captions" label={STR.noCaptionsLabel} />
       </video>
 
       {#if loading}
@@ -112,7 +118,7 @@
         >
           <span class="inline-flex items-center gap-2 rounded-full bg-black/70 px-3 py-1.5 text-xs font-medium text-white">
             <span class="size-3 animate-spin rounded-full border-2 border-white/30 border-t-white"></span>
-            Memuat video…
+            {STR.loading}
           </span>
         </div>
       {/if}
@@ -137,20 +143,20 @@
               }
             }}
           >
-            Coba lagi
+            {STR.retry}
           </button>
         </div>
       {/if}
     </div>
   {:else}
     <div class="flex aspect-video w-full flex-col items-center justify-center gap-2 bg-neutral-900 p-6 text-center">
-      <span class="text-sm font-semibold text-white">Video belum siap diputar</span>
-      <span class="text-xs text-neutral-300">Proses upload/transcode mungkin masih berjalan.</span>
+      <span class="text-sm font-semibold text-white">{STR.notReadyTitle}</span>
+      <span class="text-xs text-neutral-300">{STR.notReadyBody}</span>
     </div>
   {/if}
 
   <div class="flex flex-wrap items-center justify-between gap-2 bg-neutral-900 px-3 py-2 text-xs text-neutral-200">
-    <span class="truncate font-medium">{title}</span>
+    <span class="truncate font-medium">{displayTitle}</span>
     {#if src}
       <div class="flex items-center gap-1.5">
         <button
@@ -159,11 +165,11 @@
           onclick={() => (downloadOpen = !downloadOpen)}
           aria-expanded={downloadOpen}
         >
-          Kualitas / Info
+          {STR.qualityInfo}
         </button>
         {#if downloadOpen}
           <span class="rounded bg-black/40 px-2 py-1 text-[11px] text-neutral-200">
-            Streaming HLS tersegmentasi (adaptif)
+            {STR.hlsInfo}
           </span>
         {/if}
       </div>

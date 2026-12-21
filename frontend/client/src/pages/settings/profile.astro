@@ -5,21 +5,24 @@
  * Layout: DashboardShell (utama) — sama dengan dashboard & halaman lain.
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
 import ProfileTabs from '@/components/ProfileTabs.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE, SD_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const slug = Astro.cookies.get(SD_COOKIE)?.value ?? 'demo';
 const tenant = Astro.locals.tenant;
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'settings-profile');
 const orgName = tenant?.name ?? 'EduLink';
 
 const ok = Astro.url.searchParams.get('ok') ?? '';
 const errCode = Astro.url.searchParams.get('error') ?? '';
 const ERROR_MAP: Record<string, string> = {
-  VALIDATION_FAILED: 'Nama wajib diisi, nomor HP maksimal 30 karakter, dan URL foto harus diawali http:// atau https://.',
-  FAILED: 'Gagal menyimpan profil. Coba lagi.',
+  VALIDATION_FAILED: STR.validationError,
+  FAILED: STR.failedError,
 };
 const errMsg = errCode ? (ERROR_MAP[errCode] ?? ERROR_MAP.FAILED) : '';
 
@@ -86,63 +89,22 @@ const firstRole = roles.includes('owner') || roles.includes('admin') || roles.in
   : roles.includes('parent') ? 'parent'
   : roles.includes('student') ? 'student'
   : 'school_admin';
-const nav = navForRole(firstRole);
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
 const displayRole = roles.join(', ') || 'user';
 const profileName = me.fullName?.trim() || displayRole;
 
 // Label izin yang ramah dibaca dari kode `{resource}.{action}[.{qualifier}]` (presentation-only;
 // sumber kebenaran tetap kode izin dari backend — kode asli tampil di tooltip chip).
-const RESOURCE_LABELS: Record<string, string> = {
-  org: 'Yayasan',
-  school: 'Sekolah',
-  setting: 'Pengaturan',
-  user: 'Pengguna',
-  role: 'Peran',
-  student: 'Siswa',
-  teacher: 'Guru',
-  class: 'Kelas',
-  subject: 'Mata pelajaran',
-  enrollment: 'Penerimaan siswa',
-  promotion: 'Kenaikan kelas',
-  transfer: 'Mutasi siswa',
-  attendance: 'Presensi',
-  assessment: 'Penilaian',
-  grade: 'Nilai',
-  report_card: 'Rapor',
-  report: 'Laporan',
-  bill: 'Tagihan',
-  payment: 'Pembayaran',
-  export: 'Ekspor data',
-  audit: 'Log audit',
-};
-const VERB_LABELS: Record<string, string> = {
-  read: 'Lihat',
-  create: 'Tambah',
-  update: 'Ubah',
-  delete: 'Hapus',
-  manage: 'Kelola',
-  write: 'Input',
-  assign: 'Tetapkan',
-  unassign: 'Cabut',
-  set: 'Atur',
-  approve: 'Setujui',
-  run: 'Jalankan',
-  request: 'Ajukan',
-  publish: 'Terbitkan',
-  export: 'Ekspor',
-  override: 'Timpa',
-  void: 'Batalkan',
-  refund: 'Kembalikan',
-  reset_password: 'Atur ulang sandi',
-  consolidated: 'Gabungan',
-};
-const QUALIFIER_LABELS: Record<string, string> = {
-  this_school: 'sekolah ini',
-  all_schools: 'semua sekolah',
-  branding: 'branding',
-  config: 'konfigurasi',
-  billing: 'tagihan',
-};
+
+
+
+
+
+
+
+const RESOURCE_LABELS: Record<string, string> = pageStrings(locale, 'settings-profile.resource');
+const VERB_LABELS: Record<string, string> = pageStrings(locale, 'settings-profile.verb');
+const QUALIFIER_LABELS: Record<string, string> = pageStrings(locale, 'settings-profile.qualifier');
 
 function qualifierPhrase(qualifier: string): string {
   return (
@@ -196,12 +158,12 @@ const tabParam = Astro.url.searchParams.get('tab') ?? 'account';
 const availableTabs = ['account', 'permission', ...(canSchool ? ['school'] : []), ...(canStudents ? ['student'] : [])];
 const initialTab = availableTabs.includes(tabParam) ? tabParam : 'account';
 ---
-<DashboardShell title="Profil" tenantName={orgName} tenant={tenant} activePath="/settings/profile" navSections={nav.sections} mobileNav={nav.mobile} user={{ name: profileName, role: displayRole, avatarUrl: me.photoUrl ?? undefined }} manifestHref="/manifests/admin.webmanifest" pwaScript>
+<DashboardShell title={STR.title} tenantName={orgName} tenant={tenant} activePath="/settings/profile" navSections={nav.sections} mobileNav={nav.mobile} user={{ name: profileName, role: displayRole, avatarUrl: me.photoUrl ?? undefined }} manifestHref="/manifests/admin.webmanifest" pwaScript>
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
     <PageHeader
-      title="Profil"
+      title={STR.title}
       description={`${orgName} · subdomain ${slug}`}
-      crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Profil' }]}
+      crumbs={[{ label: STR.dashboard, href: '/' }, { label: STR.profile }]}
     />
 
     <ProfileTabs
@@ -219,6 +181,7 @@ const initialTab = availableTabs.includes(tabParam) ? tabParam : 'account';
       permissionCount={me.permissions.length}
       schools={canSchool ? schools : null}
       students={canStudents ? students : null}
+      locale={locale}
       client:visible
     />
   </div>

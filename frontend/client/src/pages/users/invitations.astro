@@ -1,12 +1,15 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('school_admin');
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'users-invitations');
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
 const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
 
 const res = await gql<{ invitations: Array<{ id: string; fullName: string; email: string | null; role: string; status: string; expiresAt: string }> }>(
@@ -17,16 +20,16 @@ if (!res.data?.invitations && res.errors?.[0]?.extensions?.code === 'UNAUTHENTIC
 }
 const items = res.data?.invitations ?? [];
 ---
-<DashboardShell title="Invitations" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/users" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/users" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="User Invitations" crumbs={[{ label: 'Users', href: '/users' }, { label: 'Invitations' }]} />
-    <p class="mt-2 text-sm text-neutral-500">Valid 7 days, single-use (U2/U3). Resend when expired.</p>
+    <PageHeader title={STR.pageTitle} crumbs={[{ label: STR.users, href: '/users' }, { label: STR.invitations }]} />
+    <p class="mt-2 text-sm text-neutral-500">{STR.intro}</p>
     <div class="mt-4 overflow-hidden rounded-xl border bg-neutral-0">
       <table class="w-full text-sm">
         <thead class="bg-neutral-50"><tr>
-          <th class="px-3 py-2 text-left">Name</th><th class="px-3 py-2 text-left">Email</th>
-          <th class="px-3 py-2 text-left">Role</th><th class="px-3 py-2 text-left">Status</th>
-          <th class="px-3 py-2 text-left">Expires</th><th class="px-3 py-2 text-left">Actions</th>
+          <th class="px-3 py-2 text-left">{STR.name}</th><th class="px-3 py-2 text-left">{STR.email}</th>
+          <th class="px-3 py-2 text-left">{STR.role}</th><th class="px-3 py-2 text-left">{STR.status}</th>
+          <th class="px-3 py-2 text-left">{STR.expires}</th><th class="px-3 py-2 text-left">{STR.actions}</th>
         </tr></thead>
         <tbody>
           {items.map((v) => (
@@ -41,11 +44,11 @@ const items = res.data?.invitations ?? [];
                   <>
                     <form method="POST" action="/api/users/resend" style="display:inline">
                       <input type="hidden" name="invitationId" value={v.id} />
-                      <button class="mr-2 text-xs text-brand-600">Resend</button>
+                      <button class="mr-2 text-xs text-brand-600">{STR.resend}</button>
                     </form>
                     <form method="POST" action="/api/users/cancel-invitation" style="display:inline">
                       <input type="hidden" name="invitationId" value={v.id} />
-                      <button class="text-xs text-danger-600">Cancel</button>
+                      <button class="text-xs text-danger-600">{STR.cancel}</button>
                     </form>
                   </>
                 )}
@@ -54,7 +57,7 @@ const items = res.data?.invitations ?? [];
           ))}
         </tbody>
       </table>
-      {items.length === 0 && <p class="p-4 text-sm text-neutral-500">No invitations yet.</p>}
+      {items.length === 0 && <p class="p-4 text-sm text-neutral-500">{STR.empty}</p>}
     </div>
   </div>
 </DashboardShell>

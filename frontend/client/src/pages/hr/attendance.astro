@@ -1,37 +1,44 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('school_admin');
-const USER = { name: 'Admin Sekolah', role: 'Admin Sekolah' };
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'hr-attendance');
+const savedLeave = Astro.url.searchParams.get('saved') === '1';
 
-const Q = `query { staffAttendances { id userId attendanceDate checkInAt checkOutAt status notes } }`;
+const Q = `query { me { fullName roles { role } } staffAttendances { id userId attendanceDate checkInAt checkOutAt status notes } teacherLeaves { id teacherName startDate endDate leaveType reason substituteName status } }`;
 const res = await gql<{ staffAttendances?: any[] }>(Q, undefined, accessToken ?? undefined);
 if (!res.data && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
   return Astro.redirect('/auth/login');
 }
 const rows = res.data?.staffAttendances ?? [];
+const leaves: any[] = (res.data as any)?.teacherLeaves ?? [];
+const meName = (res.data as any)?.me?.fullName;
+const meRole = (res.data as any)?.me?.roles?.[0]?.role;
+const USER = { name: meName ?? STR.adminUser, role: meRole ?? STR.adminUser };
 ---
 
-<DashboardShell title="Presensi Pegawai" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/hr/attendance" navSections={nav.sections} mobileNav={nav.mobile} user={USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/hr/attendance" navSections={nav.sections} mobileNav={nav.mobile} user={USER}>
   <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="Presensi Pegawai (HR)" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Presensi Pegawai' }]} />
+    <PageHeader title={STR.pageTitle} crumbs={[{ label: STR.crumbDashboard, href: '/' }, { label: STR.title }]} />
 
     <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
-      <h2 class="text-sm font-bold text-neutral-900">Rekap Kehadiran Pegawai</h2>
+      <h2 class="text-sm font-bold text-neutral-900">{STR.heading}</h2>
       <div class="mt-3 overflow-x-auto">
         <table class="w-full text-left text-sm">
           <thead>
             <tr class="border-b border-neutral-200 text-xs text-neutral-500">
-              <th class="py-2 pr-4">Tanggal</th>
-              <th class="py-2 pr-4">Masuk</th>
-              <th class="py-2 pr-4">Pulang</th>
-              <th class="py-2 pr-4">Status</th>
-              <th class="py-2">Catatan</th>
+              <th class="py-2 pr-4">{STR.thDate}</th>
+              <th class="py-2 pr-4">{STR.thCheckIn}</th>
+              <th class="py-2 pr-4">{STR.thCheckOut}</th>
+              <th class="py-2 pr-4">{STR.thStatus}</th>
+              <th class="py-2">{STR.thNotes}</th>
             </tr>
           </thead>
           <tbody>
@@ -47,7 +54,56 @@ const rows = res.data?.staffAttendances ?? [];
           </tbody>
         </table>
       </div>
-      {rows.length === 0 && <p class="mt-3 text-sm text-neutral-500">Belum ada data presensi pegawai.</p>}
+      {rows.length === 0 && <p class="mt-3 text-sm text-neutral-500">{STR.noData}</p>}
+    </section>
+
+    <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
+      <h2 class="text-sm font-bold text-neutral-900">{STR.leavesTitle}</h2>
+      {savedLeave && <p class="mt-2 text-sm font-medium text-success-700" role="status">{STR.saved}</p>}
+      <div class="mt-3 overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead>
+            <tr class="border-b border-neutral-200 text-xs text-neutral-500">
+              <th class="py-2 pr-4">{STR.thTeacher}</th>
+              <th class="py-2 pr-4">{STR.thPeriod}</th>
+              <th class="py-2 pr-4">{STR.thType}</th>
+              <th class="py-2 pr-4">{STR.thReason}</th>
+              <th class="py-2 pr-4">{STR.thSubstitute}</th>
+              <th class="py-2 pr-4">{STR.thStatus}</th>
+              <th class="py-2"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {leaves.map((l: any) => (
+              <tr class="border-b border-neutral-100">
+                <td class="py-2.5 pr-4 font-medium">{l.teacherName ?? '-'}</td>
+                <td class="py-2.5 pr-4 text-neutral-600">{l.startDate} – {l.endDate}</td>
+                <td class="py-2.5 pr-4 text-neutral-600 capitalize">{l.leaveType}</td>
+                <td class="py-2.5 pr-4 text-neutral-600">{l.reason ?? '-'}</td>
+                <td class="py-2.5 pr-4 text-neutral-600">{l.substituteName ?? '-'}</td>
+                <td class="py-2.5 pr-4 uppercase text-xs font-semibold">{l.status}</td>
+                <td class="py-2.5">
+                  {l.status === 'requested' && (
+                    <span class="inline-flex gap-2">
+                      <form method="POST" action="/api/hr/leave-status">
+                        <input type="hidden" name="id" value={l.id} />
+                        <input type="hidden" name="status" value="approved" />
+                        <button type="submit" class="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 cursor-pointer">{STR.approve}</button>
+                      </form>
+                      <form method="POST" action="/api/hr/leave-status">
+                        <input type="hidden" name="id" value={l.id} />
+                        <input type="hidden" name="status" value="rejected" />
+                        <button type="submit" class="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 cursor-pointer">{STR.reject}</button>
+                      </form>
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {leaves.length === 0 && <p class="mt-3 text-sm text-neutral-500">{STR.leavesEmpty}</p>}
     </section>
   </div>
 </DashboardShell>

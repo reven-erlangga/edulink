@@ -5,16 +5,19 @@
  * subject-scoped sessions. No duplicate input UI.
  */
 import { gql, AT_COOKIE } from '@/lib/gql/server';
+import { pageStrings } from '@/lib/i18n';
 
 const slotId = Astro.params.id ?? '';
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'attendance-subject-id');
 if (!accessToken) return Astro.redirect('/auth/login');
 
 const res = await gql<{ timetableSlots: Array<{ id: string; classId: string; subjectId: string | null }> }>(
   `query { timetableSlots { id classId subjectId } }`, undefined, accessToken,
 );
 const slot = (res.data?.timetableSlots ?? []).find((s) => s.id === slotId);
-if (!slot) return new Response('Schedule slot not found', { status: 404 });
+if (!slot) return new Response(STR.notFound, { status: 404 });
 
 const today = new Date().toISOString().slice(0, 10);
 const created = await gql<{ createAttendanceSession: { id: string } }>(

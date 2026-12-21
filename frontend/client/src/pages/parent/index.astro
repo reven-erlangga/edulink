@@ -1,13 +1,16 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('parent');
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
 const MOCK_USER = { name: 'Guardian', role: 'Guardian' };
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'parent-index');
 if (!accessToken) return Astro.redirect('/auth/login');
 
 const res = await gql<{ myChildren: Array<{ id: string; nis: string; fullName: string }> }>(
@@ -18,10 +21,10 @@ if (!res.data?.myChildren && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICA
 }
 const kids = res.data?.myChildren ?? [];
 ---
-<DashboardShell title="My Children" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/parent" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/parent" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-4xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="My Children" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Children' }]} />
-    <p class="mt-2 text-sm text-neutral-500">Linked children only — a guardian sees nothing else (US-60, W1).</p>
+    <PageHeader title={STR.title} crumbs={[{ label: STR.dashboard, href: '/' }, { label: STR.children }]} />
+    <p class="mt-2 text-sm text-neutral-500">{STR.subtitle}</p>
     <div class="mt-4 grid gap-3 sm:grid-cols-2">
       {kids.map((k) => (
         <a href={`/parent/children/${k.id}`} class="rounded-xl border bg-neutral-0 p-5 hover:border-brand-400">
@@ -29,7 +32,7 @@ const kids = res.data?.myChildren ?? [];
           <p class="mt-1 font-mono text-sm text-neutral-500">{k.nis}</p>
         </a>
       ))}
-      {kids.length === 0 && <p class="text-sm text-neutral-500">No linked children. Ask the school admin to link your guardian account.</p>}
+      {kids.length === 0 && <p class="text-sm text-neutral-500">{STR.empty}</p>}
     </div>
   </div>
 </DashboardShell>

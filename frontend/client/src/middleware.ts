@@ -82,6 +82,37 @@ async function tryRefresh(
 
 const SKIP_REFRESH_PREFIXES = ['/auth', '/api/auth', '/api/hydra', '/teacher/api/auth', '/education/api/auth'];
 
+/**
+ * Gerbang surface admin (RBAC): panel admin (client) hanya untuk role
+ * pengelola. Teacher/student/parent adalah pengguna app mobile — mereka
+ * diarahkan ke app-nya masing-masing, bukan boleh membuka halaman admin.
+ * Teacher mempertahankan path /videos (halaman video ada di kedua surface).
+ * Hanya navigasi dokumen (Accept: text/html) yang digerbang; panggilan API
+ * tetap ditegakkan permission-nya di backend GraphQL.
+ */
+const ADMIN_ROLES = new Set(['owner', 'admin', 'principal', 'treasurer', 'finance', 'librarian', 'staff', 'it']);
+const TEACHER_APP_URL =
+  (import.meta.env.PUBLIC_TEACHER_APP_URL as string | undefined) ?? 'http://localhost:4323';
+const EDUCATION_APP_URL =
+  (import.meta.env.PUBLIC_EDUCATION_APP_URL as string | undefined) ?? 'http://localhost:4324';
+
+async function fetchMyRoles(accessToken: string): Promise<string[]> {
+  try {
+    const res = await fetch(BACKEND_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ query: 'query { me { roles { role } } }' }),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      data?: { me?: { roles?: Array<{ role: string }> } | null };
+    };
+    return (data.data?.me?.roles ?? []).map((r) => r.role);
+  } catch {
+    return [];
+  }
+}
+
 const handle: MiddlewareHandler = async (context, next) => {
   const { pathname } = context.url;
 
@@ -93,6 +124,8 @@ const handle: MiddlewareHandler = async (context, next) => {
     pathname.startsWith('/aktivasi') ||
     pathname.startsWith('/admissions') ||
     pathname === '/healthz';
+
+  let currentAt = context.cookies.get(AT_COOKIE)?.value;
 
   // Silent refresh for app + API routes (not the auth flows themselves)
   if (!SKIP_REFRESH_PREFIXES.some((p) => pathname.startsWith(p))) {
@@ -119,6 +152,7 @@ const handle: MiddlewareHandler = async (context, next) => {
           ? await refreshViaHydra(rt, refreshSurface)
           : await tryRefresh(rt, sd);
       if (pair) {
+        currentAt = pair.at;
         context.cookies.set(AT_COOKIE, pair.at, {
           httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 14,
         });
@@ -135,6 +169,7 @@ const handle: MiddlewareHandler = async (context, next) => {
         // Semua cookie sesi dibersihkan (termasuk Hydra/PKCE) agar tidak ada
         // cookie basi yang menimpa sesi login berikutnya.
         clearSessionCookies(context.cookies);
+        currentAt = undefined;
       }
     }
   }
@@ -160,6 +195,26 @@ const handle: MiddlewareHandler = async (context, next) => {
 
   // Put in locals, never in the client: tokens must not reach the browser
   context.locals.tenant = tenant;
+  context.locals.locale =
+    context.cookies.get('edulink-locale')?.value === 'en' ? 'en' : 'id';
+
+  // Gerbang surface admin berbasis RBAC (lihat ADMIN_ROLES di atas). Hanya
+  // navigasi dokumen; API tetap ditegakkan permission-nya di backend.
+  const accept = context.request.headers.get('accept') ?? '';
+  if (
+    currentAt &&
+    !pathname.startsWith('/api/') &&
+    !pathname.startsWith('/embed/') &&
+    accept.includes('text/html')
+  ) {
+    const roles = await fetchMyRoles(currentAt);
+    if (roles.length > 0 && !roles.some((r) => ADMIN_ROLES.has(r))) {
+      if (roles.includes('teacher')) {
+        return context.redirect(`${TEACHER_APP_URL}${pathname === '/videos' ? '/videos' : '/'}`);
+      }
+      return context.redirect(`${EDUCATION_APP_URL}/`);
+    }
+  }
 
   const response = await next();
   if (pathname.startsWith('/embed/')) {

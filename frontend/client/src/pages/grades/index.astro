@@ -1,13 +1,16 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('teacher');
-const MOCK_USER = { name: 'Teacher', role: 'Teacher' };
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'grades-index');
+const MOCK_USER = { name: STR.teacherUser, role: STR.teacherUser };
 if (!accessToken) return Astro.redirect('/auth/login');
 const err = Astro.url.searchParams.get('error') ?? '';
 const saved = Astro.url.searchParams.get('saved') ?? '';
@@ -40,43 +43,43 @@ if (assessmentId) {
   }
 }
 ---
-<DashboardShell title="Grades" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/grades" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/grades" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="Grade Input" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Grades' }]} />
-    <p class="mt-2 text-sm text-neutral-500">Explicit Save button, 0–max validation, 1-decimal rounding (US-22). Students only see their own scores.</p>
+    <PageHeader title={STR.pageTitle} crumbs={[{ label: STR.crumbDashboard, href: '/' }, { label: STR.title }]} />
+    <p class="mt-2 text-sm text-neutral-500">{STR.desc}</p>
     {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err}</p>}
-    {saved && <p class="mt-3 text-sm text-emerald-600">Saved {saved} scores.</p>}
+    {saved && <p class="mt-3 text-sm text-emerald-600">{STR.savedPrefix} {saved} {STR.savedSuffix}</p>}
 
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-      <h2 class="text-sm font-bold">New assessment</h2>
+      <h2 class="text-sm font-bold">{STR.newAssessment}</h2>
       <form method="POST" action="/api/assessments/create" class="mt-3 grid gap-3 sm:grid-cols-3">
         <select name="classId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
           {classes.map((c) => <option value={c.id} selected={c.id === classId}>{c.name}</option>)}
         </select>
-        <input name="title" placeholder="Daily Quiz 1" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <input name="title" placeholder={STR.titlePlaceholder} required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
         <select name="subjectId" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
-          <option value="">— Subject —</option>
+          <option value="">{STR.subjectOption}</option>
           {subjects.map((s) => <option value={s.id}>{s.code} — {s.name}</option>)}
         </select>
         <select name="category" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
-          <option value="daily">Daily</option><option value="midterm">Midterm</option><option value="final">Final</option>
+          <option value="daily">{STR.catDaily}</option><option value="midterm">{STR.catMidterm}</option><option value="final">{STR.catFinal}</option>
         </select>
         <input name="maxScore" type="number" value="100" min="1" max="1000" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Create</button>
+        <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.create}</button>
       </form>
     </section>
 
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-      <h2 class="text-sm font-bold">Pick assessment</h2>
+      <h2 class="text-sm font-bold">{STR.pickAssessment}</h2>
       <form method="GET" class="mt-3 flex flex-wrap gap-2">
         <select name="class" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" onchange="this.form.submit()">
-          <option value="">Select class…</option>
+          <option value="">{STR.selectClass}</option>
           {classes.map((c) => <option value={c.id} selected={c.id === classId}>{c.name}</option>)}
         </select>
         {assessments.map((a) => (
           <a href={`/grades?class=${classId}&assessmentId=${a.id}`}
              class={`rounded-lg border px-3 py-2 text-sm ${a.id === assessmentId ? 'bg-brand-50 border-brand-400' : ''}`}>
-            {a.title} ({a.category}, max {a.maxScore})
+            {a.title} ({a.category}, {STR.max} {a.maxScore})
           </a>
         ))}
       </form>
@@ -85,10 +88,10 @@ if (assessmentId) {
     {current && (
       <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-bold">Scores — {current.title} (max {current.maxScore})</h2>
+          <h2 class="text-sm font-bold">{STR.scoresHeading} — {current.title} ({STR.max} {current.maxScore})</h2>
           <form method="POST" action="/api/assessments/remedial">
             <input type="hidden" name="assessmentId" value={current.id} />
-            <button class="rounded-lg border px-3 py-1.5 text-xs">+ Remedial (max 1, US-24)</button>
+            <button class="rounded-lg border px-3 py-1.5 text-xs">{STR.remedialBtn}</button>
           </form>
         </div>
         <form method="POST" action="/api/grades/record" class="mt-3 space-y-2">
@@ -100,12 +103,12 @@ if (assessmentId) {
               <input name="score" type="number" step="0.1" min="0" max={current!.maxScore}
                      value={existing[st.id]?.score ?? ''} placeholder="—"
                      class="rounded-lg border px-2 py-1.5 text-sm placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-              <input name="comment" value={existing[st.id]?.comment ?? ''} placeholder="Comment"
+              <input name="comment" value={existing[st.id]?.comment ?? ''} placeholder={STR.commentPlaceholder}
                      class="rounded-lg border px-2 py-1.5 text-sm placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
             </div>
           ))}
-          {students.length === 0 && <p class="text-sm text-neutral-500">No active enrollments in this class.</p>}
-          {students.length > 0 && <button class="mt-3 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Save all ({students.length})</button>}
+          {students.length === 0 && <p class="text-sm text-neutral-500">{STR.noEnrollments}</p>}
+          {students.length > 0 && <button class="mt-3 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.saveAll} ({students.length})</button>}
         </form>
       </section>
     )}

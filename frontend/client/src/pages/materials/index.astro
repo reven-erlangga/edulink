@@ -3,16 +3,19 @@
  * Page · Materi & Bahan Ajar (lampiran di MinIO + tautan video HLS).
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
 import MaterialLibrary from '@/components/MaterialLibrary.svelte';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 if (!accessToken) return Astro.redirect('/auth/login');
 
 const tenant = Astro.locals.tenant;
-const nav = navForRole('teacher');
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'materials-index');
 
 const res = await gql<any>(
   `query {
@@ -33,11 +36,11 @@ const videos = res.data?.learningVideos ?? [];
 const me = res.data?.me;
 const roles = new Set<string>((me?.roles ?? []).map((r: any) => r.role));
 const canUpload = roles.has('owner') || roles.has('admin') || roles.has('teacher') || roles.has('principal');
-const user = { name: me?.fullName ?? 'Pengguna', role: [...roles].join(', ') || 'Pengguna' };
+const user = { name: me?.fullName ?? STR.userFallback, role: [...roles].join(', ') || STR.userFallback };
 ---
 
 <DashboardShell
-  title="Materi & Bahan Ajar"
+  title={STR.title}
   tenantName={tenant?.name ?? 'EduLink'}
   tenant={tenant}
   activePath="/materials"
@@ -47,8 +50,8 @@ const user = { name: me?.fullName ?? 'Pengguna', role: [...roles].join(', ') || 
 >
   <div class="mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6">
     <PageHeader
-      title="Materi & Bahan Ajar"
-      description="Lampiran file tersimpan di MinIO dan video pembelajaran diputar via streaming HLS tersegmentasi."
+      title={STR.title}
+      description={STR.description}
     />
     {res.errors?.[0]?.message && (
       <p role="alert" class="mt-3 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-xs font-medium text-danger-700">
@@ -62,6 +65,7 @@ const user = { name: me?.fullName ?? 'Pengguna', role: [...roles].join(', ') || 
         subjects={subjects}
         videos={videos.map((v: any) => ({ id: v.id, title: v.title, status: v.status }))}
         canUpload={canUpload}
+        locale={locale}
         client:load
       />
     </div>

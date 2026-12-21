@@ -11,6 +11,8 @@ export interface PaginationProps {
   siblingCount?: number;
   /** Tampilkan ringkasan teks "Menampilkan X-Y dari Z item" */
   showSummary?: boolean;
+  /** Bahasa label ringkasan & tombol (default 'id'). */
+  locale?: 'id' | 'en';
   /** Callback saat nomor halaman berganti */
   onPageChange?: (newPage: number) => void;
   class?: ClassValue;

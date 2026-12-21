@@ -6,20 +6,23 @@
  * Matching Preskool / EduLink UI reference.
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import GridContent from '@edulink/ui/templates/GridContent.astro';
 import { GUARDIANS_MOCK } from '@/lib/mock/peoples';
 import { navForRole } from '@/lib/nav';
 import type { DataGridItem } from '@edulink/ui/organisms';
 
 const MOCK_USER = { name: 'Herald Wijaya', role: 'Admin Sekolah' };
-const nav = navForRole('school_admin');
+const nav = navForRole('school_admin', Astro.locals.locale);
 const tenant = Astro.locals.tenant;
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'guardians-index');
 
 const gridItems: DataGridItem[] = GUARDIANS_MOCK.map((g) => ({
   id: g.id,
   code: g.code,
   title: g.name,
-  subtitle: `Added on ${g.dateAdded}`,
+  subtitle: `${STR.addedOn} ${g.dateAdded}`,
   href: `/guardians/${g.id}`,
   avatarUrl: g.avatarUrl,
   cardVariant: 'contact',
@@ -30,7 +33,7 @@ const gridItems: DataGridItem[] = GUARDIANS_MOCK.map((g) => ({
     avatarUrl: g.childAvatarUrl,
   },
   footerAction: {
-    label: 'View Details',
+    label: STR.viewDetails,
     href: `/guardians/${g.id}`,
   },
   childName: g.childName,
@@ -38,7 +41,7 @@ const gridItems: DataGridItem[] = GUARDIANS_MOCK.map((g) => ({
 ---
 
 <DashboardShell
-  title="Guardian"
+  title={STR.title}
   tenantName={tenant?.name ?? 'Global International'}
   tenant={tenant}
   activePath={Astro.url.pathname}
@@ -47,26 +50,26 @@ const gridItems: DataGridItem[] = GUARDIANS_MOCK.map((g) => ({
   user={MOCK_USER}
 >
   <GridContent
-    title="Guardian"
-    gridTitle="Guardian Grid"
+    title={STR.title}
+    gridTitle={STR.gridTitle}
     crumbs={[
-      { label: 'Dashboard', href: '/' },
-      { label: 'Peoples' },
-      { label: 'Guardian' },
+      { label: STR.dashboard, href: '/' },
+      { label: STR.peoples },
+      { label: STR.guardian },
     ]}
-    dateRange="15 May 2020 - 24 May 2024"
+    dateRange={STR.dateRange}
     items={gridItems}
-    searchPlaceholder="Search guardian name, ID, phone, or child…"
+    searchPlaceholder={STR.searchPlaceholder}
     searchKeys={['title', 'code', 'email', 'phone', 'childName']}
     sortOptions={[
-      { label: 'Sort By A-Z', key: 'title', direction: 'asc' },
-      { label: 'Sort By Z-A', key: 'title', direction: 'desc' },
-      { label: 'ID Asc', key: 'code', direction: 'asc' },
-      { label: 'ID Desc', key: 'code', direction: 'desc' },
+      { label: STR.sortAz, key: 'title', direction: 'asc' },
+      { label: STR.sortZa, key: 'title', direction: 'desc' },
+      { label: STR.idAsc, key: 'code', direction: 'asc' },
+      { label: STR.idDesc, key: 'code', direction: 'desc' },
     ]}
     pageSize={12}
     viewMode="grid"
-    addLabel="Add Guardian"
+    addLabel={STR.addLabel}
     addHref="/guardians/new"
   />
 </DashboardShell>

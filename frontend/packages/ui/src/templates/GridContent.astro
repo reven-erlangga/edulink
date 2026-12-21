@@ -20,6 +20,8 @@ import type {
 } from '../organisms/data-grid/data-grid.types';
 
 export interface Props {
+  /** Bahasa label bawaan (default dari locals.locale middleware). */
+  locale?: 'id' | 'en';
   title: string;
   gridTitle?: string;
   crumbs?: Crumb[];
@@ -41,12 +43,8 @@ export interface Props {
 const {
   title,
   gridTitle = `${title} Grid`,
-  crumbs = [
-    { label: 'Dashboard', href: '/' },
-    { label: 'Peoples' },
-    { label: `${title} Grid` },
-  ],
-  dateRange = '15 May 2020 - 24 May 2024',
+  crumbs,
+  dateRange,
   items = [],
   searchPlaceholder,
   searchKeys,
@@ -56,18 +54,26 @@ const {
   viewMode = 'grid',
   emptyMessage,
   emptyHint,
-  addLabel = `Add ${title}`,
+  addLabel,
   addHref = '#',
   class: className = '',
 } = Astro.props;
+
+const locale = (Astro.locals.locale as 'id' | 'en' | undefined) ?? 'id';
+const crumbsDefault = locale === 'en'
+  ? [{ label: 'Dashboard', href: '/' }, { label: 'Peoples' }, { label: `${title} Grid` }]
+  : [{ label: 'Beranda', href: '/' }, { label: 'Data Orang' }, { label: `${title} Grid` }];
+const effectiveCrumbs = crumbs ?? crumbsDefault;
+const effectiveDateRange = dateRange ?? (locale === 'en' ? '15 May 2020 - 24 May 2024' : '15 Mei 2020 - 24 Mei 2024');
+const effectiveAddLabel = addLabel ?? (locale === 'en' ? `Add ${title}` : `Tambah ${title}`);
 ---
 
 <div class={`mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6 ${className}`.trim()}>
-  <PageHeader {title} {crumbs}>
+  <PageHeader {title} crumbs={effectiveCrumbs}>
     <Fragment slot="actions">
       <slot name="actions">
         <GridHeaderActions
-          {addLabel}
+          {effectiveAddLabel}
           {addHref}
           client:load
         />
@@ -79,7 +85,8 @@ const {
     <div class="col-span-12">
       <DataGrid
         title={gridTitle}
-        {dateRange}
+        dateRange={effectiveDateRange}
+        locale={locale}
         {items}
         {searchPlaceholder}
         {searchKeys}

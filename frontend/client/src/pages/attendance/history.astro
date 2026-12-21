@@ -1,13 +1,16 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('teacher');
-const MOCK_USER = { name: 'Teacher', role: 'Teacher' };
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'attendance-history');
+const MOCK_USER = { name: STR.teacherUser, role: STR.teacherUser };
 if (!accessToken) return Astro.redirect('/auth/login');
 
 const now = new Date();
@@ -26,25 +29,25 @@ const res = await gql<{ attendanceRecap?: string[] }>(
 const rows: Array<{ nis: string; name: string; hadir: number; terlambat: number; sakit: number; izin: number; alpa: number }> =
   (res.data?.attendanceRecap ?? []).map((s) => { try { return JSON.parse(s); } catch { return null; } }).filter(Boolean);
 ---
-<DashboardShell title="Attendance Recap" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/attendance" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/attendance" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="Attendance Recap" crumbs={[{ label: 'Attendance', href: '/attendance' }, { label: 'Recap' }]} />
+    <PageHeader title={STR.title} crumbs={[{ label: STR.crumbAttendance, href: '/attendance' }, { label: STR.crumbRecap }]} />
     <form method="GET" class="mt-4 flex flex-wrap gap-2">
       <select name="class" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
-        <option value="">All classes</option>
+        <option value="">{STR.allClasses}</option>
         {classes.map((c) => <option value={c.id} selected={c.id === classId}>{c.name}</option>)}
       </select>
       <input name="year" type="number" value={year} class="w-28 rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
       <input name="month" type="number" value={month} min="1" max="12" class="w-24 rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-      <button class="rounded-lg border px-4 py-2 text-sm">Show</button>
-      <a href={`/api/attendance/recap.csv?class=${classId ?? ''}&year=${year}&month=${month}`} class="rounded-lg border px-4 py-2 text-sm">Export CSV</a>
+      <button class="rounded-lg border px-4 py-2 text-sm">{STR.show}</button>
+      <a href={`/api/attendance/recap.csv?class=${classId ?? ''}&year=${year}&month=${month}`} class="rounded-lg border px-4 py-2 text-sm">{STR.exportCsv}</a>
     </form>
     <div class="mt-4 overflow-auto rounded-xl border bg-neutral-0">
       <table class="w-full text-sm">
         <thead class="bg-neutral-50"><tr>
-          <th class="px-3 py-2 text-left">NIS</th><th class="px-3 py-2 text-left">Name</th>
-          <th class="px-3 py-2 text-right">Present</th><th class="px-3 py-2 text-right">Late</th>
-          <th class="px-3 py-2 text-right">Sick</th><th class="px-3 py-2 text-right">Permission</th><th class="px-3 py-2 text-right">Absent</th>
+          <th class="px-3 py-2 text-left">NIS</th><th class="px-3 py-2 text-left">{STR.thName}</th>
+          <th class="px-3 py-2 text-right">{STR.thPresent}</th><th class="px-3 py-2 text-right">{STR.thLate}</th>
+          <th class="px-3 py-2 text-right">{STR.thSick}</th><th class="px-3 py-2 text-right">{STR.thPermission}</th><th class="px-3 py-2 text-right">{STR.thAbsent}</th>
         </tr></thead>
         <tbody>
           {rows.map((r) => (
@@ -57,7 +60,7 @@ const rows: Array<{ nis: string; name: string; hadir: number; terlambat: number;
           ))}
         </tbody>
       </table>
-      {rows.length === 0 && <p class="p-4 text-sm text-neutral-500">No records for this period.</p>}
+      {rows.length === 0 && <p class="p-4 text-sm text-neutral-500">{STR.noRecords}</p>}
     </div>
   </div>
 </DashboardShell>

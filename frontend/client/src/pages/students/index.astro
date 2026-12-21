@@ -1,12 +1,15 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('school_admin');
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'students-index');
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
 const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
 if (!accessToken) return Astro.redirect('/auth/login');
 
@@ -21,38 +24,38 @@ if (!res.data?.students && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATE
 const students = res.data?.students ?? [];
 const info = Astro.url.searchParams.get('imported');
 ---
-<DashboardShell title="Students" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/students" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/students" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="Students" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Students' }]} />
-    {info && <p class="mt-2 text-sm text-emerald-600">Import complete: {info} students created.</p>}
+    <PageHeader title={STR.title} crumbs={[{ label: STR.dashboard, href: '/' }, { label: STR.students }]} />
+    {info && <p class="mt-2 text-sm text-emerald-600">{STR.importComplete} {info} {STR.studentsCreated}</p>}
     <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
       <form method="GET" class="flex gap-2">
-        <input name="q" value={search ?? ''} placeholder="Search name / NIS…" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <button class="rounded-lg border px-4 py-2 text-sm">Search</button>
+        <input name="q" value={search ?? ''} placeholder={STR.searchPlaceholder} class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <button class="rounded-lg border px-4 py-2 text-sm">{STR.search}</button>
       </form>
       <div class="flex gap-2">
-        <a href="/students/import" class="rounded-lg border px-4 py-2 text-xs">Import CSV</a>
-        <a href="/students/new" class="rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white">Add Student</a>
+        <a href="/students/import" class="rounded-lg border px-4 py-2 text-xs">{STR.importCsv}</a>
+        <a href="/students/new" class="rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white">{STR.addStudent}</a>
       </div>
     </div>
-    <div class="mt-4 overflow-hidden rounded-xl border bg-neutral-0 shadow-sm">
+    <div class="mt-4 overflow-hidden rounded-xl border bg-neutral-0">
       <div class="overflow-x-auto">
       <table class="w-full min-w-[420px] text-sm">
         <thead class="bg-neutral-50"><tr>
-          <th class="hidden px-3 py-2 text-left sm:table-cell">NIS</th><th class="px-3 py-2 text-left">Name</th><th class="px-3 py-2 text-left">Action</th>
+          <th class="hidden px-3 py-2 text-left sm:table-cell">NIS</th><th class="px-3 py-2 text-left">{STR.name}</th><th class="px-3 py-2 text-left">{STR.action}</th>
         </tr></thead>
         <tbody>
           {students.map((s) => (
             <tr class="border-t">
               <td class="hidden px-3 py-2 font-mono sm:table-cell">{s.nis}</td>
               <td class="px-3 py-2">{s.fullName}</td>
-              <td class="px-3 py-2"><a href={`/students/${s.id}`} class="text-xs text-brand-600">Detail</a></td>
+              <td class="px-3 py-2"><a href={`/students/${s.id}`} class="text-xs text-brand-600">{STR.detail}</a></td>
             </tr>
           ))}
         </tbody>
       </table>
       </div>
-      {students.length === 0 && <p class="p-4 text-sm text-neutral-500">No students yet. Add manually or import via CSV.</p>}
+      {students.length === 0 && <p class="p-4 text-sm text-neutral-500">{STR.empty}</p>}
     </div>
   </div>
 </DashboardShell>

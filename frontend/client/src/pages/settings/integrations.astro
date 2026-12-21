@@ -1,11 +1,14 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
 import { fetchMe, shellDataFor } from '@/lib/me';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'settings-integrations');
 if (!accessToken) return Astro.redirect('/auth/login');
 const shell = shellDataFor(await fetchMe(accessToken));
 const err = Astro.url.searchParams.get('error') ?? '';
@@ -23,59 +26,59 @@ const s = res.data?.paymentGatewaySettings;
 const denied = res.errors?.[0]?.extensions?.code === 'PERMISSION_DENIED';
 const webhookUrl = s ? `${apiBase}${s.webhookPath}` : '';
 ---
-<DashboardShell title="Integrasi Pembayaran" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath={Astro.url.pathname} navSections={shell.nav.sections} mobileNav={shell.nav.mobile} user={shell.user}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath={Astro.url.pathname} navSections={shell.nav.sections} mobileNav={shell.nav.mobile} user={shell.user}>
   <div class="mx-auto w-full max-w-4xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="Integrasi Pembayaran (Midtrans Sekolah)" description="Akun Midtrans milik sekolah — dana SPP langsung ke rekening sekolah" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Pengaturan', href: '/settings/config' }, { label: 'Integrasi Pembayaran' }]} />
+    <PageHeader title={STR.headerTitle} description={STR.description} crumbs={[{ label: STR.dashboard, href: '/' }, { label: STR.settings, href: '/settings/config' }, { label: STR.paymentIntegration }]} />
     {err && <p role="alert" class="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700 dark:bg-danger-900/30 dark:text-danger-300">{err}</p>}
-    {ok === '1' && <p role="status" class="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">Kredensial Midtrans tersimpan & terverifikasi.</p>}
-    {ok === 'test' && <p role="status" class="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">Koneksi ke Midtrans berhasil.</p>}
-    {denied && <p role="alert" class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-4 text-sm text-neutral-600">Hanya owner/admin sekolah yang dapat mengelola integrasi pembayaran.</p>}
-    {!denied && !s && <p class="mt-4 text-sm text-danger-600">Gagal memuat pengaturan: {res.errors?.[0]?.message ?? 'unknown error'}</p>}
+    {ok === '1' && <p role="status" class="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{STR.savedVerified}</p>}
+    {ok === 'test' && <p role="status" class="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{STR.testOk}</p>}
+    {denied && <p role="alert" class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-4 text-sm text-neutral-600">{STR.deniedMsg}</p>}
+    {!denied && !s && <p class="mt-4 text-sm text-danger-600">{STR.loadFailedPrefix} {res.errors?.[0]?.message ?? STR.unknownError}</p>}
     {s && (
       <div class="mt-4 space-y-4">
         <section class="rounded-xl border border-neutral-200 bg-neutral-0 p-6">
           <div class="flex flex-wrap items-center gap-2">
             <span class="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">Midtrans</span>
-            <span class={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-neutral-100 text-neutral-600'}`}>{s.isActive ? 'Aktif' : 'Nonaktif'}</span>
-            <span class={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.verifiedAt ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{s.verifiedAt ? 'Terverifikasi' : 'Belum terverifikasi'}</span>
+            <span class={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-neutral-100 text-neutral-600'}`}>{s.isActive ? STR.active : STR.inactive}</span>
+            <span class={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.verifiedAt ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{s.verifiedAt ? STR.verified : STR.notVerified}</span>
             <span class="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-semibold uppercase text-neutral-600">{s.environment}</span>
           </div>
 
           <form method="POST" action="/api/settings/integrations" class="mt-5 grid gap-4 sm:grid-cols-2">
-            <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">Environment
+            <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">{STR.environment}
               <select name="environment" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm">
                 <option value="sandbox" selected={s.environment === 'sandbox'}>Sandbox</option>
                 <option value="production" selected={s.environment === 'production'}>Production</option>
               </select>
             </label>
-            <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">Merchant ID (opsional)
+            <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">{STR.merchantIdOptional}
               <input name="merchantId" value={s.merchantId ?? ''} placeholder="G123456789" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm" />
             </label>
-            <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">Client Key
+            <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">{STR.clientKey}
               <input name="clientKey" required value={s.clientKey ?? ''} placeholder="SB-Mid-client-..." autocomplete="off" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 font-mono text-sm" />
             </label>
-            <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">Server Key {s.hasServerKey && <span class="text-xs font-normal text-emerald-600">({s.serverKeyMasked} tersimpan)</span>}
-              <input name="serverKey" type="password" placeholder={s.hasServerKey ? 'Kosongkan jika tidak diganti' : 'SB-Mid-server-...'} autocomplete="new-password" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 font-mono text-sm" />
+            <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">{STR.serverKey} {s.hasServerKey && <span class="text-xs font-normal text-emerald-600">({s.serverKeyMasked} {STR.stored})</span>}
+              <input name="serverKey" type="password" placeholder={s.hasServerKey ? STR.keepBlankPlaceholder : 'SB-Mid-server-...'} autocomplete="new-password" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 font-mono text-sm" />
             </label>
             <label class="flex items-center gap-2 text-sm text-neutral-700 sm:col-span-2">
               <input type="hidden" name="isActive" value="0" />
-              <input type="checkbox" name="isActive" value="1" checked={s.isActive} /> Aktifkan pembayaran online untuk tagihan sekolah
+              <input type="checkbox" name="isActive" value="1" checked={s.isActive} /> {STR.enableOnline}
             </label>
             <div class="flex flex-wrap gap-2 sm:col-span-2">
-              <button type="submit" class="rounded-full bg-brand-600 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-700">Simpan & verifikasi</button>
+              <button type="submit" class="rounded-full bg-brand-600 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.saveVerify}</button>
             </div>
           </form>
           <form method="POST" action="/api/settings/integrations" class="mt-2">
             <input type="hidden" name="intent" value="test" />
-            <button type="submit" class="rounded-full border border-neutral-200 px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-neutral-50">Tes koneksi</button>
+            <button type="submit" class="rounded-full border border-neutral-200 px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-neutral-50">{STR.testConnection}</button>
           </form>
-          {s.lastError && <p class="mt-3 text-xs text-danger-600">Error terakhir: {s.lastError}</p>}
+          {s.lastError && <p class="mt-3 text-xs text-danger-600">{STR.lastErrorPrefix} {s.lastError}</p>}
         </section>
 
         <section class="rounded-xl border border-neutral-200 bg-neutral-0 p-6">
-          <h2 class="text-sm font-semibold text-neutral-900">Webhook Notification URL (tempel di dashboard Midtrans sekolah)</h2>
+          <h2 class="text-sm font-semibold text-neutral-900">{STR.webhookTitle}</h2>
           <code class="mt-2 block overflow-x-auto rounded-lg bg-neutral-100 px-3 py-2 font-mono text-xs text-neutral-800">{webhookUrl}</code>
-          <p class="mt-2 text-xs text-neutral-500">Server key disimpan terenkripsi (KEK di DopBase) dan tidak pernah ditampilkan kembali. Verifikasi callback memakai signature SHA512 dengan server key tenant ini.</p>
+          <p class="mt-2 text-xs text-neutral-500">{STR.webhookDesc}</p>
         </section>
       </div>
     )}

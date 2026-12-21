@@ -138,7 +138,7 @@
         <button
           type="button"
           onclick={() => (open = false)}
-          class="inline-flex h-7.5 items-center justify-center rounded-md bg-neutral-0 border border-neutral-200 px-3 text-xs font-semibold text-neutral-700 shadow-2xs hover:bg-neutral-100/50 cursor-pointer"
+          class="inline-flex h-7.5 items-center justify-center rounded-md bg-neutral-0 border border-neutral-200 px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-100/50 cursor-pointer"
         >
           Apply & Close
         </button>

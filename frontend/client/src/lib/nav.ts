@@ -6,6 +6,7 @@
  */
 
 import type { NavSection } from '@edulink/ui/organisms/nav.types';
+import { localizeMobileItems, localizeSections, type AdminLocale } from '@/lib/i18n';
 
 /** App Framework7 terpisah (plans/30): teacher & education pindah dari client. */
 const TEACHER_APP_URL = (import.meta.env.PUBLIC_TEACHER_APP_URL as string | undefined) ?? 'http://localhost:4323';
@@ -57,8 +58,8 @@ export const SCHOOL_ADMIN_NAV: NavSection[] = [
         href: '/subjects',
         icon: 'classes',
         children: [
-          { key: 'subjects-list', label: 'Subject List', href: '/subjects' },
-          { key: 'subjects-curriculum', label: 'Curriculum', href: '/subjects/curriculum' },
+          { key: 'subjects-list', label: 'Subject List', href: '/subjects', icon: 'list' },
+          { key: 'subjects-curriculum', label: 'Curriculum', href: '/subjects/curriculum', icon: 'library' },
         ],
       },
       {
@@ -352,6 +353,147 @@ export const NAV_BY_ROLE: Record<
 
 export type { MobileNavItem };
 
-export function navForRole(role: string | undefined) {
-  return NAV_BY_ROLE[role ?? ''] ?? NAV_BY_ROLE['student']!;
+export function navForRole(role: string | undefined, locale: AdminLocale = 'en') {
+  const base = NAV_BY_ROLE[role ?? ''] ?? NAV_BY_ROLE['student']!;
+  return {
+    sections: localizeSections(base.sections, locale),
+    mobile: localizeMobileItems(base.mobile, locale),
+  };
+}
+
+/**
+ * RBAC-aware navigation — modul yang tampil mengikuti permission user login
+ * (dari `me.permissions` backend, plans/08), bukan halaman yang dibuka.
+ * Item tanpa pemetaan di ITEM_PERMISSIONS selalu tampil (dashboard, profil,
+ * notifikasi); section yang itemnya habis difilter ikut hilang.
+ */
+const ITEM_PERMISSIONS: Record<string, string> = {
+  attendance: 'attendance.read',
+  grades: 'grade.read',
+  'report-card': 'report_card.read',
+  schedule: 'class.read',
+  videos: 'class.read',
+  materials: 'class.read',
+  syllabus: 'subject.read',
+  assignments: 'assessment.read',
+  students: 'student.read',
+  children: 'student.read',
+  'child-monitor': 'student.read',
+  admissions: 'student.read',
+  parents: 'user.read',
+  guardians: 'user.read',
+  teachers: 'teacher.read',
+  classes: 'class.read',
+  subjects: 'subject.read',
+  'subjects-list': 'subject.read',
+  'subjects-curriculum': 'subject.read',
+  schools: 'school.read',
+  'schools-list': 'school.read',
+  invoices: 'bill.read',
+  bills: 'bill.read',
+  arrears: 'bill.read',
+  'finance-summary': 'bill.read',
+  payments: 'payment.read',
+  verification: 'payment.read',
+  'payment-integrations': 'org.billing.update',
+  'school-settings': 'setting.read',
+  'org-settings': 'org.config.update',
+};
+
+export interface NavUser {
+  roles: string[];
+  permissions: string[];
+}
+
+function itemAllowed(key: string, granted: Set<string>): boolean {
+  const required = ITEM_PERMISSIONS[key];
+  return !required || granted.has(required);
+}
+
+type NavSet = { sections: NavSection[]; mobile: MobileNavItem[] };
+
+/** Gabung beberapa set nav: section per key, item per key (urutan pertama menang). */
+function mergeNavSets(sets: NavSet[]): NavSet {
+  const sectionOrder: string[] = [];
+  const bySection = new Map<string, NavSection>();
+  const mobileByKey = new Map<string, MobileNavItem>();
+  const seenItemKeys = new Set<string>();
+  for (const set of sets) {
+    for (const section of set.sections) {
+      const fresh = section.items.filter((i) => !seenItemKeys.has(i.key));
+      fresh.forEach((i) => seenItemKeys.add(i.key));
+      const existing = bySection.get(section.key);
+      if (!existing) {
+        sectionOrder.push(section.key);
+        bySection.set(section.key, { ...section, items: fresh });
+      } else {
+        existing.items.push(...fresh);
+      }
+    }
+    for (const item of set.mobile) {
+      if (!mobileByKey.has(item.key)) mobileByKey.set(item.key, item);
+    }
+  }
+  return {
+    sections: sectionOrder.map((k) => bySection.get(k)!),
+    mobile: [...mobileByKey.values()],
+  };
+}
+
+/**
+ * Set nav per tier role — owner/admin melihat gabungan modul yayasan + sekolah
+ * (dulu hanya subset yayasan, sehingga modul sekolah seperti Mata Pelajaran
+ * tidak terjangkau dari menunya); principal mendapat modul sekolah + keuangan
+ * yang lolos filter permission; sisanya satu set sesuai role.
+ */
+function navSetsForRoles(roles: Set<string>): NavSet[] {
+  if (roles.has('owner') || roles.has('admin')) {
+    return [NAV_BY_ROLE['yayasan_owner']!, NAV_BY_ROLE['school_admin']!, NAV_BY_ROLE['finance']!];
+  }
+  if (roles.has('treasurer')) {
+    return [NAV_BY_ROLE['yayasan_finance']!, NAV_BY_ROLE['finance']!];
+  }
+  if (roles.has('principal')) {
+    return [NAV_BY_ROLE['school_admin']!, NAV_BY_ROLE['finance']!];
+  }
+  if (roles.has('finance')) return [NAV_BY_ROLE['finance']!];
+  if (roles.has('teacher')) return [NAV_BY_ROLE['teacher']!];
+  if (roles.has('librarian') || roles.has('staff') || roles.has('it')) return [NAV_BY_ROLE['staff']!];
+  if (roles.has('parent')) return [NAV_BY_ROLE['parent']!];
+  return [NAV_BY_ROLE['student']!];
+}
+
+export function navForUser(user: NavUser, locale: AdminLocale = 'id') {
+  const roles = new Set(user.roles ?? []);
+  const base = mergeNavSets(navSetsForRoles(roles));
+  const perms = user.permissions ?? [];
+  if (perms.length === 0) {
+    return {
+      sections: localizeSections(base.sections, locale),
+      mobile: localizeMobileItems(base.mobile, locale),
+    };
+  }
+  const granted = new Set(perms);
+
+  const sections = base.sections
+    .map((section) => ({
+      ...section,
+      items: section.items
+        .map((item) => {
+          if (!itemAllowed(item.key, granted)) return null;
+          if (!item.children) return item;
+          const children = item.children.filter((c) => itemAllowed(c.key, granted));
+          return children.length > 0 ? { ...item, children } : null;
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null),
+    }))
+    .filter((section) => section.items.length > 0);
+
+  return {
+    sections: localizeSections(sections, locale),
+    mobile: localizeMobileItems(
+      base.mobile.filter((item) => itemAllowed(item.key, granted)),
+      locale,
+    ),
+  };
 }

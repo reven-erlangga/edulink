@@ -6,6 +6,7 @@
  * Tanpa challenge (dibuka manual): tampilkan tombol keluar lokal.
  */
 import TenantShell from '@edulink/ui/templates/TenantShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import Button from '@edulink/ui/atoms/Button.svelte';
 import '@edulink/ui/styles';
 import { HYDRA_PUBLIC_URL, hydraAdmin, hydraEnabled } from '@/lib/hydra';
@@ -13,6 +14,8 @@ import { AT_COOKIE, RT_COOKIE, SD_COOKIE } from '@/lib/gql/server';
 import { AUTH_SRC_COOKIE, AUTH_SURFACE_COOKIE, HYDRA_EXP_COOKIE } from '@/lib/hydra';
 
 const challenge = Astro.url.searchParams.get('logout_challenge') ?? '';
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'auth-hydra-logout');
 
 async function clearLocalSession() {
   Astro.cookies.delete(AT_COOKIE, { path: '/' });
@@ -49,13 +52,13 @@ if (challenge && hydraEnabled) {
   }
 }
 ---
-<TenantShell title="Keluar" tenantName="EduLink">
+<TenantShell title={STR.shellTitle} tenantName="EduLink">
   <main class="mx-auto flex min-h-[80dvh] w-full max-w-md flex-col items-center justify-center px-4 py-10 sm:px-6">
-    <div class="w-full rounded-xl border border-neutral-200 bg-neutral-0 p-6 text-center shadow-sm sm:p-8">
-      <h1 class="text-xl font-semibold text-neutral-900">Keluar dari EduLink?</h1>
-      <p class="mt-2 text-sm text-neutral-500">Sesi aplikasi di browser ini akan diakhiri.</p>
+    <div class="w-full rounded-xl border border-neutral-200 bg-neutral-0 p-6 text-center sm:p-8">
+      <h1 class="text-xl font-semibold text-neutral-900">{STR.heading}</h1>
+      <p class="mt-2 text-sm text-neutral-500">{STR.text}</p>
       <form method="POST" action="/api/auth/logout" class="mt-6">
-        <Button type="submit" variant="danger" fullWidth>Keluar</Button>
+        <Button type="submit" variant="danger" fullWidth>{STR.signOutButton}</Button>
       </form>
     </div>
   </main>

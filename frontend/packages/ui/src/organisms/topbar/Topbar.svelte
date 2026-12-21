@@ -22,6 +22,7 @@
   import ReportsPanel from '../reports-panel/ReportsPanel.svelte';
   import CommandPalette from '../command-palette/CommandPalette.svelte';
 
+  import { chromeStrings } from '../../i18n';
   import type { TopbarProps } from './topbar.types';
   import type { NotificationItem } from '../notification-panel/notification-panel.types';
   import type { MessageThread } from '../message-panel/message-panel.types';
@@ -45,13 +46,13 @@
   let dark = $state(false);
   let currentYear = $state(academicYear);
   let currentLocale = $state<'id' | 'en'>(locale);
+  const chrome = $derived(chromeStrings(currentLocale));
 
   // Panel Popover States
   let notifOpen = $state(false);
   let msgOpen = $state(false);
   let reportsOpen = $state(false);
   let searchModalOpen = $state(false);
-  let toggleButtonEl = $state<HTMLButtonElement | null>(null);
 
   // Live Notifications State
   let notifications = $state<NotificationItem[]>([
@@ -142,58 +143,17 @@
 
   // Transisi tema: ripple lingkaran dari titik tombol (View Transition).
   // Satu momen animasi saja; tanpa View Transition/reduced-motion → instan.
-  let themeTransition: ViewTransition | null = null;
 
   function toggleTheme() {
-    const nextDark = !dark;
-    const applyTheme = () => {
-      dark = nextDark;
-      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-      document.documentElement.classList.toggle('dark', dark);
-      try {
-        localStorage.setItem('edulink-theme', dark ? 'dark' : 'light');
-      } catch {}
-      window.dispatchEvent(new CustomEvent('edulink:theme-changed', { detail: { dark } }));
-    };
-
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reducedMotion || !document.startViewTransition || themeTransition) {
-      applyTheme();
-      return;
-    }
-
-    const rect = toggleButtonEl?.getBoundingClientRect();
-    const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
-    const y = rect ? rect.top + rect.height / 2 : 0;
-    const startRadius = rect ? Math.max(rect.width, rect.height) / 2 : 24;
-    const endRadius =
-      Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)) + 40;
-
-    document.documentElement.classList.add('theme-transitioning');
-    themeTransition = document.startViewTransition(applyTheme);
-    themeTransition.ready
-      .then(() => {
-        document.documentElement.animate(
-          {
-            clipPath: [
-              `circle(${startRadius}px at ${x}px ${y}px)`,
-              `circle(${endRadius}px at ${x}px ${y}px)`,
-            ],
-          },
-          {
-            duration: 650,
-            easing: 'cubic-bezier(0.35, 0, 0.15, 1)',
-            pseudoElement: '::view-transition-new(root)',
-          },
-        );
-      })
-      .catch(() => {});
-    themeTransition.finished
-      .catch(() => {})
-      .finally(() => {
-        themeTransition = null;
-        document.documentElement.classList.remove('theme-transitioning');
-      });
+    // Terapkan langsung tanpa animasi clip-path view-transition: lapisan
+    // pseudo-element yang macet bisa memotong/memblok topbar setelah ganti tema.
+    dark = !dark;
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.classList.toggle('dark', dark);
+    try {
+      localStorage.setItem('edulink-theme', dark ? 'dark' : 'light');
+    } catch {}
+    window.dispatchEvent(new CustomEvent('edulink:theme-changed', { detail: { dark } }));
   }
 
   function toggleFullscreen() {
@@ -211,8 +171,11 @@
     try {
       localStorage.setItem('edulink-locale', nextLocale);
     } catch {}
+    // Cookie agar SSR (nav + seluruh teks halaman) ikut berubah bahasa.
+    document.cookie = `edulink-locale=${nextLocale}; path=/; max-age=${60 * 60 * 24 * 365}; SameSite=Lax`;
     onLocaleChange?.(nextLocale);
     window.dispatchEvent(new CustomEvent('edulink:locale-changed', { detail: { locale: nextLocale } }));
+    window.location.reload();
   }
 </script>
 
@@ -236,7 +199,7 @@
             if (onMenuClick) onMenuClick();
             else window.dispatchEvent(new CustomEvent('edulink:nav-toggle'));
           }}
-          aria-label="Toggle Navigation"
+          aria-label={chrome.toggleNavigation}
           class="inline-flex size-9 items-center justify-center rounded-md border border-neutral-200 bg-neutral-0 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 md:hidden cursor-pointer shrink-0"
         >
           <Bars3 class="size-5" />
@@ -247,20 +210,21 @@
         <button
           type="button"
           onclick={() => (searchModalOpen = true)}
-          aria-label="Buka pencarian global (⌘K)"
+          aria-label={chrome.openSearch}
           class="group relative flex h-9 w-full items-center justify-between rounded-lg border border-neutral-200 bg-neutral-50/75 pl-9 pr-2.5 text-xs text-neutral-400 transition-colors hover:border-brand-500 hover:bg-neutral-0 hover:text-neutral-700 focus:border-brand-500 focus:bg-neutral-0 focus:outline-hidden cursor-pointer"
         >
           <div class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400 group-hover:text-brand-600 transition-colors">
             <MagnifyingGlass class="size-4" />
           </div>
-          <span class="truncate pr-2 text-left">{search.placeholder ?? 'Cari di sistem…'}</span>
-          <div class="pointer-events-none rounded-sm border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 text-3xs font-semibold text-neutral-400 shadow-2xs group-hover:border-neutral-300">
+          <span class="truncate pr-2 text-left">{search.placeholder ?? chrome.searchPlaceholder}</span>
+          <div class="pointer-events-none rounded-sm border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 text-3xs font-semibold text-neutral-400 group-hover:border-neutral-300">
             {search.hint ?? '⌘K'}
           </div>
         </button>
 
         <CommandPalette
           bind:open={searchModalOpen}
+          locale={currentLocale}
           placeholder={search.placeholder}
           items={search.items}
           onselect={search.onSelect}
@@ -321,11 +285,10 @@
       <!-- 3. Theme Toggle (Sun / Moon) — ripple lingkaran dari tombol -->
       {#if showThemeToggle}
         <button
-          bind:this={toggleButtonEl}
           type="button"
           onclick={toggleTheme}
-          aria-label={dark ? 'Switch to Light mode' : 'Switch to Dark mode'}
-          title={dark ? 'Light mode' : 'Dark mode'}
+          aria-label={dark ? chrome.switchToLight : chrome.switchToDark}
+          title={dark ? chrome.lightMode : chrome.darkMode}
           class="relative inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-0 text-neutral-600 transition-all hover:bg-neutral-50 hover:text-neutral-900 cursor-pointer active:scale-95"
         >
           <span class="inline-flex">
@@ -347,10 +310,10 @@
             msgOpen = false;
             reportsOpen = false;
           }}
-          aria-label={unreadNotifsCount > 0 ? `${unreadNotifsCount} unread notifications` : 'Notifications'}
+          aria-label={unreadNotifsCount > 0 ? `${unreadNotifsCount} ${chrome.unreadNotifications}` : chrome.notifications}
           aria-haspopup="dialog"
           aria-expanded={notifOpen}
-          title="Notifications"
+          title={chrome.notifications}
           class={[
             'relative inline-flex size-9 shrink-0 items-center justify-center rounded-md border transition-colors cursor-pointer',
             notifOpen
@@ -381,10 +344,10 @@
             notifOpen = false;
             reportsOpen = false;
           }}
-          aria-label={unreadMessagesCount > 0 ? `${unreadMessagesCount} unread messages` : 'Messages'}
+          aria-label={unreadMessagesCount > 0 ? `${unreadMessagesCount} ${chrome.unreadMessages}` : chrome.messages}
           aria-haspopup="dialog"
           aria-expanded={msgOpen}
-          title="Messages"
+          title={chrome.messages}
           class={[
             'relative inline-flex size-9 shrink-0 items-center justify-center rounded-md border transition-colors cursor-pointer',
             msgOpen
@@ -415,10 +378,10 @@
             notifOpen = false;
             msgOpen = false;
           }}
-          aria-label="Reports & Analytics"
+          aria-label={chrome.reports}
           aria-haspopup="dialog"
           aria-expanded={reportsOpen}
-          title="Reports & Analytics"
+          title={chrome.reports}
           class={[
             'inline-flex size-9 shrink-0 items-center justify-center rounded-md border transition-colors cursor-pointer',
             reportsOpen
@@ -437,8 +400,8 @@
         <button
           type="button"
           onclick={toggleFullscreen}
-          aria-label="Toggle Fullscreen"
-          title="Fullscreen"
+          aria-label={chrome.fullscreen}
+          title={chrome.fullscreen}
           class="hidden md:inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-neutral-200 bg-neutral-0 text-neutral-600 transition-colors hover:bg-neutral-50 hover:text-neutral-900 cursor-pointer"
         >
           <ArrowsPointingOut class="size-4.5" />

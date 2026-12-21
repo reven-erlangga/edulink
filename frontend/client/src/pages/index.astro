@@ -11,7 +11,8 @@ import StatCard from '@edulink/ui/molecules/StatCard.svelte';
 import TextField from '@edulink/ui/molecules/TextField.svelte';
 import Button from '@edulink/ui/atoms/Button.svelte';
 import NavCard from '@edulink/ui/molecules/nav-card/NavCard.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
+import { t as adminT } from '@/lib/i18n';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
@@ -30,7 +31,8 @@ const firstRole = roles.includes('owner') || roles.includes('admin') || roles.in
   : roles.includes('parent') ? 'parent'
   : roles.includes('student') ? 'student'
   : 'school_admin';
-const nav = navForRole(firstRole);
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
+const locale = Astro.locals.locale ?? 'id';
 const displayRole = roles.join(', ') || 'user';
 
 const sumRes = await gql<{ dashboardSummary: { totalStudents: number; totalTeachers: number; totalClasses: number; totalSchools: number; unpaidBillsCount: number; unpaidBillsTotal: number; unreadNotifications: number } }>(
@@ -58,60 +60,60 @@ if (firstRole === 'parent') {
 }
 const q = Astro.url.searchParams.get('q') ?? '';
 ---
-<DashboardShell title="Dashboard" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/" navSections={nav.sections} mobileNav={nav.mobile} user={{ name: displayRole, role: displayRole }} manifestHref="/manifests/admin.webmanifest" pwaScript>
+<DashboardShell title={adminT(locale, 'dashboardTitle')} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/" navSections={nav.sections} mobileNav={nav.mobile} user={{ name: displayRole, role: displayRole }} manifestHref="/manifests/admin.webmanifest" pwaScript>
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="Dashboard" crumbs={[{ label: 'Dashboard' }]} />
-    <section class="relative mt-3 overflow-hidden rounded-2xl bg-brand-600 px-5 py-5 text-white shadow-sm sm:px-6" aria-label="Ringkasan sesi">
+    <PageHeader title={adminT(locale, 'dashboardTitle')} crumbs={[{ label: adminT(locale, 'dashboardTitle') }]} />
+    <section class="relative mt-3 overflow-hidden rounded-2xl bg-brand-600 px-5 py-5 text-white shadow-sm sm:px-6" aria-label={adminT(locale, 'sessionSummary')}>
       <div class="absolute -right-10 -top-16 size-48 rounded-full bg-white/10" aria-hidden="true"></div>
       <div class="absolute -bottom-20 right-16 size-40 rounded-full bg-white/10" aria-hidden="true"></div>
-      <p class="relative text-xs font-semibold uppercase tracking-widest text-white/80">Masuk sebagai</p>
+      <p class="relative text-xs font-semibold uppercase tracking-widest text-white/80">{adminT(locale, 'signedInAs')}</p>
       <p class="relative mt-1 text-lg font-bold capitalize">{displayRole}</p>
-      <p class="relative mt-1 max-w-md text-sm text-white/85">Angka di bawah selalu membawa periodenya — tidak ada angka yatim (US-60 AC5).</p>
+      <p class="relative mt-1 max-w-md text-sm text-white/85">{adminT(locale, 'periodNote')}</p>
       {sum && (
         <div class="relative mt-4 flex flex-wrap gap-2 text-xs font-semibold">
-          <span class="rounded-full bg-white px-3 py-1.5 text-brand-700">{sum.totalStudents} siswa</span>
-          <span class="rounded-full bg-white/15 px-3 py-1.5 ring-1 ring-white/40">{sum.totalTeachers} guru aktif</span>
-          <span class="rounded-full bg-white/15 px-3 py-1.5 ring-1 ring-white/40">{sum.totalClasses} kelas</span>
-          <span class="rounded-full bg-white/15 px-3 py-1.5 ring-1 ring-white/40">{sum.unpaidBillsCount} tagihan belum lunas</span>
+          <span class="rounded-full bg-white px-3 py-1.5 text-brand-700">{sum.totalStudents} {adminT(locale, 'studentsSuffix')}</span>
+          <span class="rounded-full bg-white/15 px-3 py-1.5 ring-1 ring-white/40">{sum.totalTeachers} {adminT(locale, 'teachersSuffix')}</span>
+          <span class="rounded-full bg-white/15 px-3 py-1.5 ring-1 ring-white/40">{sum.totalClasses} {adminT(locale, 'classesSuffix')}</span>
+          <span class="rounded-full bg-white/15 px-3 py-1.5 ring-1 ring-white/40">{sum.unpaidBillsCount} {adminT(locale, 'unpaidSuffix')}</span>
         </div>
       )}
     </section>
 
     <form method="GET" action="/search" class="mt-4 flex items-end gap-2">
-      <TextField type="search" name="q" value={q} label="Cari" placeholder="Search students, classes, subjects… (US-61)" class="min-w-0 flex-1" />
-      <Button type="submit" variant="outline">Search</Button>
+      <TextField type="search" name="q" value={q} label={adminT(locale, 'searchLabel')} placeholder={adminT(locale, 'searchPlaceholder')} class="min-w-0 flex-1" />
+      <Button type="submit" variant="outline">{adminT(locale, 'searchButton')}</Button>
     </form>
 
     {sum && (
       <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard label="Students (all time)" value={sum.totalStudents} iconName="students" />
-        <StatCard label="Teachers (active)" value={sum.totalTeachers} iconName="teachers" accent="success" />
-        <StatCard label="Classes (all time)" value={sum.totalClasses} iconName="classes" accent="info" />
-        <StatCard label="Unpaid bills (now)" value={sum.unpaidBillsCount} iconName="billing" accent="warning" deltaLabel={`Rp ${sum.unpaidBillsTotal.toLocaleString('id-ID')}`} />
+        <StatCard label={adminT(locale, 'statStudents')} value={sum.totalStudents} iconName="students" />
+        <StatCard label={adminT(locale, 'statTeachers')} value={sum.totalTeachers} iconName="teachers" accent="success" />
+        <StatCard label={adminT(locale, 'statClasses')} value={sum.totalClasses} iconName="classes" accent="info" />
+        <StatCard label={adminT(locale, 'statUnpaid')} value={sum.unpaidBillsCount} iconName="billing" accent="warning" deltaLabel={`Rp ${sum.unpaidBillsTotal.toLocaleString('id-ID')}`} />
       </div>
     )}
 
     {teacher && (
       <>
         <section class="mt-6 rounded-xl border bg-neutral-0 p-6">
-          <h2 class="text-sm font-bold">Today's classes</h2>
+          <h2 class="text-sm font-bold">{adminT(locale, 'todaysClasses')}</h2>
           <ul class="mt-2 space-y-1 text-sm">
             {teacher.today_classes.map((c) => <li>{c.start}–{c.end} · {c.class}{c.room ? ` · ${c.room}` : ''}</li>)}
-            {teacher.today_classes.length === 0 && <li class="text-neutral-500">No classes today.</li>}
+            {teacher.today_classes.length === 0 && <li class="text-neutral-500">{adminT(locale, 'noClassesToday')}</li>}
           </ul>
         </section>
         <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-          <h2 class="text-sm font-bold">Unsubmitted attendance</h2>
+          <h2 class="text-sm font-bold">{adminT(locale, 'unsubmittedAttendance')}</h2>
           <ul class="mt-2 space-y-1 text-sm">
             {teacher.draft_sessions.map((s) => <li><a class="underline" href={`/attendance?sessionId=${s.id}`}>{s.class} · {s.date}</a></li>)}
-            {teacher.draft_sessions.length === 0 && <li class="text-neutral-500">All caught up.</li>}
+            {teacher.draft_sessions.length === 0 && <li class="text-neutral-500">{adminT(locale, 'allCaughtUp')}</li>}
           </ul>
         </section>
         <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-          <h2 class="text-sm font-bold">Pending grading</h2>
+          <h2 class="text-sm font-bold">{adminT(locale, 'pendingGrading')}</h2>
           <ul class="mt-2 space-y-1 text-sm">
-            {teacher.pending_grading.map((p) => <li><a class="underline" href={`/grades?assessmentId=${p.id}`}>{p.title} · {p.class}</a> — {p.graded}/{p.students} scored</li>)}
-            {teacher.pending_grading.length === 0 && <li class="text-neutral-500">Nothing waiting.</li>}
+            {teacher.pending_grading.map((p) => <li><a class="underline" href={`/grades?assessmentId=${p.id}`}>{p.title} · {p.class}</a> — {p.graded}/{p.students} {adminT(locale, 'scored')}</li>)}
+            {teacher.pending_grading.length === 0 && <li class="text-neutral-500">{adminT(locale, 'nothingWaiting')}</li>}
           </ul>
         </section>
       </>
@@ -120,24 +122,24 @@ const q = Astro.url.searchParams.get('q') ?? '';
     {student && (
       <>
         <section class="mt-6 rounded-xl border bg-neutral-0 p-6">
-          <h2 class="text-sm font-bold">Today's schedule</h2>
+          <h2 class="text-sm font-bold">{adminT(locale, 'todaysSchedule')}</h2>
           <ul class="mt-2 space-y-1 text-sm">
             {student.schedule_today.map((c) => <li>{c.start}–{c.end} · {c.subject}{c.room ? ` · ${c.room}` : ''}</li>)}
-            {student.schedule_today.length === 0 && <li class="text-neutral-500">No classes today.</li>}
+            {student.schedule_today.length === 0 && <li class="text-neutral-500">{adminT(locale, 'noClassesToday')}</li>}
           </ul>
         </section>
         <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-          <h2 class="text-sm font-bold">Latest scores</h2>
+          <h2 class="text-sm font-bold">{adminT(locale, 'latestScores')}</h2>
           <ul class="mt-2 space-y-1 text-sm">
             {student.recent_grades.map((g) => <li>{g.title}: <strong>{g.score}</strong></li>)}
-            {student.recent_grades.length === 0 && <li class="text-neutral-500">No scores yet.</li>}
+            {student.recent_grades.length === 0 && <li class="text-neutral-500">{adminT(locale, 'noScoresYet')}</li>}
           </ul>
         </section>
         <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-          <h2 class="text-sm font-bold">Unpaid bills</h2>
+          <h2 class="text-sm font-bold">{adminT(locale, 'unpaidBills')}</h2>
           <ul class="mt-2 space-y-1 text-sm">
-            {student.unpaid_bills.map((b) => <li>{b.title} — Rp {b.due.toLocaleString('en-US')} (due {b.due_date?.slice(0, 10) ?? '—'})</li>)}
-            {student.unpaid_bills.length === 0 && <li class="text-neutral-500">All clear.</li>}
+            {student.unpaid_bills.map((b) => <li>{b.title} — Rp {b.due.toLocaleString('en-US')} ({adminT(locale, 'dueOn')} {b.due_date?.slice(0, 10) ?? '—'})</li>)}
+            {student.unpaid_bills.length === 0 && <li class="text-neutral-500">{adminT(locale, 'allClear')}</li>}
           </ul>
         </section>
       </>
@@ -145,20 +147,20 @@ const q = Astro.url.searchParams.get('q') ?? '';
 
     {firstRole === 'parent' && (
       <section class="mt-6 rounded-xl border bg-neutral-0 p-6">
-        <h2 class="text-sm font-bold">My children</h2>
+        <h2 class="text-sm font-bold">{adminT(locale, 'myChildren')}</h2>
         <div class="mt-2 grid gap-3 sm:grid-cols-2">
           {kids.map((k) => <a href={`/parent/children/${k.id}`} class="rounded-lg border p-4 hover:border-brand-400"><p class="font-semibold">{k.fullName}</p><p class="font-mono text-sm text-neutral-500">{k.nis}</p></a>)}
-          {kids.length === 0 && <p class="text-sm text-neutral-500">No linked children.</p>}
+          {kids.length === 0 && <p class="text-sm text-neutral-500">{adminT(locale, 'noLinkedChildren')}</p>}
         </div>
       </section>
     )}
 
     {(firstRole === 'school_admin') && (
       <section class="mt-6 grid gap-3 sm:grid-cols-2">
-        <NavCard href="/students/import" title="Import students" iconName="upload" tone="brand" />
-        <NavCard href="/attendance/history" title="Attendance recap" iconName="attendance" tone="success" />
-        <NavCard href="/reports" title="Report cards" iconName="reports" tone="info" />
-        <NavCard href="/notifications" title="Notifications" iconName="bell" tone="warning" badge={sum && sum.unreadNotifications > 0 ? sum.unreadNotifications : undefined} />
+        <NavCard href="/students/import" title={adminT(locale, 'navCardImportStudents')} iconName="upload" tone="brand" />
+        <NavCard href="/attendance/history" title={adminT(locale, 'navCardAttendanceRecap')} iconName="attendance" tone="success" />
+        <NavCard href="/reports" title={adminT(locale, 'navCardReportCards')} iconName="reports" tone="info" />
+        <NavCard href="/notifications" title={adminT(locale, 'navCardNotifications')} iconName="bell" tone="warning" badge={sum && sum.unreadNotifications > 0 ? sum.unreadNotifications : undefined} />
       </section>
     )}
   </div>

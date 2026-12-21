@@ -1,13 +1,16 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('school_admin');
-const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'schedule-index');
+const MOCK_USER = { name: STR.adminUser, role: STR.adminUser };
 
 const Q = `query {
   classes { id name }
@@ -23,7 +26,7 @@ const classes = res.data?.classes ?? [];
 const subjects = res.data?.subjects ?? [];
 const teachers = res.data?.teachers ?? [];
 const slots = res.data?.timetableSlots ?? [];
-const dayNames = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const dayNames = [STR.day0, STR.day1, STR.day2, STR.day3, STR.day4, STR.day5, STR.day6];
 const err = Astro.url.searchParams.get('error') ?? '';
 const filterClass = Astro.url.searchParams.get('class') ?? '';
 const classNameOf = (id: string) => classes.find((c: any) => c.id === id)?.name ?? id.slice(0, 8);
@@ -32,24 +35,24 @@ const teacherNameOf = (id: string | null) => id ? (teachers.find((t: any) => (t.
 const shown = filterClass ? slots.filter((s: any) => s.classId === filterClass) : slots;
 ---
 
-<DashboardShell title="Schedule" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/schedule" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/schedule" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="Class Schedule" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Schedule' }]} />
-    <p class="mt-2 text-sm text-neutral-500">Class/teacher/room conflicts are rejected automatically. Teachers over 24 periods/week only get a warning (US-25).</p>
-    {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err === 'CONFLICT' ? 'Schedule conflict (class/teacher/room) at that time.' : err}</p>}
+    <PageHeader title={STR.pageTitle} crumbs={[{ label: STR.crumbDashboard, href: '/' }, { label: STR.title }]} />
+    <p class="mt-2 text-sm text-neutral-500">{STR.desc}</p>
+    {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err === 'CONFLICT' ? STR.conflict : err}</p>}
 
     <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
-      <h2 class="text-sm font-bold">Create Time Slot</h2>
+      <h2 class="text-sm font-bold">{STR.createSlot}</h2>
       <form method="POST" action="/api/schedule/create" class="mt-3 grid gap-3 sm:grid-cols-2">
         <select name="classId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
           {classes.map((c: any) => <option value={c.id}>{c.name}</option>)}
         </select>
         <select name="subjectId" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
-          <option value="">- Subject -</option>
+          <option value="">{STR.subjectOption}</option>
           {subjects.map((s: any) => <option value={s.id}>{s.code} - {s.name}</option>)}
         </select>
         <select name="teacherId" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
-          <option value="">- Teacher -</option>
+          <option value="">{STR.teacherOption}</option>
           {teachers.map((t: any) => <option value={t.id}>{t.fullName}</option>)}
         </select>
         <select name="dayOfWeek" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
@@ -57,17 +60,17 @@ const shown = filterClass ? slots.filter((s: any) => s.classId === filterClass) 
         </select>
         <input name="startTime" placeholder="07:00" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
         <input name="endTime" placeholder="08:30" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <input name="room" placeholder="Room" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Create</button>
+        <input name="room" placeholder={STR.roomPlaceholder} class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.create}</button>
       </form>
     </section>
 
     <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
       <div class="flex items-center justify-between">
-        <h2 class="text-sm font-bold">Schedule list ({shown.length})</h2>
+        <h2 class="text-sm font-bold">{STR.scheduleList} ({shown.length})</h2>
         <form method="GET" class="flex gap-2">
           <select name="class" class="rounded-lg border px-3 py-1.5 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" onchange="this.form.submit()">
-            <option value="">All classes</option>
+            <option value="">{STR.allClasses}</option>
             {classes.map((c: any) => <option value={c.id} selected={c.id === filterClass}>{c.name}</option>)}
           </select>
         </form>
@@ -78,12 +81,12 @@ const shown = filterClass ? slots.filter((s: any) => s.classId === filterClass) 
             {dayNames[s.dayOfWeek]} {String(s.startTime).slice(0,5)}–{String(s.endTime).slice(0,5)} · {classNameOf(s.classId)} · {subjNameOf(s.subjectId)} · {teacherNameOf(s.teacherId)}{s.room ? ` · ${s.room}` : ''}
             <form method="POST" action="/api/schedule/delete" style="display:inline">
               <input type="hidden" name="slotId" value={s.id} />
-              <button type="submit" class="ml-2 text-xs text-danger-600">Delete</button>
+              <button type="submit" class="ml-2 text-xs text-danger-600">{STR.delete}</button>
             </form>
           </li>
         ))}
       </ul>
-      {shown.length === 0 && <p class="text-sm text-neutral-500">No schedule entries for this filter.</p>}
+      {shown.length === 0 && <p class="text-sm text-neutral-500">{STR.noEntries}</p>}
     </section>
   </div>
 </DashboardShell>

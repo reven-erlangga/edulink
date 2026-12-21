@@ -8,6 +8,7 @@
   import { onMount } from 'svelte';
   import { fly, fade } from 'svelte/transition';
   import SearchField from '../../molecules/SearchField.svelte';
+  import { chromeStrings } from '../../i18n';
   import Pagination from '../../molecules/Pagination.svelte';
   import DropdownPanel from '../../molecules/DropdownPanel.svelte';
   import FilterPanelMenu from '../../molecules/FilterPanelMenu.svelte';
@@ -24,22 +25,31 @@
   import type { DataGridProps } from './data-grid.types';
 
   let {
+    locale = 'id',
     title,
     items,
     dateRange,
-    searchPlaceholder = 'Search…',
+    searchPlaceholder,
     searchKeys = ['title', 'subtitle', 'code'],
-    sortOptions = [
-      { label: 'Sort By A-Z', key: 'title', direction: 'asc' },
-      { label: 'Sort By Z-A', key: 'title', direction: 'desc' },
-    ],
+    sortOptions,
     filterGroups = [],
     pageSize = 12,
     viewMode = 'grid',
-    emptyMessage = 'No data found.',
-    emptyHint = 'Try adjusting your search query or reset filters.',
+    emptyMessage,
+    emptyHint,
     class: className = '',
   }: DataGridProps = $props();
+
+  const chrome = $derived(chromeStrings(locale));
+  const effSearchPlaceholder = $derived(searchPlaceholder ?? chrome.searchGeneric);
+  const effEmptyMessage = $derived(emptyMessage ?? chrome.noDataFound);
+  const effEmptyHint = $derived(emptyHint ?? chrome.emptyHintGrid);
+  const effSortOptions = $derived(
+    sortOptions ?? [
+      { label: chrome.sortAz, key: 'title', direction: 'asc' as const },
+      { label: chrome.sortZa, key: 'title', direction: 'desc' as const },
+    ],
+  );
 
   let query = $state('');
   let currentSort = $state('');
@@ -61,8 +71,8 @@
 
   // Sync initial sort & viewMode
   $effect(() => {
-    if (!currentSort && sortOptions.length > 0) {
-      currentSort = `${sortOptions[0]!.key}:${sortOptions[0]!.direction ?? 'asc'}`;
+    if (!currentSort && effSortOptions.length > 0) {
+      currentSort = `${effSortOptions[0]!.key}:${effSortOptions[0]!.direction ?? 'asc'}`;
     }
   });
 
@@ -200,7 +210,7 @@
     <div
       role="status"
       aria-live="polite"
-      class="flex items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-xs font-semibold text-brand-900 shadow-sm transition-all"
+      class="flex items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-xs font-semibold text-brand-900 transition-all"
     >
       <div class="flex items-center gap-2">
         <CheckCircle class="size-4.5 text-brand-600 shrink-0" />
@@ -219,13 +229,13 @@
 
   <!-- Toolbar Atas: Search Fleksibel Lebar & Control Bar Custom Panel View -->
   <div
-    class="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-neutral-0 p-4 shadow-2xs md:flex-row md:items-center md:justify-between"
+    class="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-neutral-0 p-4 md:flex-row md:items-center md:justify-between"
   >
     <!-- Search Bar Melebar (Judul dihilangkan agar search leluasa) -->
     <div class="w-full flex-1 max-w-sm sm:max-w-md lg:max-w-xl">
       <SearchField
         bind:value={query}
-        placeholder={searchPlaceholder}
+        placeholder={effSearchPlaceholder}
         onSearch={(val) => (query = val)}
       />
     </div>
@@ -255,9 +265,9 @@
       {/if}
 
       <!-- Sort Panel Dropdown -->
-      {#if sortOptions.length > 0}
+      {#if effSortOptions.length > 0}
         <DropdownPanel
-          options={sortOptions.map((s) => ({
+          options={effSortOptions.map((s) => ({
             value: `${s.key}:${s.direction ?? 'asc'}`,
             label: s.label,
           }))}
@@ -272,7 +282,7 @@
       {/if}
 
       <!-- View Switcher (List vs Grid) -->
-      <div class="inline-flex h-9 items-center rounded-md border border-neutral-200 bg-neutral-50/80 p-0.5 shadow-2xs">
+      <div class="inline-flex h-9 items-center rounded-md border border-neutral-200 bg-neutral-50/80 p-0.5">
         <button
           type="button"
           onclick={() => (currentView = 'list')}
@@ -317,15 +327,15 @@
         >
           <MagnifyingGlass class="size-6" />
         </div>
-        <h3 class="mt-3 text-sm font-semibold text-neutral-800">{emptyMessage}</h3>
-        <p class="mt-1 text-xs text-neutral-400">{emptyHint}</p>
+        <h3 class="mt-3 text-sm font-semibold text-neutral-800">{effEmptyMessage}</h3>
+        <p class="mt-1 text-xs text-neutral-400">{effEmptyHint}</p>
         {#if activeFilterCount > 0 || query}
           <button
             type="button"
             onclick={resetAllFilters}
             class="mt-4 inline-flex h-8 items-center rounded-md bg-neutral-100 px-3 text-xs font-semibold text-neutral-800 transition-colors hover:bg-neutral-200 cursor-pointer"
           >
-            Reset Filters & Search
+            {chrome.resetFilters}
           </button>
         {/if}
       </div>
@@ -414,6 +424,7 @@
         bind:page
         totalItems={sortedItems.length}
         {pageSize}
+        {locale}
       />
     </div>
   {/if}
@@ -421,7 +432,7 @@
   <!-- Modal Konfigurasi Export PDF / Excel -->
   <ExportModal
     bind:open={exportModalOpen}
-    entityName={title ?? 'Records'}
+    entityName={title ?? (locale === 'en' ? 'Records' : 'Data')}
     totalCount={sortedItems.length}
     pageCount={paginatedItems.length}
     onExport={handleExecuteExport}

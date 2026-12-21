@@ -1,13 +1,16 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('school_admin');
-const USER = { name: 'School Admin', role: 'School Admin' };
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'admissions-index');
+const USER = { name: STR.adminUser, role: STR.adminUser };
 
 const Q = `query { ppdbApplications { id registrationNo fullName nisn parentName parentPhone previousSchool targetGrade status createdAt } }`;
 const res = await gql<{ ppdbApplications?: any[] }>(Q, undefined, accessToken ?? undefined);
@@ -17,21 +20,21 @@ if (!res.data && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
 const apps = res.data?.ppdbApplications ?? [];
 ---
 
-<DashboardShell title="Admissions" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/admissions" navSections={nav.sections} mobileNav={nav.mobile} user={USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/admissions" navSections={nav.sections} mobileNav={nav.mobile} user={USER}>
   <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="New Student Admissions" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Admissions' }]} />
+    <PageHeader title={STR.pageTitle} crumbs={[{ label: STR.crumbDashboard, href: '/' }, { label: STR.title }]} />
 
     <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
-      <h2 class="text-sm font-bold text-neutral-900">Applicants</h2>
+      <h2 class="text-sm font-bold text-neutral-900">{STR.applicants}</h2>
       <div class="mt-3 overflow-x-auto">
         <table class="w-full text-left text-sm">
           <thead>
             <tr class="border-b border-neutral-200 text-xs text-neutral-500">
-              <th class="py-2 pr-4">Reg. No.</th>
-              <th class="py-2 pr-4">Full Name</th>
-              <th class="py-2 pr-4">Parent / Phone</th>
-              <th class="py-2 pr-4">Previous School</th>
-              <th class="py-2">Status</th>
+              <th class="py-2 pr-4">{STR.thRegNo}</th>
+              <th class="py-2 pr-4">{STR.thFullName}</th>
+              <th class="py-2 pr-4">{STR.thParentPhone}</th>
+              <th class="py-2 pr-4">{STR.thPrevSchool}</th>
+              <th class="py-2">{STR.thStatus}</th>
             </tr>
           </thead>
           <tbody>
@@ -49,7 +52,7 @@ const apps = res.data?.ppdbApplications ?? [];
           </tbody>
         </table>
       </div>
-      {apps.length === 0 && <p class="mt-3 text-sm text-neutral-500">No applicants yet.</p>}
+      {apps.length === 0 && <p class="mt-3 text-sm text-neutral-500">{STR.noApplicants}</p>}
     </section>
   </div>
 </DashboardShell>

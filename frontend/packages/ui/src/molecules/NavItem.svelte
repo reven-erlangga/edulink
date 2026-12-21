@@ -52,7 +52,7 @@
     'flex items-center rounded-lg text-xs font-medium transition-colors duration-(--duration-fast)',
     collapsed ? 'h-10 w-10 justify-center' : nested ? 'h-8 w-full pl-2' : 'h-10 w-full px-2.5 gap-2.5',
     active
-      ? 'bg-brand-50 text-brand-700 font-semibold'
+      ? 'bg-brand-50 text-brand-700 font-semibold dark:bg-brand-950 dark:text-brand-200'
       : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900',
   ]);
 
@@ -66,7 +66,7 @@
         ? 'size-7'
         : 'size-7',
     active
-      ? 'border-brand-200 bg-neutral-0 text-brand-700'
+      ? 'border-brand-200 bg-neutral-0 text-brand-700 dark:border-brand-800 dark:bg-brand-900 dark:text-brand-200'
       : 'border-neutral-200 bg-neutral-0 text-neutral-500',
   ]);
 </script>
@@ -95,7 +95,9 @@
       <span
         class={[
           'rounded-full px-1.5 py-0.5 text-2xs font-semibold tabular',
-          active ? 'bg-brand-100 text-brand-700' : 'bg-neutral-100 text-neutral-600',
+          active
+            ? 'bg-brand-100 text-brand-700 dark:bg-brand-900 dark:text-brand-200'
+            : 'bg-neutral-100 text-neutral-600',
         ]}
       >
         {badge}

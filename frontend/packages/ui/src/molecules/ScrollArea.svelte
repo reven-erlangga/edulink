@@ -15,27 +15,43 @@
   interface Props {
     /** Label aksesibilitas region navigasi */
     label: string;
+    /**
+     * Elemen yang BENAR-BENAR scroll (viewport OverlayScrollbars bila sudah
+     * terpasang, elemen ini sebelum itu). Pemanggil wajib membaca/menulis
+     * scrollTop dari sini — menulis ke elemen luar tidak berpengaruh.
+     */
+    viewport?: HTMLElement;
     children: Snippet;
     class?: ClassValue;
   }
 
-  let { label, children, class: className = '' }: Props = $props();
+  let { label, viewport = $bindable(undefined), children, class: className = '' }: Props = $props();
 
   let el: HTMLElement | undefined = undefined;
 
   onMount(() => {
     if (!el) return;
-    const instance = OverlayScrollbars(
-      el,
-      {
+    viewport = el;
+    let instance: ReturnType<typeof OverlayScrollbars> | undefined;
+    try {
+      instance = OverlayScrollbars(el, {
         scrollbars: {
           theme: 'os-theme-dark',
           autoHide: 'scroll',
           autoHideDelay: 600,
         },
-      },
-    );
-    return () => instance.destroy();
+      });
+      viewport = instance.elements().viewport as HTMLElement;
+    } catch {
+      // Engine tanpa dukungan OS penuh (mis. browser ringan): konstruktor bisa
+      // terlanjur membuat .os-viewport sebelum gagal — pakai elemen yang benar-
+      // benar scroll bila ada, jika tidak scroll native elemen ini.
+      viewport = el.querySelector<HTMLElement>('.os-viewport') ?? el;
+    }
+    return () => {
+      instance?.destroy();
+      viewport = undefined;
+    };
   });
 </script>
 

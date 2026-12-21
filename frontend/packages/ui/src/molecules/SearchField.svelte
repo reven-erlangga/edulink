@@ -68,7 +68,7 @@
 
   {#if hint && !value}
     <kbd
-      class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden rounded-sm border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 text-3xs font-semibold text-neutral-400 shadow-2xs sm:block"
+      class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden rounded-sm border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 text-3xs font-semibold text-neutral-400 sm:block"
       aria-hidden="true"
     >
       {hint}

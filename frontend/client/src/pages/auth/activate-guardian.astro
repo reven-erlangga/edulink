@@ -1,28 +1,31 @@
 ---
 import TenantShell from '@edulink/ui/templates/TenantShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import Button from '@edulink/ui/atoms/Button.svelte';
 import TextField from '@edulink/ui/molecules/TextField.svelte';
 import '@edulink/ui/styles';
 const err = Astro.url.searchParams.get('error') ?? '';
 const ok = Astro.url.searchParams.get('ok') ?? '';
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'auth-activate-guardian');
 ---
-<TenantShell title="Guardian Activation" tenantName="EduLink">
+<TenantShell title={STR.shellTitle} tenantName="EduLink">
   <main class="mx-auto max-w-md px-4 py-10">
-    <h1 class="text-xl font-semibold">Parent / Guardian Activation</h1>
-    <p class="mt-1 text-sm text-neutral-500">Enter the code from admin + email + password. Required consent must be checked (PDP law).</p>
+    <h1 class="text-xl font-semibold">{STR.heading}</h1>
+    <p class="mt-1 text-sm text-neutral-500">{STR.intro}</p>
     {err && <div role="alert" class="mt-3 rounded-md bg-danger-50 border border-danger-200 px-3 py-2 text-sm text-danger-600">{err}</div>}
-    {ok && <p class="mt-3 rounded-md bg-emerald-50 border px-3 py-2 text-sm">Activated! <a class="underline" href="/auth/login">Sign in</a>.</p>}
+    {ok && <p class="mt-3 rounded-md bg-emerald-50 border px-3 py-2 text-sm">{STR.activatedPrefix} <a class="underline" href="/auth/login">{STR.signInLink}</a>.</p>}
     <form method="POST" action="/api/auth/activate-code" class="mt-6 space-y-4">
-      <TextField label="School subdomain" name="subdomain" required />
-      <TextField label="Activation code" name="code" required inputClass="uppercase" />
-      <TextField label="Email" name="email" type="email" autocomplete="email" required />
-      <TextField label="Full name" name="fullName" type="text" autocomplete="name" />
-      <TextField label="Password (min 8)" name="password" type="password" autocomplete="new-password" required minlength={8} />
+      <TextField label={STR.subdomainLabel} name="subdomain" required />
+      <TextField label={STR.codeLabel} name="code" required inputClass="uppercase" />
+      <TextField label={STR.emailLabel} name="email" type="email" autocomplete="email" required />
+      <TextField label={STR.fullNameLabel} name="fullName" type="text" autocomplete="name" />
+      <TextField label={STR.passwordLabel} name="password" type="password" autocomplete="new-password" required minlength={8} />
       <label class="flex items-start gap-2 text-sm">
         <input type="checkbox" name="consent" value="parental_consent" required class="mt-1 size-4 shrink-0 accent-brand-600" />
-        <span>As guardian I <strong>consent</strong> to processing of my child's data for school services (policy v1, PDP law).</span>
+        <span>{STR.consentBefore} <strong>{STR.consentWord}</strong> {STR.consentAfter}</span>
       </label>
-      <Button type="submit" fullWidth>Activate</Button>
+      <Button type="submit" fullWidth>{STR.activateButton}</Button>
     </form>
   </main>
 </TenantShell>

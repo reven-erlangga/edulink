@@ -32,7 +32,7 @@
 </script>
 
 <div
-  class="group relative flex flex-col justify-between rounded-xl border border-neutral-200 bg-neutral-0 p-5 shadow-2xs transition-all duration-150 hover:border-neutral-300 hover:shadow-xs"
+  class="group relative flex flex-col justify-between rounded-xl border border-neutral-200 bg-neutral-0 p-5 transition-all duration-150 hover:border-neutral-300 hover:shadow-xs"
 >
   <!-- Baris Atas: Kode / NIS, Status Badge, dan Menu Kebab -->
   <div class="flex items-center justify-between gap-2">

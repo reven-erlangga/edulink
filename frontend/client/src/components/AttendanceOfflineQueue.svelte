@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">  import { pageStrings } from '@/lib/i18n';
+
   /**
    * AttendanceOfflineQueue — progressive enhancement for the SSR roll-call form.
    * Normal online submit stays zero-JS (plain POST). This island only:
@@ -14,11 +15,16 @@
     at: number;
   };
 
-  let {
-    sessionId,
-    schoolId,
-    formId = 'attendance-form',
-  }: { sessionId: string; schoolId: string; formId?: string } = $props();
+  interface Props {
+    sessionId: string;
+    schoolId: string;
+    formId?: string;
+    /** Bahasa UI komponen ('id' default — seluruh label dari kamus ini). */
+    locale?: 'id' | 'en';
+  }
+  let { sessionId, schoolId, formId = 'attendance-form', locale = 'id' }: Props = $props();
+
+  const STR = $derived(pageStrings(locale, 'comp-attendance-offline-queue'));
 
   let queued = $state(0);
   let flushing = $state(false);
@@ -87,19 +93,19 @@
     }
     saveQ(rest);
     flushing = false;
-    msg = rest.length ? `${rest.length} submission(s) still queued` : 'All queued attendance synced ✓';
+    msg = rest.length ? `${rest.length} ${STR.stillQueuedSuffix}` : STR.allSynced;
   }
 
   function queueNow() {
     const items = serializeForm();
     if (!items?.length) {
-      msg = 'Nothing to queue.';
+      msg = STR.nothingToQueue;
       return;
     }
     const q = loadQ();
     q.push({ schoolId, sessionId, key: crypto.randomUUID(), items, at: Date.now() });
     saveQ(q);
-    msg = `Saved offline (${q.length} queued). Syncs automatically when online.`;
+    msg = `${STR.savedOffline} (${q.length} ${STR.queuedWord}). ${STR.syncsWhenOnline}`;
   }
 
   $effect(() => {
@@ -124,15 +130,15 @@
 <div class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm">
   <span class="text-neutral-500">
     {#if typeof navigator !== 'undefined' && !navigator.onLine}
-      Offline — submits will be queued.
+      {STR.offlineLabel}
     {:else if queued > 0}
-      {queued} queued · {flushing ? 'syncing…' : 'will sync automatically'}
+      {queued} {STR.queuedWord} · {flushing ? STR.syncing : STR.willSync}
     {:else}
-      Offline-safe: queue works when the connection drops.
+      {STR.offlineSafe}
     {/if}
   </span>
   <button type="button" onclick={queueNow} class="rounded-lg border px-3 py-1.5 text-xs">
-    Save offline copy
+    {STR.saveOfflineCopy}
   </button>
   {#if msg}<span class="text-xs text-neutral-500">{msg}</span>{/if}
 </div>

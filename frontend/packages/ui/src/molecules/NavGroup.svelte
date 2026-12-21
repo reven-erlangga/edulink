@@ -41,7 +41,7 @@
 </script>
 
 <div class={['flex flex-col', className]}>
-  {#if !collapsed}
+  {#if !collapsed && label}
     <div class="px-2.5 pt-5 pb-1.5 first:pt-2">
       {#if collapsible}
         <button
@@ -64,7 +64,7 @@
       {/if}
     </div>
   {:else}
-    <div class="my-1 h-px bg-neutral-200" role="separator" aria-label={label}></div>
+    {#if label}<div class="my-1 h-px bg-neutral-200" role="separator" aria-label={label}></div>{/if}
   {/if}
 
   <!--

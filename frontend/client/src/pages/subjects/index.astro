@@ -1,13 +1,16 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('school_admin');
-const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'subjects-index');
+const MOCK_USER = { name: STR.adminUser, role: STR.adminUser };
 if (!accessToken) return Astro.redirect('/auth/login');
 const err = Astro.url.searchParams.get('error') ?? '';
 
@@ -16,34 +19,34 @@ const res = await gql<{ subjects: Array<{ id: string; code: string; name: string
 );
 const subjects = res.data?.subjects ?? [];
 ---
-<DashboardShell title="Subjects" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/subjects" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/subjects" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="Subjects" crumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Subjects' }]} />
-    <p class="mt-2 text-sm text-neutral-500">Codes are unique per foundation. Archive instead of deleting once used in classes or grading.</p>
+    <PageHeader title={STR.title} crumbs={[{ label: STR.crumbDashboard, href: '/' }, { label: STR.title }]} />
+    <p class="mt-2 text-sm text-neutral-500">{STR.note}</p>
     {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err}</p>}
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-      <h2 class="text-sm font-bold">Create subject</h2>
+      <h2 class="text-sm font-bold">{STR.createSubject}</h2>
       <form method="POST" action="/api/subjects/create" class="mt-3 grid gap-3 sm:grid-cols-3">
         <input name="code" placeholder="MATH" required class="rounded-lg border px-3 py-2 text-sm font-mono bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <input name="name" placeholder="Mathematics" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Create</button>
+        <input name="name" placeholder={STR.namePlaceholder} required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.create}</button>
       </form>
     </section>
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-      <h2 class="text-sm font-bold">List ({subjects.length})</h2>
+      <h2 class="text-sm font-bold">{STR.list} ({subjects.length})</h2>
       <ul class="mt-3 space-y-2">
         {subjects.map((s) => (
           <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
-            <span class="font-mono">{s.code}</span><span class="flex-1">{s.name} {s.isActive ? '' : '(archived)'}</span>
+            <span class="font-mono">{s.code}</span><span class="flex-1">{s.name} {s.isActive ? '' : STR.archivedSuffix}</span>
             <form method="POST" action="/api/subjects/update" class="flex items-center gap-2">
               <input type="hidden" name="subjectId" value={s.id} />
               <input type="hidden" name="isActive" value={s.isActive ? 'false' : 'true'} />
-              <button class="text-xs text-brand-600">{s.isActive ? 'Archive' : 'Activate'}</button>
+              <button class="text-xs text-brand-600">{s.isActive ? STR.archive : STR.activate}</button>
             </form>
           </li>
         ))}
       </ul>
-      {subjects.length === 0 && <p class="text-sm text-neutral-500">No subjects yet.</p>}
+      {subjects.length === 0 && <p class="text-sm text-neutral-500">{STR.noSubjects}</p>}
     </section>
   </div>
 </DashboardShell>

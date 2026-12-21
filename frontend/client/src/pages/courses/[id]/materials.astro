@@ -3,6 +3,7 @@
  * Page · Course Materials & Readings (Materi & Bahan Ajar).
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
 import Icon from '@edulink/ui/icons/Icon.svelte';
 import MaterialManager from '@/components/MaterialManager.svelte';
@@ -11,14 +12,16 @@ import { MOCK_LEARNING_MATERIALS, MOCK_COURSE_SYLLABUS } from '@/lib/mock/academ
 import { navForRole } from '@/lib/nav';
 
 const MOCK_USER = { name: 'Ratna Sari, M.Pd.', role: 'Guru Pengampu · Matematika' };
-const nav = navForRole('teacher');
+const nav = navForRole('teacher', Astro.locals.locale);
 const tenant = Astro.locals.tenant;
 const syllabus = MOCK_COURSE_SYLLABUS;
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'courses-id-materials');
 const materials = MOCK_LEARNING_MATERIALS;
 ---
 
 <DashboardShell
-  title={`Materi & Bahan Ajar · ${syllabus.courseName}`}
+  title={`${STR.shellTitle} · ${syllabus.courseName}`}
   tenantName={tenant?.name ?? 'SMP Nusantara Unggul'}
   tenant={tenant}
   activePath="/schedule"
@@ -28,8 +31,8 @@ const materials = MOCK_LEARNING_MATERIALS;
 >
   <div class="mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6">
     <PageHeader
-      title="Materi & Modul Bacaan KBM"
-      description={`${syllabus.courseName} · Teks Rangkuman, Tautan Referensi, & Status Publikasi`}
+      title={STR.title}
+      description={`${syllabus.courseName} · ${STR.descriptionSuffix}`}
     >
       <Fragment slot="actions">
         <div class="flex items-center gap-2">
@@ -38,14 +41,14 @@ const materials = MOCK_LEARNING_MATERIALS;
             class="bg-neutral-100 text-neutral-900 hover:bg-neutral-200 inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold transition-colors cursor-pointer"
           >
             <Icon name="calendar" size="sm" />
-            Kembali ke Silabus
+            {STR.backToSyllabus}
           </a>
           <a
             href="/assignments"
             class="bg-blue-600 text-white hover:bg-blue-700 inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
           >
             <Icon name="content" size="sm" />
-            Tugas Mapel
+            {STR.assignmentsLink}
           </a>
         </div>
       </Fragment>
@@ -57,6 +60,7 @@ const materials = MOCK_LEARNING_MATERIALS;
         courseName={syllabus.courseName}
         materials={materials}
         isTeacher={true}
+        locale={locale}
         client:load
       />
     </div>

@@ -1,12 +1,15 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('school_admin');
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'users-cards');
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
 const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
 
 const res = await gql<{ activationCodes: Array<{ code: string; role: string; status: string; targetNis: string | null; expiresAt: string | null }> }>(
@@ -17,20 +20,20 @@ if (!res.data?.activationCodes && res.errors?.[0]?.extensions?.code === 'UNAUTHE
 }
 const items = res.data?.activationCodes ?? [];
 ---
-<DashboardShell title="Activation Cards" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/users" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/users" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="Student/Guardian Activation Cards" crumbs={[{ label: 'Users', href: '/users' }, { label: 'Cards' }]} />
-    <p class="mt-2 text-sm text-neutral-500">EDU codes + 7-day validity (US-04 AC3). Print/copy to distribute. Students activate via NIS + code.</p>
+    <PageHeader title={STR.pageTitle} crumbs={[{ label: STR.users, href: '/users' }, { label: STR.cards }]} />
+    <p class="mt-2 text-sm text-neutral-500">{STR.intro}</p>
     <div class="mt-4 grid gap-3 sm:grid-cols-2">
       {items.map((c) => (
         <div class="rounded-xl border bg-neutral-0 p-4">
           <p class="font-mono text-lg font-bold tracking-widest">{c.code}</p>
-          <p class="mt-1 text-sm">Role: {c.role} · Status: {c.status}</p>
-          <p class="text-xs text-neutral-500">Target NIS: {c.targetNis ?? '-'} · Expires: {c.expiresAt ?? '-'}</p>
+          <p class="mt-1 text-sm">{STR.roleLabel} {c.role} · {STR.statusLabel} {c.status}</p>
+          <p class="text-xs text-neutral-500">{STR.targetNis} {c.targetNis ?? '-'} · {STR.expires} {c.expiresAt ?? '-'}</p>
         </div>
       ))}
-      {items.length === 0 && <p class="text-sm text-neutral-500">No codes yet. Create from Students/Guardians data.</p>}
+      {items.length === 0 && <p class="text-sm text-neutral-500">{STR.empty}</p>}
     </div>
-    <button onclick="window.print()" class="mt-4 rounded-lg border px-4 py-2 text-sm">Print this page</button>
+    <button onclick="window.print()" class="mt-4 rounded-lg border px-4 py-2 text-sm">{STR.print}</button>
   </div>
 </DashboardShell>

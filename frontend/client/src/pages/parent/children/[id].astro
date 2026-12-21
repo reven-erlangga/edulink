@@ -1,14 +1,17 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const id = Astro.params.id ?? '';
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('parent');
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
 const MOCK_USER = { name: 'Guardian', role: 'Guardian' };
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'parent-children-id');
 if (!accessToken) return Astro.redirect('/auth/login');
 
 const res = await gql<{
@@ -19,7 +22,7 @@ const res = await gql<{
 if (!res.data?.studentDetail && res.errors?.[0]?.extensions?.code) {
   const c = res.errors[0]?.extensions?.code;
   if (c === 'UNAUTHENTICATED') return Astro.redirect('/auth/login');
-  return new Response('Not found or out of scope', { status: 404 });
+  return new Response(STR.notFound, { status: 404 });
 }
 const st = res.data!.studentDetail!;
 const cards = (res.data?.reportCards ?? []).filter((c) => c.status === 'published');
@@ -37,18 +40,18 @@ const mine = recap[0];
 ---
 <DashboardShell title={st.fullName} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/parent" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-4xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title={st.fullName} crumbs={[{ label: 'Children', href: '/parent' }, { label: st.nis }]} />
+    <PageHeader title={st.fullName} crumbs={[{ label: STR.children, href: '/parent' }, { label: st.nis }]} />
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-      <h2 class="text-sm font-bold">This month — {cls?.className ?? 'no class'}</h2>
+      <h2 class="text-sm font-bold">{STR.thisMonth} — {cls?.className ?? STR.noClass}</h2>
       {mine ? (
-        <p class="mt-2 text-sm">Present <strong>{mine.hadir}</strong> · Late {mine.terlambat} · Sick {mine.sakit} · Permission {mine.izin} · Absent <strong>{mine.alpa}</strong></p>
-      ) : <p class="mt-2 text-sm text-neutral-500">No attendance recorded this month.</p>}
+        <p class="mt-2 text-sm">{STR.present} <strong>{mine.hadir}</strong> · {STR.late} {mine.terlambat} · {STR.sick} {mine.sakit} · {STR.permission} {mine.izin} · {STR.absent} <strong>{mine.alpa}</strong></p>
+      ) : <p class="mt-2 text-sm text-neutral-500">{STR.noAttendance}</p>}
     </section>
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-      <h2 class="text-sm font-bold">Published report cards ({cards.length})</h2>
+      <h2 class="text-sm font-bold">{STR.reportCards} ({cards.length})</h2>
       <ul class="mt-2 space-y-2 text-sm">
-        {cards.map((c) => <li><a class="underline" href={`/reports/${c.id}`}>Report {c.id.slice(0, 8)}</a> · avg {c.finalAverage ?? '—'} · {c.publishedAt?.slice(0, 10) ?? ''}</li>)}
-        {cards.length === 0 && <li class="text-neutral-500">No published reports yet.</li>}
+        {cards.map((c) => <li><a class="underline" href={`/reports/${c.id}`}>{STR.report} {c.id.slice(0, 8)}</a> · {STR.avg} {c.finalAverage ?? '—'} · {c.publishedAt?.slice(0, 10) ?? ''}</li>)}
+        {cards.length === 0 && <li class="text-neutral-500">{STR.noReports}</li>}
       </ul>
     </section>
   </div>

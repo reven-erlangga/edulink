@@ -28,16 +28,22 @@
     saat mount, jadi reload penuh pun tidak me-reset scroll ke atas.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { fly } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
   import type { Snippet } from 'svelte';
   import type { ClassValue } from 'svelte/elements';
   import ScrollArea from '../molecules/ScrollArea.svelte';
   import NavGroup from '../molecules/NavGroup.svelte';
   import NavItem from '../molecules/NavItem.svelte';
   import Icon from '../icons/Icon.svelte';
+  import { chromeStrings, type UiLocale } from '../i18n';
   import type { NavSection } from './nav.types';
 
   const STORAGE_KEY = 'edulink:sidebar-collapsed';
+  // Persist posisi scroll ditangani script inline DashboardShell (capture-phase
+  // listener + restore setelah swap): bekerja sebelum hidrasi island dan pada
+  // viewport OverlayScrollbars yang sebenarnya, bukan elemen <nav> luar.
   const SCROLL_STORAGE_KEY = 'edulink:sidebar-scroll';
 
   interface Props {
@@ -55,6 +61,8 @@
     onToggleCollapse?: ((collapsed: boolean) => void) | undefined;
     /** Mobile: tampilkan sebagai overlay penuh */
     variant?: 'desktop' | 'drawer';
+    /** Bahasa label chrome (aria) sidebar */
+    locale?: UiLocale;
     class?: ClassValue;
   }
 
@@ -67,8 +75,11 @@
     footer,
     onToggleCollapse,
     variant = 'desktop',
+    locale = 'id',
     class: className = '',
   }: Props = $props();
+
+  const chrome = $derived(chromeStrings(locale));
 
   /** State mandiri — hanya dipakai kalau parent tidak mengontrol. */
   let internalCollapsed = $state<boolean | undefined>(undefined);
@@ -104,7 +115,70 @@
     currentPath = activePath;
   });
 
-  let asideEl: HTMLElement | undefined = $state(undefined);
+  /**
+   * Drill-in: item beranak (mis. Subjects) membuka sub-menu sendiri dengan
+   * tombol back di atas — BUKAN children inline di navbar utama. Diturunkan
+   * dari path aktif agar konsisten setelah navigasi/swap; tombol back hanya
+   * mengubah state lokal dan MENGEMBALIKAN posisi scroll navbar utama persis
+   * seperti sebelum drill dibuka.
+   */
+  function parentKeyForPath(path: string): string | null {
+    for (const section of sections) {
+      for (const item of section.items) {
+        if (!item.children?.length) continue;
+        const hrefs = [item.href, ...item.children.map((c) => c.href)].filter(Boolean) as string[];
+        if (hrefs.some((h) => path === h || path.startsWith(h + '/'))) return item.key;
+      }
+    }
+    return null;
+  }
+
+  let drillKey = $state<string | null>(parentKeyForPath(currentPath));
+  $effect(() => {
+    drillKey = parentKeyForPath(currentPath);
+  });
+
+  const drillItem = $derived(
+    drillKey
+      ? (sections.flatMap((s) => s.items).find((i) => i.key === drillKey && i.children?.length) ?? null)
+      : null,
+  );
+
+  let scrollViewport: HTMLElement | undefined = $state(undefined);
+  let mainScrollBeforeDrill = 0;
+
+  function enterDrill(key: string): void {
+    if (scrollViewport) mainScrollBeforeDrill = scrollViewport.scrollTop;
+    drillKey = key;
+  }
+
+  const flyDuration =
+    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
+
+  async function exitDrill(): Promise<void> {
+    drillKey = null;
+    // Pulihkan posisi menu utama dari localStorage (shell yang menyimpan):
+    // nilai di memori hilang saat island remount pasca-navigasi.
+    let saved = mainScrollBeforeDrill;
+    try {
+      const fromStorage = Number(localStorage.getItem(SCROLL_STORAGE_KEY));
+      if (fromStorage > 0) saved = fromStorage;
+    } catch {
+      /* abaikan */
+    }
+    // Restore sinkron sebelum paint (tick = tepat setelah DOM flush), lalu
+    // tegaskan lagi di rAF dan setelah animasi fly selesai — content swap
+    // drill→utama sempat meng-clamp scrollTop ke 0 di antara frame tersebut,
+    // dan tanpanya menu utama terlihat melompat ke atas dulu baru turun.
+    await tick();
+    if (scrollViewport) scrollViewport.scrollTop = saved;
+    requestAnimationFrame(() => {
+      if (scrollViewport) scrollViewport.scrollTop = saved;
+    });
+    setTimeout(() => {
+      if (scrollViewport) scrollViewport.scrollTop = saved;
+    }, flyDuration + 30);
+  }
 
   onMount(() => {
     const syncPath = () => {
@@ -113,41 +187,9 @@
     document.addEventListener('astro:after-swap', syncPath);
     window.addEventListener('popstate', syncPath);
 
-    let cleanupScroll: (() => void) | undefined;
-    if (variant === 'desktop') {
-      // ScrollArea merender satu <nav> scrollable di dalam aside ini.
-      const nav = asideEl?.querySelector<HTMLElement>('nav');
-      if (nav) {
-        try {
-          const saved = Number(localStorage.getItem(SCROLL_STORAGE_KEY));
-          if (saved > 0) nav.scrollTop = saved;
-        } catch {
-          /* abaikan — storage bisa diblokir */
-        }
-        let raf = 0;
-        const onScroll = () => {
-          if (raf) return;
-          raf = requestAnimationFrame(() => {
-            raf = 0;
-            try {
-              localStorage.setItem(SCROLL_STORAGE_KEY, String(Math.round(nav.scrollTop)));
-            } catch {
-              /* abaikan */
-            }
-          });
-        };
-        nav.addEventListener('scroll', onScroll, { passive: true });
-        cleanupScroll = () => {
-          nav.removeEventListener('scroll', onScroll);
-          if (raf) cancelAnimationFrame(raf);
-        };
-      }
-    }
-
     return () => {
       document.removeEventListener('astro:after-swap', syncPath);
       window.removeEventListener('popstate', syncPath);
-      cleanupScroll?.();
     };
   });
 
@@ -182,7 +224,6 @@
 </script>
 
 <aside
-  bind:this={asideEl}
   data-collapsed={isCollapsed}
   class={[
     'group/sidebar border-neutral-200 bg-neutral-0 text-neutral-700 flex h-full shrink-0 flex-col border-r',
@@ -191,7 +232,7 @@
     variant === 'drawer' && 'w-(--sidebar-width) shadow-lg',
     className,
   ]}
-  aria-label="Navigasi utama"
+  aria-label={chrome.mainNavLabel}
 >
   <!-- Header: logo, tenant (Tinggi terkunci sama persis dengan Topbar) -->
   {#if header}
@@ -206,11 +247,42 @@
   {/if}
 
   <!-- Menu — scroll mandiri via ScrollArea (OverlayScrollbars minimalis) -->
-  <ScrollArea label="Menu">
+  <ScrollArea label="Menu" bind:viewport={scrollViewport}>
     <div class="px-3 py-3">
+      {#if drillItem}
+        <div class="flex flex-col will-change-transform" transition:fly={{ x: 24, duration: flyDuration, easing: cubicOut }}>
+        <button
+          type="button"
+          class={[
+            'flex h-10 w-full items-center rounded-lg text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-neutral-900 cursor-pointer',
+            isCollapsed ? 'justify-center' : 'px-2.5 gap-2',
+          ]}
+          aria-label={drillItem.label}
+          onclick={exitDrill}
+        >
+          <svg viewBox="0 0 16 16" class="size-3.5 shrink-0 fill-current" aria-hidden="true">
+            <path d="M10 3.5 5.5 8 10 12.5l1-1L9.5 8l2-3.5-1-1Z" />
+          </svg>
+          {#if !isCollapsed}<span class="min-w-0 flex-1 truncate text-left">{drillItem.label}</span>{/if}
+        </button>
+        <div class="mt-1 flex flex-col gap-0.5" data-drill-view>
+          {#each drillItem.children ?? [] as child (child.key)}
+            <NavItem
+              label={child.label}
+              href={child.href}
+              iconName={child.icon as never}
+              active={isActive(child.href)}
+              badge={child.badge}
+              collapsed={isCollapsed}
+            />
+          {/each}
+        </div>
+        </div>
+      {:else}
+      <div class="flex flex-col will-change-transform" transition:fly={{ x: -24, duration: flyDuration, easing: cubicOut }}>
       {#each sections as section (section.key)}
         <NavGroup
-          label={section.label}
+          label={section.key === 'main' ? '' : section.label}
           collapsed={isCollapsed}
           collapsible={section.collapsible ?? false}
         >
@@ -223,27 +295,15 @@
               hasChildren={(item.children?.length ?? 0) > 0}
               badge={item.badge}
               collapsed={isCollapsed}
+              onClick={() => {
+                if (item.children?.length) enterDrill(item.key);
+              }}
             />
-            <!-- Sub-item: flat list, indent, tanpa ikon -->
-            {#if item.children && item.children.length > 0 && matchesPath(item.href)}
-              <div
-                class="border-neutral-200 ml-4 mt-0.5 flex flex-col gap-0.5 border-l pl-2"
-              >
-                {#each item.children as child (child.key)}
-                  <NavItem
-                    label={child.label}
-                    href={child.href}
-                    active={isActive(child.href)}
-                    badge={child.badge}
-                    nested
-                    collapsed={isCollapsed}
-                  />
-                {/each}
-              </div>
-            {/if}
           {/each}
         </NavGroup>
       {/each}
+      </div>
+      {/if}
     </div>
   </ScrollArea>
 
@@ -262,9 +322,9 @@
         <button
           type="button"
           onclick={toggle}
-          aria-label={isCollapsed ? 'Perluas panel navigasi' : 'Ciutkan panel navigasi'}
+          aria-label={isCollapsed ? chrome.expandNav : chrome.collapseNav}
           aria-expanded={!isCollapsed}
-          title={isCollapsed ? 'Perluas panel' : 'Ciutkan panel'}
+          title={isCollapsed ? chrome.expandPanel : chrome.collapsePanel}
           class="text-neutral-400 hover:bg-neutral-100 hover:text-neutral-900 flex size-8 shrink-0 items-center justify-center rounded-md transition-colors [&_svg]:size-4"
         >
           <Icon name={isCollapsed ? 'chevronRight' : 'chevronLeft'} />

@@ -1,14 +1,19 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const id = Astro.params.id ?? '';
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('school_admin');
-const USER = { name: 'School Admin', role: 'School Admin' };
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'finance-bills-id');
+const METHOD_LABELS = pageStrings(locale, 'finance-bills-id.method');
+const STATUS_LABELS = pageStrings(locale, 'finance-bills-id.status');
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
+const USER = { name: STR.schoolAdmin, role: STR.schoolAdmin };
 if (!accessToken) return Astro.redirect('/auth/login');
 const err = Astro.url.searchParams.get('error') ?? '';
 const ok = Astro.url.searchParams.get('ok') ?? '';
@@ -21,71 +26,71 @@ const res = await gql<{
   billPayments(studentBillId: $id) { id amount method referenceNo status paidAt }
 }`, { id }, accessToken);
 const bill = (res.data?.studentBills ?? []).find((b) => b.id === id);
-if (!bill) return new Response('Bill not found', { status: 404 });
+if (!bill) return new Response(STR.notFound, { status: 404 });
 const payments = res.data?.billPayments ?? [];
 const net = bill.amount - bill.discountAmount - bill.creditApplied;
 const fmtRp = (n: number) => `Rp ${Number(n || 0).toLocaleString('en-US')}`;
 ---
-<DashboardShell title="Bill Detail" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/finance" navSections={nav.sections} mobileNav={nav.mobile} user={USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/finance" navSections={nav.sections} mobileNav={nav.mobile} user={USER}>
   <div class="mx-auto w-full max-w-4xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title={bill.title} crumbs={[{ label: 'Finance', href: '/finance' }, { label: bill.title }]} />
+    <PageHeader title={bill.title} crumbs={[{ label: STR.finance, href: '/finance' }, { label: bill.title }]} />
     {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err}</p>}
-    {ok && <p class="mt-3 text-sm text-emerald-600">Saved.</p>}
+    {ok && <p class="mt-3 text-sm text-emerald-600">{STR.saved}</p>}
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-      <p class="text-sm">Status: <strong>{bill.status}</strong> · Net due: <strong>{fmtRp(net)}</strong> · Paid: <strong>{fmtRp(bill.paidAmount)}</strong> · Due: {bill.dueDate?.slice(0, 10)}</p>
-      {bill.status === 'void' && <p class="mt-1 text-sm text-neutral-500">Void reason: {bill.voidReason}</p>}
+      <p class="text-sm">{STR.statusWord} <strong>{STATUS_LABELS[bill.status] ?? bill.status}</strong> · {STR.netDue}: <strong>{fmtRp(net)}</strong> · {STR.paid}: <strong>{fmtRp(bill.paidAmount)}</strong> · {STR.due}: {bill.dueDate?.slice(0, 10)}</p>
+      {bill.status === 'void' && <p class="mt-1 text-sm text-neutral-500">{STR.voidReason} {bill.voidReason}</p>}
     </section>
 
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-      <h2 class="text-sm font-bold">Payments ({payments.length}) — record first, verify second (US-42)</h2>
+      <h2 class="text-sm font-bold">{STR.payments} ({payments.length}) — {STR.paymentsNote} (US-42)</h2>
       <ul class="mt-2 space-y-2">
         {payments.map((p) => (
           <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
-            <span>{fmtRp(p.amount)} · {p.method}{p.referenceNo ? ` · ref ${p.referenceNo}` : ''} · <strong>{p.status}</strong></span>
+            <span>{fmtRp(p.amount)} · {METHOD_LABELS[p.method] ?? p.method}{p.referenceNo ? ` · ${STR.refWord} ${p.referenceNo}` : ''} · <strong>{STATUS_LABELS[p.status] ?? p.status}</strong></span>
             <span class="flex gap-2">
-              <a href={`/finance/receipts/${p.id}`} class="text-xs text-brand-600 underline">Receipt</a>
+              <a href={`/finance/receipts/${p.id}`} class="text-xs text-brand-600 underline">{STR.receipt}</a>
               {p.status === 'pending' && (
                 <>
                   <form method="POST" action="/api/payments/verify">
                     <input type="hidden" name="paymentId" value={p.id} />
                     <input type="hidden" name="billId" value={bill.id} />
                     <input type="hidden" name="approve" value="true" />
-                    <button class="text-xs text-emerald-600">Verify</button>
+                    <button class="text-xs text-emerald-600">{STR.verify}</button>
                   </form>
                   <form method="POST" action="/api/payments/verify" class="flex gap-1">
                     <input type="hidden" name="paymentId" value={p.id} />
                     <input type="hidden" name="billId" value={bill.id} />
                     <input type="hidden" name="approve" value="false" />
-                    <input name="reason" required placeholder="Reject reason" class="w-32 rounded border px-2 py-0.5 text-xs placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-                    <button class="text-xs text-danger-600">Reject</button>
+                    <input name="reason" required placeholder={STR.rejectReasonPlaceholder} class="w-32 rounded border px-2 py-0.5 text-xs placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+                    <button class="text-xs text-danger-600">{STR.reject}</button>
                   </form>
                 </>
               )}
             </span>
           </li>
         ))}
-        {payments.length === 0 && <li class="text-sm text-neutral-500">No payments recorded.</li>}
+        {payments.length === 0 && <li class="text-sm text-neutral-500">{STR.noPayments}</li>}
       </ul>
       {bill.status !== 'void' && (
         <form method="POST" action="/api/payments/record" class="mt-4 grid gap-3 sm:grid-cols-4">
           <input type="hidden" name="billId" value={bill.id} />
-          <input name="amount" type="number" min="1" required placeholder="Amount" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+          <input name="amount" type="number" min="1" required placeholder={STR.amountPlaceholder} class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
           <select name="method" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
-            <option value="transfer">Transfer</option><option value="cash">Cash</option><option value="va">Virtual account</option>
+            <option value="transfer">{STR.methodTransfer}</option><option value="cash">{STR.methodCash}</option><option value="va">{STR.methodVa}</option>
           </select>
-          <input name="referenceNo" placeholder="Reference no." class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-          <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Record (pending)</button>
+          <input name="referenceNo" placeholder={STR.referencePlaceholder} class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+          <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.recordPending}</button>
         </form>
       )}
     </section>
 
     {bill.status !== 'void' && bill.paidAmount === 0 && (
       <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-        <h2 class="text-sm font-bold">Void bill (only when nothing is paid)</h2>
+        <h2 class="text-sm font-bold">{STR.voidTitle}</h2>
         <form method="POST" action="/api/bills/void" class="mt-2 flex gap-2">
           <input type="hidden" name="billId" value={bill.id} />
-          <input name="reason" required placeholder="Reason (required)" class="flex-1 rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-          <button class="rounded-lg border border-danger-300 px-4 py-2 text-sm text-danger-600">Void</button>
+          <input name="reason" required placeholder={STR.voidReasonPlaceholder} class="flex-1 rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+          <button class="rounded-lg border border-danger-300 px-4 py-2 text-sm text-danger-600">{STR.voidButton}</button>
         </form>
       </section>
     )}

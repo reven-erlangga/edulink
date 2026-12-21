@@ -18,5 +18,7 @@ export interface CommandPaletteProps {
   items?: CommandPaletteItem[];
   onclose?: () => void;
   onselect?: (item: CommandPaletteItem) => void;
+  /** Bahasa chrome komponen; item kustom tetap dari pemanggil. */
+  locale?: 'id' | 'en';
   class?: ClassValue;
 }

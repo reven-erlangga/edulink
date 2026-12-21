@@ -3,12 +3,15 @@
  * Public embed page (iframe target) — hanya pemutar video, tanpa shell aplikasi.
  */
 import '@edulink/ui/styles';
+import { pageStrings } from '@/lib/i18n';
 import VideoPlayer from '@/components/VideoPlayer.svelte';
 import { BACKEND_ORIGIN } from '@/lib/gql/server';
 
 const id = Astro.params.id ?? '';
 const tenant = Astro.locals.tenant;
 const slug = tenant?.slug ?? 'demo';
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'embed-video-id');
 
 let meta: any = null;
 try {
@@ -22,16 +25,16 @@ try {
 
 const statusLabel: string =
   meta?.status === 'ready'
-    ? 'Siap diputar'
+    ? STR.ready
     : meta?.status === 'processing'
-      ? 'Video sedang diproses'
+      ? STR.processing
       : meta?.status === 'failed'
-        ? 'Video gagal diproses'
-        : 'Video tidak ditemukan';
+        ? STR.failed
+        : STR.notFound;
 ---
 
 <!doctype html>
-<html lang="id">
+<html lang={locale}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -52,6 +55,7 @@ const statusLabel: string =
             poster={meta.thumbnail_url}
             title={meta.title}
             autoplay={false}
+            locale={locale}
             client:load
           />
         </div>

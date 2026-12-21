@@ -241,6 +241,17 @@
     color-scheme: light;
   }
 
+  /* Warna border default design-system: utility `border` polos di Tailwind v4
+     mewarisi currentColor (garis hitam pekat tak terduga). Semua border polos
+     di admin membaca token neutral-200; utility warna eksplisit tetap menang
+     karena layer utilities berada di atas base. */
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    border-color: var(--color-neutral-200);
+  }
+
   /* Pastikan semua button, tombol interaktif, dan select memiliki cursor: pointer */
   button:not(:disabled),
   [role='button']:not([aria-disabled='true']),

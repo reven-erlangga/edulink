@@ -4,15 +4,20 @@
 -->
 <script lang="ts">
   import type { LearningMaterial } from '@/lib/mock/academic-lms';
+  import { pageStrings } from '@/lib/i18n';
 
   interface Props {
     courseId: string;
     courseName: string;
     materials: LearningMaterial[];
     isTeacher?: boolean;
+    /** Bahasa UI komponen ('id' default — seluruh label dari kamus ini). */
+    locale?: 'id' | 'en';
   }
 
-  let { courseId, courseName, materials: initialMaterials, isTeacher = true }: Props = $props();
+  let { courseId, courseName, materials: initialMaterials, isTeacher = true, locale = 'id' }: Props = $props();
+
+  const STR = $derived(pageStrings(locale, 'comp-material-manager'));
 
   let materialsList = $state<LearningMaterial[]>([...initialMaterials]);
   let activeFilter = $state<'all' | 'published' | 'scheduled' | 'draft'>('all');
@@ -62,8 +67,8 @@
       referenceLinks: [...formRefList],
       attachments: [...formAttachments],
       publishStatus: formPublishStatus,
-      publishedAt: formPublishStatus === 'published' ? 'Hari ini, Baru saja' : undefined,
-      scheduledAt: formPublishStatus === 'scheduled' ? formScheduledAt || '2026-09-25 07:00 WIB' : undefined,
+      publishedAt: formPublishStatus === 'published' ? STR.todayJustNow : undefined,
+      scheduledAt: formPublishStatus === 'scheduled' ? formScheduledAt || STR.scheduledFallback : undefined,
       authorName: 'Ratna Sari, M.Pd.',
     };
 
@@ -81,8 +86,8 @@
   <!-- Header Bar -->
   <div class="flex flex-col gap-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between">
     <div>
-      <h2 class="text-lg font-bold text-neutral-900">Materi & Bahan Ajar</h2>
-      <p class="text-xs text-neutral-500">{courseName} · Bahan bacaan, video rujukan, dan modul KBM</p>
+      <h2 class="text-lg font-bold text-neutral-900">{STR.title}</h2>
+      <p class="text-xs text-neutral-500">{courseName} · {STR.subtitle}</p>
     </div>
 
     <div class="flex items-center gap-2">
@@ -94,7 +99,7 @@
           <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
           </svg>
-          Unggah Bahan Ajar Baru
+          {STR.uploadNew}
         </button>
       {/if}
     </div>
@@ -108,7 +113,7 @@
         activeFilter === 'all' ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-neutral-100'
       }`}
     >
-      Semua ({materialsList.length})
+      {STR.filterAll} ({materialsList.length})
     </button>
     <button
       onclick={() => (activeFilter = 'published')}
@@ -116,7 +121,7 @@
         activeFilter === 'published' ? 'bg-emerald-700 text-white' : 'text-neutral-600 hover:bg-neutral-100'
       }`}
     >
-      Published ({materialsList.filter((m) => m.publishStatus === 'published').length})
+      {STR.filterPublished} ({materialsList.filter((m) => m.publishStatus === 'published').length})
     </button>
     <button
       onclick={() => (activeFilter = 'scheduled')}
@@ -124,7 +129,7 @@
         activeFilter === 'scheduled' ? 'bg-blue-700 text-white' : 'text-neutral-600 hover:bg-neutral-100'
       }`}
     >
-      Jadwal Tayang ({materialsList.filter((m) => m.publishStatus === 'scheduled').length})
+      {STR.filterScheduled} ({materialsList.filter((m) => m.publishStatus === 'scheduled').length})
     </button>
     <button
       onclick={() => (activeFilter = 'draft')}
@@ -132,7 +137,7 @@
         activeFilter === 'draft' ? 'bg-amber-700 text-white' : 'text-neutral-600 hover:bg-neutral-100'
       }`}
     >
-      Draft ({materialsList.filter((m) => m.publishStatus === 'draft').length})
+      {STR.filterDraft} ({materialsList.filter((m) => m.publishStatus === 'draft').length})
     </button>
   </div>
 
@@ -144,31 +149,31 @@
           <div class="space-y-1">
             <div class="flex items-center gap-2">
               <span class="rounded bg-neutral-100 px-2 py-0.5 text-[11px] font-bold text-neutral-700">
-                Sesi #{mat.sessionNumber}
+                {STR.session} #{mat.sessionNumber}
               </span>
 
               <!-- Status Badge -->
               {#if mat.publishStatus === 'published'}
                 <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
                   <span class="size-1.5 rounded-full bg-emerald-500"></span>
-                  Published
+                  {STR.statusPublished}
                 </span>
               {:else if mat.publishStatus === 'scheduled'}
                 <span class="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
                   <span class="size-1.5 rounded-full bg-blue-500"></span>
-                  Tayang: {mat.scheduledAt}
+                  {STR.statusScheduledPrefix} {mat.scheduledAt}
                 </span>
               {:else}
                 <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                   <span class="size-1.5 rounded-full bg-amber-500"></span>
-                  Draft (Belum Rilis)
+                  {STR.statusDraft}
                 </span>
               {/if}
             </div>
 
             <h3 class="text-base font-bold text-neutral-900">{mat.title}</h3>
             <p class="text-xs text-neutral-500">
-              Oleh {mat.authorName} {#if mat.publishedAt}· Dirilis pada {mat.publishedAt}{/if}
+              {STR.by} {mat.authorName} {#if mat.publishedAt}· {STR.releasedOn} {mat.publishedAt}{/if}
             </p>
           </div>
 
@@ -180,21 +185,21 @@
               <svg class="size-3.5 text-neutral-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
               </svg>
-              Tanya / Diskusi
+              {STR.discuss}
             </a>
           </div>
         </div>
 
         <!-- Teks Rangkuman Materi -->
         <div class="mt-4 rounded-lg bg-neutral-50 p-3.5 text-xs leading-relaxed text-neutral-700 border border-neutral-100">
-          <p class="font-semibold text-neutral-900 mb-1">Rangkuman Inti Materi:</p>
+          <p class="font-semibold text-neutral-900 mb-1">{STR.summaryTitle}</p>
           <p>{mat.summaryText}</p>
         </div>
 
         <!-- Tautan Referensi -->
         {#if mat.referenceLinks.length > 0}
           <div class="mt-3">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-neutral-500">Tautan Rujukan & Video:</p>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-neutral-500">{STR.refsTitle}</p>
             <div class="mt-1.5 flex flex-wrap gap-2">
               {#each mat.referenceLinks as link}
                 <a
@@ -216,7 +221,7 @@
         <!-- Lampiran Modul Bacaan -->
         {#if mat.attachments.length > 0}
           <div class="mt-4 border-t border-neutral-100 pt-3">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-neutral-500">Berkas Lampiran Modul:</p>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-neutral-500">{STR.attachmentsTitle}</p>
             <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
               {#each mat.attachments as file}
                 <div class="flex items-center justify-between rounded-lg border border-neutral-200 bg-neutral-0 p-2.5 text-xs hover:border-neutral-300">
@@ -239,7 +244,7 @@
                   </div>
 
                   <button
-                    title="Unduh Modul"
+                    title={STR.downloadTitle}
                     class="rounded-md p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 cursor-pointer"
                   >
                     <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -260,7 +265,7 @@
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 dark:bg-black/75 p-4 backdrop-blur-xs dark:backdrop-blur-sm transition-colors duration-200">
       <div class="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-neutral-0 p-6 shadow-xl animate-in fade-in zoom-in-95">
         <div class="flex items-center justify-between border-b border-neutral-100 pb-3">
-          <h3 class="text-base font-bold text-neutral-900">Unggah Bahan Ajar & Modul KBM</h3>
+          <h3 class="text-base font-bold text-neutral-900">{STR.modalTitle}</h3>
           <button
             onclick={() => (showCreateModal = false)}
             class="rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-600 cursor-pointer"
@@ -274,45 +279,45 @@
         <div class="mt-4 space-y-4">
           <div class="grid grid-cols-3 gap-3">
             <div class="col-span-1">
-              <label class="block text-xs font-semibold text-neutral-700">Pertemuan Sesi</label>
+              <label class="block text-xs font-semibold text-neutral-700">{STR.sessionLabel}</label>
               <select
                 bind:value={formSession}
                 class="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-900 focus:border-blue-500 focus:outline-hidden"
               >
                 {#each Array.from({ length: 16 }, (_, i) => i + 1) as s}
-                  <option value={s}>Sesi #{s}</option>
+                  <option value={s}>{STR.session} #{s}</option>
                 {/each}
               </select>
             </div>
             <div class="col-span-2">
-              <label class="block text-xs font-semibold text-neutral-700">Judul Bahan Ajar</label>
+              <label class="block text-xs font-semibold text-neutral-700">{STR.fieldMaterialTitle}</label>
               <input
                 type="text"
                 bind:value={formTitle}
-                placeholder="Contoh: Modul 09 - Operasi Aljabar"
+                placeholder={STR.titlePh}
                 class="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-900 focus:border-blue-500 focus:outline-hidden"
               />
             </div>
           </div>
 
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Rangkuman / Instruksi Bacaan Siswa</label>
+            <label class="block text-xs font-semibold text-neutral-700">{STR.fieldSummary}</label>
             <textarea
               bind:value={formSummary}
               rows={3}
-              placeholder="Tulis ringkasan poin-poin penting materi yang harus dikuasai..."
+              placeholder={STR.summaryPh}
               class="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-900 focus:border-blue-500 focus:outline-hidden"
             ></textarea>
           </div>
 
           <!-- Tambah Tautan Referensi -->
           <div class="rounded-lg bg-neutral-50 p-3 border border-neutral-200">
-            <label class="block text-xs font-semibold text-neutral-800">Tautan Referensi Eksternal (Video / Web)</label>
+            <label class="block text-xs font-semibold text-neutral-800">{STR.fieldRef}</label>
             <div class="mt-2 flex gap-2">
               <input
                 type="text"
                 bind:value={formRefTitle}
-                placeholder="Nama Rujukan (mis: Video Youtube)"
+                placeholder={STR.refTitlePh}
                 class="w-1/2 rounded-md border border-neutral-200 bg-neutral-0 px-2.5 py-1.5 text-xs text-neutral-900 focus:border-blue-500 focus:outline-hidden"
               />
               <input
@@ -344,50 +349,50 @@
 
           <!-- Upload Dropzone -->
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Lampiran Modul (PDF / DOCX / PPTX)</label>
+            <label class="block text-xs font-semibold text-neutral-700">{STR.fieldAttachments}</label>
             <div class="mt-1.5 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-neutral-200 bg-neutral-50/50 p-5 text-center hover:bg-neutral-50">
               <svg class="size-8 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
               </svg>
               <p class="mt-1 text-xs text-neutral-600">
-                <span class="font-semibold text-blue-600 cursor-pointer">Klik untuk pilih berkas</span> atau seret dokumen ke sini
+                <span class="font-semibold text-blue-600 cursor-pointer">{STR.dropClick}</span> {STR.dropDrag}
               </p>
-              <p class="text-[10px] text-neutral-400 mt-0.5">Maksimal 25 MB per dokumen (PDF diutamakan)</p>
+              <p class="text-[10px] text-neutral-400 mt-0.5">{STR.dropHint}</p>
             </div>
           </div>
 
           <!-- Status Publikasi -->
           <div class="rounded-lg border border-neutral-200 p-3.5 bg-neutral-50/40">
-            <label class="block text-xs font-semibold text-neutral-800 mb-2">Status Publikasi</label>
+            <label class="block text-xs font-semibold text-neutral-800 mb-2">{STR.publishStatus}</label>
             <div class="grid grid-cols-3 gap-2">
               <label class={`flex cursor-pointer flex-col items-center rounded-lg border p-2 text-center text-xs transition-all ${
                 formPublishStatus === 'published' ? 'border-emerald-500 bg-emerald-50/50 font-bold text-emerald-900' : 'border-neutral-200 bg-neutral-0 text-neutral-700'
               }`}>
                 <input type="radio" name="pubStatus" value="published" bind:group={formPublishStatus} class="sr-only" />
-                <span>Rilis Sekarang</span>
-                <span class="text-[10px] font-normal text-neutral-500 mt-0.5">Siswa dapat langsung akses</span>
+                <span>{STR.pubNow}</span>
+                <span class="text-[10px] font-normal text-neutral-500 mt-0.5">{STR.pubNowHint}</span>
               </label>
 
               <label class={`flex cursor-pointer flex-col items-center rounded-lg border p-2 text-center text-xs transition-all ${
                 formPublishStatus === 'scheduled' ? 'border-blue-500 bg-blue-50/50 font-bold text-blue-900' : 'border-neutral-200 bg-neutral-0 text-neutral-700'
               }`}>
                 <input type="radio" name="pubStatus" value="scheduled" bind:group={formPublishStatus} class="sr-only" />
-                <span>Jadwalkan Tayang</span>
-                <span class="text-[10px] font-normal text-neutral-500 mt-0.5">Otomatis rilis jam KBM</span>
+                <span>{STR.pubScheduled}</span>
+                <span class="text-[10px] font-normal text-neutral-500 mt-0.5">{STR.pubScheduledHint}</span>
               </label>
 
               <label class={`flex cursor-pointer flex-col items-center rounded-lg border p-2 text-center text-xs transition-all ${
                 formPublishStatus === 'draft' ? 'border-amber-500 bg-amber-50/50 font-bold text-amber-900' : 'border-neutral-200 bg-neutral-0 text-neutral-700'
               }`}>
                 <input type="radio" name="pubStatus" value="draft" bind:group={formPublishStatus} class="sr-only" />
-                <span>Simpan Draft</span>
-                <span class="text-[10px] font-normal text-neutral-500 mt-0.5">Hanya terlihat oleh guru</span>
+                <span>{STR.pubDraft}</span>
+                <span class="text-[10px] font-normal text-neutral-500 mt-0.5">{STR.pubDraftHint}</span>
               </label>
             </div>
 
             {#if formPublishStatus === 'scheduled'}
               <div class="mt-3">
-                <label class="block text-[11px] font-medium text-neutral-700">Tanggal & Jam Tayang Otomatis</label>
+                <label class="block text-[11px] font-medium text-neutral-700">{STR.scheduledAtLabel}</label>
                 <input
                   type="datetime-local"
                   bind:value={formScheduledAt}
@@ -403,13 +408,13 @@
             onclick={() => (showCreateModal = false)}
             class="rounded-lg border border-neutral-200 px-4 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50 cursor-pointer"
           >
-            Batal
+            {STR.cancel}
           </button>
           <button
             onclick={handleSaveMaterial}
             class="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
           >
-            Simpan Bahan Ajar
+            {STR.saveMaterial}
           </button>
         </div>
       </div>

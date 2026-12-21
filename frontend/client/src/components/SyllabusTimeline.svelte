@@ -4,13 +4,18 @@
 -->
 <script lang="ts">
   import type { CourseSyllabus, SyllabusSession } from '@/lib/mock/academic-lms';
+  import { pageStrings } from '@/lib/i18n';
 
   interface Props {
     syllabus: CourseSyllabus;
     isTeacher?: boolean;
+    /** Bahasa UI komponen ('id' default — seluruh label dari kamus ini). */
+    locale?: 'id' | 'en';
   }
 
-  let { syllabus, isTeacher = true }: Props = $props();
+  let { syllabus, isTeacher = true, locale = 'id' }: Props = $props();
+
+  const STR = $derived(pageStrings(locale, 'comp-syllabus-timeline'));
 
   let activeTab = $state<'all' | 'part1' | 'part2'>('all');
   let selectedSession = $state<SyllabusSession | null>(null);
@@ -77,14 +82,14 @@
           <span>{syllabus.semester}</span>
         </div>
         <h2 class="text-xl font-bold text-neutral-900">{syllabus.courseName}</h2>
-        <p class="text-xs text-neutral-500">Kode: {syllabus.subjectCode} · Pengampu: {syllabus.teacherName}</p>
+        <p class="text-xs text-neutral-500">{STR.codeLabel} {syllabus.subjectCode} · {STR.teacherLabel} {syllabus.teacherName}</p>
       </div>
 
       <!-- Progress KBM -->
       <div class="flex flex-col items-start rounded-lg bg-neutral-50 p-3 md:items-end">
-        <span class="text-xs font-medium text-neutral-500">Kemajuan Silabus (16 Sesi)</span>
+        <span class="text-xs font-medium text-neutral-500">{STR.progressTitle}</span>
         <div class="mt-1 flex items-center gap-2">
-          <span class="text-lg font-bold text-neutral-900">{completedCount} / {sessions.length} Sesi</span>
+          <span class="text-lg font-bold text-neutral-900">{completedCount} / {sessions.length} {STR.sessionsSuffix}</span>
           <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">{progressPercent}%</span>
         </div>
         <div class="mt-2 h-1.5 w-36 rounded-full bg-neutral-200 overflow-hidden">
@@ -100,7 +105,7 @@
           <svg class="size-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
-          Capaian Pembelajaran (CP)
+          {STR.cpTitle}
         </div>
         <p class="mt-1.5 text-xs leading-relaxed text-neutral-600">{syllabus.cpDescription}</p>
       </div>
@@ -110,7 +115,7 @@
           <svg class="size-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
           </svg>
-          Alur Tujuan Pembelajaran (ATP)
+          {STR.atpTitle}
         </div>
         <p class="mt-1.5 text-xs leading-relaxed text-neutral-600">{syllabus.atpSummary}</p>
       </div>
@@ -126,7 +131,7 @@
           activeTab === 'all' ? 'bg-neutral-0 text-neutral-900 shadow-xs' : 'text-neutral-600 hover:text-neutral-900'
         }`}
       >
-        Semua (Sesi 1–16)
+        {STR.tabAll}
       </button>
       <button
         onclick={() => (activeTab = 'part1')}
@@ -134,7 +139,7 @@
           activeTab === 'part1' ? 'bg-neutral-0 text-neutral-900 shadow-xs' : 'text-neutral-600 hover:text-neutral-900'
         }`}
       >
-        Paruh 1: Pra-PTS (Sesi 1–8)
+        {STR.tabPart1}
       </button>
       <button
         onclick={() => (activeTab = 'part2')}
@@ -142,14 +147,14 @@
           activeTab === 'part2' ? 'bg-neutral-0 text-neutral-900 shadow-xs' : 'text-neutral-600 hover:text-neutral-900'
         }`}
       >
-        Paruh 2: Pra-PAS (Sesi 9–16)
+        {STR.tabPart2}
       </button>
     </div>
 
     <div class="flex items-center gap-2 text-xs text-neutral-500">
-      <span class="inline-flex items-center gap-1.5"><span class="size-2 rounded-full bg-emerald-500"></span> Selesai</span>
-      <span class="inline-flex items-center gap-1.5"><span class="size-2 rounded-full bg-blue-500"></span> Berlangsung</span>
-      <span class="inline-flex items-center gap-1.5"><span class="size-2 rounded-full bg-neutral-300"></span> Terencana</span>
+      <span class="inline-flex items-center gap-1.5"><span class="size-2 rounded-full bg-emerald-500"></span> {STR.legendCompleted}</span>
+      <span class="inline-flex items-center gap-1.5"><span class="size-2 rounded-full bg-blue-500"></span> {STR.legendOngoing}</span>
+      <span class="inline-flex items-center gap-1.5"><span class="size-2 rounded-full bg-neutral-300"></span> {STR.legendPlanned}</span>
     </div>
   </div>
 
@@ -180,7 +185,7 @@
             </span>
             <div>
               <span class="text-[11px] font-medium text-neutral-500">
-                {session.datePlanned} · {session.durationMinutes} Menit
+                {session.datePlanned} · {session.durationMinutes} {STR.minutesSuffix}
               </span>
               <h3 class="text-sm font-semibold text-neutral-900 line-clamp-1 group-hover:text-blue-600">
                 {session.title}
@@ -198,17 +203,17 @@
                 : 'bg-neutral-100 text-neutral-600'
             }`}
           >
-            {session.status === 'completed' ? 'Selesai' : session.status === 'ongoing' ? 'Berjalan' : 'Rencana'}
+            {session.status === 'completed' ? STR.badgeCompleted : session.status === 'ongoing' ? STR.badgeOngoing : STR.badgePlanned}
           </span>
         </div>
 
         <!-- Detail Target & RPP -->
         <div class="mt-3 space-y-1.5 text-xs text-neutral-600">
           <div class="rounded-md bg-neutral-100/70 p-2 border border-neutral-200">
-            <span class="font-medium text-neutral-800">Target Belajar (CP/ATP):</span> {session.targetCompetency}
+            <span class="font-medium text-neutral-800">{STR.targetLabel}</span> {session.targetCompetency}
           </div>
           <div class="text-[11px] text-neutral-500">
-            <span class="font-medium text-neutral-700">Rencana KBM:</span> {session.learningPlan}
+            <span class="font-medium text-neutral-700">{STR.planLabel}</span> {session.learningPlan}
           </div>
         </div>
 
@@ -219,14 +224,14 @@
               <svg class="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
               </svg>
-              {session.materialsCount} Materi
+              {session.materialsCount} {STR.materialsSuffix}
             </span>
             {#if session.hasAssignment}
               <span class="inline-flex items-center gap-1 text-amber-600 font-medium">
                 <svg class="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
                 </svg>
-                Ada Tugas
+                {STR.hasAssignment}
               </span>
             {/if}
           </div>
@@ -239,7 +244,7 @@
               <svg class="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
               </svg>
-              Edit RPP
+              {STR.editRpp}
             </button>
           {/if}
         </div>
@@ -252,7 +257,7 @@
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 dark:bg-black/75 p-4 backdrop-blur-xs dark:backdrop-blur-sm transition-colors duration-200">
       <div class="w-full max-w-lg rounded-2xl bg-neutral-0 p-6 shadow-xl animate-in fade-in zoom-in-95">
         <div class="flex items-center justify-between border-b border-neutral-100 pb-3">
-          <h3 class="text-base font-bold text-neutral-900">Edit Rencana Sesi #{formSessionNumber}</h3>
+          <h3 class="text-base font-bold text-neutral-900">{STR.editSessionPrefix} #{formSessionNumber}</h3>
           <button
             onclick={() => (showEditModal = false)}
             class="rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-600 cursor-pointer"
@@ -265,7 +270,7 @@
 
         <div class="mt-4 space-y-4">
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Judul Topik Sesi</label>
+            <label class="block text-xs font-semibold text-neutral-700">{STR.fieldSessionTopic}</label>
             <input
               type="text"
               bind:value={formTitle}
@@ -274,7 +279,7 @@
           </div>
 
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Target Capaian Pembelajaran (CP / ATP)</label>
+            <label class="block text-xs font-semibold text-neutral-700">{STR.fieldTarget}</label>
             <textarea
               bind:value={formTargetCompetency}
               rows={2}
@@ -283,7 +288,7 @@
           </div>
 
           <div>
-            <label class="block text-xs font-semibold text-neutral-700">Rencana Kegiatan KBM (RPP Ringkas)</label>
+            <label class="block text-xs font-semibold text-neutral-700">{STR.fieldPlan}</label>
             <textarea
               bind:value={formLearningPlan}
               rows={3}
@@ -293,7 +298,7 @@
 
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs font-semibold text-neutral-700">Tanggal Rencana</label>
+              <label class="block text-xs font-semibold text-neutral-700">{STR.fieldDate}</label>
               <input
                 type="date"
                 bind:value={formDatePlanned}
@@ -301,14 +306,14 @@
               />
             </div>
             <div>
-              <label class="block text-xs font-semibold text-neutral-700">Status KBM</label>
+              <label class="block text-xs font-semibold text-neutral-700">{STR.fieldStatus}</label>
               <select
                 bind:value={formStatus}
                 class="mt-1 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-neutral-900 focus:border-blue-500 focus:outline-hidden"
               >
-                <option value="planned">Terencana</option>
-                <option value="ongoing">Sedang Berjalan</option>
-                <option value="completed">Selesai</option>
+                <option value="planned">{STR.legendPlanned}</option>
+                <option value="ongoing">{STR.optOngoing}</option>
+                <option value="completed">{STR.legendCompleted}</option>
               </select>
             </div>
           </div>
@@ -319,13 +324,13 @@
             onclick={() => (showEditModal = false)}
             class="rounded-lg border border-neutral-200 px-4 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50 cursor-pointer"
           >
-            Batal
+            {STR.cancel}
           </button>
           <button
             onclick={saveSession}
             class="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
           >
-            Simpan Perubahan
+            {STR.saveChanges}
           </button>
         </div>
       </div>

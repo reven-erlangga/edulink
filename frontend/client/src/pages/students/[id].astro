@@ -1,13 +1,16 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const id = Astro.params.id ?? '';
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('school_admin');
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'students-id');
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
 const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
 if (!accessToken) return Astro.redirect('/auth/login');
 const err = Astro.url.searchParams.get('error') ?? '';
@@ -19,64 +22,64 @@ const res = await gql<{ studentDetail: { id: string; nis: string; nisn: string |
   { id }, accessToken,
 );
 const st = res.data?.studentDetail;
-if (!st) return new Response('Student not found', { status: 404 });
+if (!st) return new Response(STR.notFound, { status: 404 });
 const classes = res.data?.classes ?? [];
 ---
-<DashboardShell title="Student Detail" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/students" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/students" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-3xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title={st.fullName} crumbs={[{ label: 'Students', href: '/students' }, { label: st.nis }]} />
+    <PageHeader title={st.fullName} crumbs={[{ label: STR.students, href: '/students' }, { label: st.nis }]} />
     {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err}</p>}
-    {ok && <p class="mt-3 text-sm text-emerald-600">Saved.</p>}
+    {ok && <p class="mt-3 text-sm text-emerald-600">{STR.saved}</p>}
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
       <p class="text-sm">NIS <strong class="font-mono">{st.nis}</strong> · NISN {st.nisn ?? '—'} · {st.gender ?? '—'}</p>
       <form method="POST" action="/api/students/update" class="mt-4 grid gap-3 sm:grid-cols-2">
         <input type="hidden" name="studentId" value={st.id} />
-        <div><label class="block text-xs font-semibold">Name</label>
+        <div><label class="block text-xs font-semibold">{STR.name}</label>
           <input name="fullName" value={st.fullName} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
         <div><label class="block text-xs font-semibold">NISN</label>
           <input name="nisn" value={st.nisn ?? ''} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
-        <div><label class="block text-xs font-semibold">Nama panggilan <span class="font-normal text-neutral-500">(untuk presensi suara)</span></label>
-          <input name="preferredName" value={st.preferredName ?? ''} maxlength="100" placeholder="mis. Budi" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
-        <div><label class="block text-xs font-semibold">Gender</label>
+        <div><label class="block text-xs font-semibold">{STR.preferredName} <span class="font-normal text-neutral-500">({STR.preferredNameHint})</span></label>
+          <input name="preferredName" value={st.preferredName ?? ''} maxlength="100" placeholder={STR.preferredPlaceholder} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+        <div><label class="block text-xs font-semibold">{STR.gender}</label>
           <select name="gender" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
             <option value="" selected={!st.gender}>—</option>
-            <option value="L" selected={st.gender === 'L'}>Male</option>
-            <option value="P" selected={st.gender === 'P'}>Female</option>
+            <option value="L" selected={st.gender === 'L'}>{STR.male}</option>
+            <option value="P" selected={st.gender === 'P'}>{STR.female}</option>
           </select></div>
-        <div><label class="block text-xs font-semibold">Birth date (YYYY-MM-DD)</label>
+        <div><label class="block text-xs font-semibold">{STR.birthDate}</label>
           <input name="birthDate" value={st.birthDate ?? ''} placeholder="2013-01-12" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
-        <div class="sm:col-span-2"><button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Save profile</button></div>
+        <div class="sm:col-span-2"><button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.saveProfile}</button></div>
       </form>
     </section>
     <section class="mt-6 rounded-xl border bg-neutral-0 p-6">
-      <h2 class="text-sm font-bold">Class placement</h2>
+      <h2 class="text-sm font-bold">{STR.classPlacement}</h2>
       <ul class="mt-2 space-y-1 text-sm">
         {st.enrollments.map((e) => <li>{e.className} · {e.status}</li>)}
-        {st.enrollments.length === 0 && <li class="text-neutral-500">No placement yet.</li>}
+        {st.enrollments.length === 0 && <li class="text-neutral-500">{STR.noPlacement}</li>}
       </ul>
       <form method="POST" action="/api/students/move" class="mt-3 flex gap-2">
         <input type="hidden" name="studentId" value={st.id} />
         <select name="toClassId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
           {classes.map((c) => <option value={c.id}>{c.name}</option>)}
         </select>
-        <button class="rounded-lg border px-4 py-2 text-sm">Move</button>
+        <button class="rounded-lg border px-4 py-2 text-sm">{STR.move}</button>
       </form>
     </section>
     <section class="mt-6 rounded-xl border bg-neutral-0 p-6">
-      <h2 class="text-sm font-bold">Guardians ({st.guardians.length})</h2>
+      <h2 class="text-sm font-bold">{STR.guardians} ({st.guardians.length})</h2>
       <ul class="mt-2 space-y-1 text-sm">
-        {st.guardians.map((g) => <li>{g.fullName} ({g.relationship ?? 'guardian'})</li>)}
+        {st.guardians.map((g) => <li>{g.fullName} ({g.relationship ?? STR.guardianFallback})</li>)}
       </ul>
       <div class="mt-4 flex gap-2">
         <form method="POST" action="/api/students/delete">
           <input type="hidden" name="studentId" value={st.id} />
-          <button class="rounded-lg border border-danger-300 px-4 py-2 text-sm text-danger-600">Deactivate (soft-delete)</button>
+          <button class="rounded-lg border border-danger-300 px-4 py-2 text-sm text-danger-600">{STR.deactivate}</button>
         </form>
         {needConfirm && (
           <form method="POST" action="/api/students/delete">
             <input type="hidden" name="studentId" value={st.id} />
             <input type="hidden" name="force" value="true" />
-            <button class="rounded-lg bg-danger-600 px-4 py-2 text-sm font-semibold text-white">Confirm — unpaid bills exist, still deactivate</button>
+            <button class="rounded-lg bg-danger-600 px-4 py-2 text-sm font-semibold text-white">{STR.confirmDeactivate}</button>
           </form>
         )}
       </div>

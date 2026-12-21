@@ -2,7 +2,8 @@
   COMPONENT · MaterialLibrary (Svelte 5 Runes)
   Materi pembelajaran dengan lampiran file di MinIO + tautan video pembelajaran.
 -->
-<script lang="ts">
+<script lang="ts">  import { pageStrings } from '@/lib/i18n';
+
   interface Attachment {
     id: string;
     key: string;
@@ -32,8 +33,12 @@
     subjects: Option[];
     videos: Array<{ id: string; title: string; status: string }>;
     canUpload: boolean;
+    /** Bahasa UI komponen ('id' default — seluruh label dari kamus ini). */
+    locale?: 'id' | 'en';
   }
-  let { initialMaterials, classes, subjects, videos, canUpload }: Props = $props();
+  let { initialMaterials, classes, subjects, videos, canUpload, locale = 'id' }: Props = $props();
+
+  const STR = $derived(pageStrings(locale, 'comp-material-library'));
 
   let materials = $state<MaterialItem[]>([...initialMaterials]);
   let formClass = $state(classes[0]?.id ?? '');
@@ -48,7 +53,7 @@
   let notice = $state('');
 
   function className(id: string) {
-    return classes.find((c) => c.id === id)?.name ?? 'Kelas';
+    return classes.find((c) => c.id === id)?.name ?? STR.classFallback;
   }
   function videoTitle(id: string | null) {
     if (!id) return '';
@@ -68,15 +73,15 @@
     error = '';
     notice = '';
     if (!formTitle.trim()) {
-      error = 'Judul materi wajib diisi.';
+      error = STR.errTitleRequired;
       return;
     }
     if (!formClass) {
-      error = 'Pilih kelas terlebih dahulu.';
+      error = STR.errClassRequired;
       return;
     }
     if (!formUrl.trim() && !formVideo && !file) {
-      error = 'Isi minimal satu: URL referensi, video pembelajaran, atau lampiran file.';
+      error = STR.errContentRequired;
       return;
     }
     saving = true;
@@ -87,7 +92,7 @@
         fd.append('file', file);
         const up = await fetch('/api/materials/upload', { method: 'POST', body: fd });
         const upBody = await up.json();
-        if (!up.ok) throw new Error(upBody?.detail || 'Upload lampiran gagal');
+        if (!up.ok) throw new Error(upBody?.detail || STR.errUploadAttachment);
         attachments.push({
           key: upBody.key,
           name: upBody.name,
@@ -115,7 +120,7 @@
         }),
       });
       const created = await res.json();
-      if (!res.ok) throw new Error(created?.detail || 'Gagal menyimpan materi');
+      if (!res.ok) throw new Error(created?.detail || STR.errSaveFailed);
       materials = [
         {
           id: created.id,
@@ -142,9 +147,9 @@
       formVideo = '';
       formSubject = '';
       file = null;
-      notice = 'Materi tersimpan. Lampiran file tersimpan di MinIO.';
+      notice = STR.noticeSaved;
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Gagal menyimpan materi.';
+      error = err instanceof Error ? err.message : STR.errSaveFailedPeriod;
     } finally {
       saving = false;
     }
@@ -154,13 +159,13 @@
 <div class="space-y-6">
   {#if canUpload}
     <section class="rounded-xl border border-neutral-200 bg-neutral-0 p-5 shadow-xs">
-      <h2 class="text-base font-bold text-neutral-900">Tambah Materi & Bahan Ajar</h2>
+      <h2 class="text-base font-bold text-neutral-900">{STR.addTitle}</h2>
       <p class="mt-1 text-xs text-neutral-500">
-        Tautan referensi, video pembelajaran (HLS), dan/atau lampiran file (PDF/Office/gambar/ZIP) yang disimpan di MinIO.
+        {STR.addHint}
       </p>
       <form class="mt-4 grid gap-3 sm:grid-cols-2" onsubmit={handleSave}>
         <label class="flex flex-col gap-1 text-xs font-semibold text-neutral-700">
-          Judul materi
+          {STR.fieldTitle}
           <input
             type="text"
             bind:value={formTitle}
@@ -170,7 +175,7 @@
           />
         </label>
         <label class="flex flex-col gap-1 text-xs font-semibold text-neutral-700">
-          Kelas
+          {STR.fieldClass}
           <select
             bind:value={formClass}
             class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm font-normal text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20"
@@ -181,31 +186,31 @@
           </select>
         </label>
         <label class="flex flex-col gap-1 text-xs font-semibold text-neutral-700">
-          Mapel (opsional)
+          {STR.fieldSubject}
           <select
             bind:value={formSubject}
             class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm font-normal text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20"
           >
-            <option value="">— Tanpa mapel —</option>
+            <option value="">{STR.noSubject}</option>
             {#each subjects as s}
               <option value={s.id}>{s.code ? `${s.code} · ` : ''}{s.name}</option>
             {/each}
           </select>
         </label>
         <label class="flex flex-col gap-1 text-xs font-semibold text-neutral-700">
-          Video pembelajaran (opsional)
+          {STR.fieldVideo}
           <select
             bind:value={formVideo}
             class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm font-normal text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20"
           >
-            <option value="">— Tanpa video —</option>
+            <option value="">{STR.noVideo}</option>
             {#each videos.filter((v) => v.status === 'ready') as v}
               <option value={v.id}>{v.title}</option>
             {/each}
           </select>
         </label>
         <label class="flex flex-col gap-1 text-xs font-semibold text-neutral-700">
-          URL referensi (opsional)
+          {STR.fieldUrl}
           <input
             type="url"
             bind:value={formUrl}
@@ -214,7 +219,7 @@
           />
         </label>
         <label class="flex flex-col gap-1 text-xs font-semibold text-neutral-700">
-          Lampiran file (opsional, ke MinIO)
+          {STR.fieldFile}
           <input
             type="file"
             accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.txt,.csv,image/png,image/jpeg,image/webp,image/gif"
@@ -223,7 +228,7 @@
           />
         </label>
         <label class="flex flex-col gap-1 text-xs font-semibold text-neutral-700 sm:col-span-2">
-          Rangkuman / deskripsi
+          {STR.fieldDescription}
           <textarea
             bind:value={formDescription}
             rows="2"
@@ -242,7 +247,7 @@
             disabled={saving}
             class="inline-flex h-10 items-center rounded-lg bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
           >
-            {saving ? 'Menyimpan…' : 'Simpan Materi'}
+            {saving ? STR.saving : STR.saveButton}
           </button>
         </div>
       </form>
@@ -250,11 +255,11 @@
   {/if}
 
   <section class="space-y-4">
-    <h2 class="text-base font-bold text-neutral-900">Daftar Materi ({materials.length})</h2>
+    <h2 class="text-base font-bold text-neutral-900">{STR.listTitle} ({materials.length})</h2>
     {#if materials.length === 0}
       <div class="rounded-xl border border-dashed border-neutral-300 bg-neutral-0 p-8 text-center">
-        <p class="text-sm font-semibold text-neutral-800">Belum ada materi</p>
-        <p class="mt-1 text-xs text-neutral-500">Materi yang ditambahkan akan tampil di sini.</p>
+        <p class="text-sm font-semibold text-neutral-800">{STR.emptyTitle}</p>
+        <p class="mt-1 text-xs text-neutral-500">{STR.emptyBody}</p>
       </div>
     {:else}
       <div class="space-y-3">
@@ -263,7 +268,7 @@
             <div class="flex flex-wrap items-center gap-2">
               <span class="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-700">{className(m.classId)}</span>
               {#if m.videoId}
-                <span class="rounded-full bg-info-100 px-2 py-0.5 text-[11px] font-semibold text-info-800">Video: {videoTitle(m.videoId)}</span>
+                <span class="rounded-full bg-info-100 px-2 py-0.5 text-[11px] font-semibold text-info-800">{STR.videoBadgePrefix} {videoTitle(m.videoId)}</span>
               {/if}
             </div>
             <h3 class="mt-1.5 text-sm font-bold text-neutral-900">{m.title}</h3>
@@ -273,12 +278,12 @@
             <div class="mt-2 flex flex-wrap gap-2">
               {#if m.videoId}
                 <a href={`/videos/${m.videoId}`} class="inline-flex h-8 items-center rounded-md bg-brand-600 px-2.5 text-xs font-semibold text-white hover:bg-brand-700">
-                  Tonton video
+                  {STR.watchVideo}
                 </a>
               {/if}
               {#if m.url}
                 <a href={m.url} target="_blank" rel="noopener noreferrer" class="inline-flex h-8 items-center rounded-md border border-neutral-200 px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50">
-                  Buka tautan referensi
+                  {STR.openReference}
                 </a>
               {/if}
               {#each m.attachments as a (a.id)}

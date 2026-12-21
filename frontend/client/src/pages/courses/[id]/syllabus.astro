@@ -3,6 +3,7 @@
  * Page · Course Syllabus & Lesson Plan (Perencanaan KBM 16 Sesi & CP/ATP).
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
 import Icon from '@edulink/ui/icons/Icon.svelte';
 import SyllabusTimeline from '@/components/SyllabusTimeline.svelte';
@@ -11,13 +12,15 @@ import { MOCK_COURSE_SYLLABUS } from '@/lib/mock/academic-lms';
 import { navForRole } from '@/lib/nav';
 
 const MOCK_USER = { name: 'Ratna Sari, M.Pd.', role: 'Guru Pengampu · Matematika' };
-const nav = navForRole('teacher');
+const nav = navForRole('teacher', Astro.locals.locale);
 const tenant = Astro.locals.tenant;
 const syllabus = MOCK_COURSE_SYLLABUS;
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'courses-id-syllabus');
 ---
 
 <DashboardShell
-  title={`Silabus & Rencana KBM · ${syllabus.courseName}`}
+  title={`${STR.shellTitle} · ${syllabus.courseName}`}
   tenantName={tenant?.name ?? 'SMP Nusantara Unggul'}
   tenant={tenant}
   activePath="/schedule"
@@ -27,8 +30,8 @@ const syllabus = MOCK_COURSE_SYLLABUS;
 >
   <div class="mx-auto w-full max-w-7xl px-4 py-4 md:px-6 md:py-6">
     <PageHeader
-      title="Rencana Pembelajaran & Silabus"
-      description={`${syllabus.courseName} (${syllabus.gradeLevel}) · AY ${syllabus.academicYear}`}
+      title={STR.title}
+      description={`${syllabus.courseName} (${syllabus.gradeLevel}) · ${STR.academicYearAbbr} ${syllabus.academicYear}`}
     >
       <Fragment slot="actions">
         <div class="flex items-center gap-2">
@@ -37,21 +40,21 @@ const syllabus = MOCK_COURSE_SYLLABUS;
             class="bg-neutral-100 text-neutral-900 hover:bg-neutral-200 inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold transition-colors cursor-pointer"
           >
             <Icon name="content" size="sm" />
-            Materi & Bahan Ajar
+            {STR.materialsLink}
           </a>
           <a
             href="/assignments"
             class="bg-blue-600 text-white hover:bg-blue-700 inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
           >
             <Icon name="check" size="sm" />
-            Kelola Tugas
+            {STR.manageAssignments}
           </a>
         </div>
       </Fragment>
     </PageHeader>
 
     <div class="mt-6">
-      <SyllabusTimeline syllabus={syllabus} isTeacher={true} client:load />
+      <SyllabusTimeline syllabus={syllabus} isTeacher={true} locale={locale} client:load />
     </div>
   </div>
 </DashboardShell>

@@ -1,30 +1,27 @@
 ---
 import TenantShell from '@edulink/ui/templates/TenantShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import Button from '@edulink/ui/atoms/Button.svelte';
 import TextField from '@edulink/ui/molecules/TextField.svelte';
 import '@edulink/ui/styles';
 const err = Astro.url.searchParams.get('error') ?? '';
 const ok = Astro.url.searchParams.get('ok') ?? '';
-const ERROR_MAP: Record<string, string> = {
-  NOT_FOUND: 'NIS or code not found.',
-  CONFLICT: 'Code already used / student already active.',
-  TOKEN_EXPIRED: 'Code expired (>7 days). Ask admin for a new one.',
-  BAD_REQUEST: 'NIS and code do not match.',
-  WEAK_PASSWORD: 'Password must be at least 8 characters.',
-};
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'auth-activate-student');
+const ERROR_MAP: Record<string, string> = pageStrings(locale, 'auth-activate-student.errors');
 ---
-<TenantShell title="Student Activation" tenantName="EduLink">
+<TenantShell title={STR.title} tenantName="EduLink">
   <main class="mx-auto max-w-md px-4 py-10">
-    <h1 class="text-xl font-semibold">Student Activation</h1>
-    <p class="mt-1 text-sm text-neutral-500">Enter your NIS + activation code (e.g. EDUXXXX) from admin, then create a password.</p>
+    <h1 class="text-xl font-semibold">{STR.title}</h1>
+    <p class="mt-1 text-sm text-neutral-500">{STR.intro}</p>
     {err && <div role="alert" class="mt-3 rounded-md bg-danger-50 border border-danger-200 px-3 py-2 text-sm text-danger-600">{ERROR_MAP[err] ?? err}</div>}
-    {ok && <p class="mt-3 rounded-md bg-emerald-50 border px-3 py-2 text-sm">Activated! <a class="underline" href="/auth/login">Sign in with NIS</a>.</p>}
+    {ok && <p class="mt-3 rounded-md bg-emerald-50 border px-3 py-2 text-sm">{STR.activatedPrefix} <a class="underline" href="/auth/login">{STR.signInLink}</a>.</p>}
     <form method="POST" action="/api/auth/activate-student" class="mt-6 space-y-4">
-      <TextField label="School subdomain" name="subdomain" required placeholder="demo" />
-      <TextField label="NIS" name="nis" required autocomplete="off" />
-      <TextField label="Activation code" name="code" required placeholder="EDUXXXX" inputClass="uppercase" />
-      <TextField label="New password (min 8)" name="password" type="password" autocomplete="new-password" required minlength={8} />
-      <Button type="submit" fullWidth>Activate</Button>
+      <TextField label={STR.subdomainLabel} name="subdomain" required placeholder="demo" />
+      <TextField label={STR.nisLabel} name="nis" required autocomplete="off" />
+      <TextField label={STR.codeLabel} name="code" required placeholder="EDUXXXX" inputClass="uppercase" />
+      <TextField label={STR.passwordLabel} name="password" type="password" autocomplete="new-password" required minlength={8} />
+      <Button type="submit" fullWidth>{STR.activateButton}</Button>
     </form>
   </main>
 </TenantShell>

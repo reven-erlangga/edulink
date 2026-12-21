@@ -14,9 +14,18 @@
     pageSize = 12,
     siblingCount = 1,
     showSummary = true,
+    locale = 'id',
     onPageChange,
     class: className = '',
   }: PaginationProps = $props();
+
+  const summaryLead = $derived(locale === 'en' ? 'Showing' : 'Menampilkan');
+  const summaryMid = $derived(locale === 'en' ? 'of' : 'dari');
+  const summaryTail = $derived(locale === 'en' ? 'entries' : 'data');
+  const prevLabel = $derived(locale === 'en' ? 'Prev' : 'Sebelumnya');
+  const nextLabel = $derived(locale === 'en' ? 'Next' : 'Berikutnya');
+  const prevAria = $derived(locale === 'en' ? 'Previous page' : 'Halaman sebelumnya');
+  const nextAria = $derived(locale === 'en' ? 'Next page' : 'Halaman berikutnya');
 
   const totalPages = $derived(Math.max(1, Math.ceil(totalItems / pageSize)));
   const safePage = $derived(Math.min(Math.max(1, page), totalPages));
@@ -86,9 +95,8 @@
 >
   {#if showSummary}
     <p class="text-xs text-neutral-500 order-2 sm:order-1 tabular">
-      Showing <span class="font-semibold text-neutral-800">{startItem}</span>–<span
-        class="font-semibold text-neutral-800">{endItem}</span
-      > of <span class="font-semibold text-neutral-800">{totalItems}</span> entries
+      {summaryLead} <span class="font-semibold text-neutral-800">{startItem}</span>–<span
+        class="font-semibold text-neutral-800">{endItem}</span> {summaryMid} <span class="font-semibold text-neutral-800">{totalItems}</span> {summaryTail}
     </p>
   {/if}
 
@@ -98,11 +106,11 @@
       type="button"
       onclick={() => goTo(safePage - 1)}
       disabled={safePage <= 1}
-      aria-label="Previous page"
-      class="inline-flex h-8.5 px-2.5 items-center justify-center gap-1 rounded-md border border-neutral-200 bg-neutral-0 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 disabled:pointer-events-none disabled:opacity-40 cursor-pointer"
+      aria-label={prevAria}
+      class="inline-flex h-8.5 px-2.5 items-center justify-center gap-1 rounded-md text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-neutral-900 disabled:pointer-events-none disabled:opacity-40 cursor-pointer"
     >
       <ChevronLeft class="size-3.5" />
-      <span class="hidden md:inline">Prev</span>
+      <span class="hidden md:inline">{prevLabel}</span>
     </button>
 
     <!-- Numbered Pills -->
@@ -138,10 +146,10 @@
       type="button"
       onclick={() => goTo(safePage + 1)}
       disabled={safePage >= totalPages}
-      aria-label="Next page"
-      class="inline-flex h-8.5 px-2.5 items-center justify-center gap-1 rounded-md border border-neutral-200 bg-neutral-0 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 disabled:pointer-events-none disabled:opacity-40 cursor-pointer"
+      aria-label={nextAria}
+      class="inline-flex h-8.5 px-2.5 items-center justify-center gap-1 rounded-md text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-neutral-900 disabled:pointer-events-none disabled:opacity-40 cursor-pointer"
     >
-      <span class="hidden md:inline">Next</span>
+      <span class="hidden md:inline">{nextLabel}</span>
       <ChevronRight class="size-3.5" />
     </button>
   </div>

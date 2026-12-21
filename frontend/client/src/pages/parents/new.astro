@@ -1,12 +1,15 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
-const nav = navForRole('school_admin');
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'parents-new');
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
 const MOCK_USER = { name: 'School Admin', role: 'School Admin' };
 if (!accessToken) return Astro.redirect('/auth/login');
 const err = Astro.url.searchParams.get('error') ?? '';
@@ -16,31 +19,31 @@ const res = await gql<{ students: Array<{ id: string; nis: string; fullName: str
 );
 const students = res.data?.students ?? [];
 ---
-<DashboardShell title="Add Guardian" tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/parents" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/parents" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-2xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title="Add Guardian" crumbs={[{ label: 'Guardians', href: '/parents' }, { label: 'New' }]} />
+    <PageHeader title={STR.title} crumbs={[{ label: STR.guardians, href: '/parents' }, { label: STR.newCrumb }]} />
     {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err}</p>}
     <form method="POST" action="/api/guardians/create" class="mt-5 space-y-4 rounded-xl border bg-neutral-0 p-6">
       <div class="grid gap-3 sm:grid-cols-2">
-        <div><label class="block text-xs font-semibold">Full name *</label>
+        <div><label class="block text-xs font-semibold">{STR.fullName}</label>
           <input name="fullName" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
-        <div><label class="block text-xs font-semibold">Relationship</label>
+        <div><label class="block text-xs font-semibold">{STR.relationship}</label>
           <select name="relationship" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
-            <option value="ayah">Father</option><option value="ibu">Mother</option><option value="wali">Guardian</option>
+            <option value="ayah">{STR.father}</option><option value="ibu">{STR.mother}</option><option value="wali">{STR.guardianOpt}</option>
           </select></div>
-        <div><label class="block text-xs font-semibold">Phone</label>
+        <div><label class="block text-xs font-semibold">{STR.phone}</label>
           <input name="phone" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
-        <div><label class="block text-xs font-semibold">Occupation</label>
+        <div><label class="block text-xs font-semibold">{STR.occupation}</label>
           <input name="occupation" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
-        <div class="sm:col-span-2"><label class="block text-xs font-semibold">Link to student (optional)</label>
+        <div class="sm:col-span-2"><label class="block text-xs font-semibold">{STR.linkStudent}</label>
           <select name="studentId" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
             <option value="">—</option>
             {students.map((s) => <option value={s.id}>{s.fullName} ({s.nis})</option>)}
           </select></div>
       </div>
       <div class="flex justify-end gap-3">
-        <a href="/parents" class="rounded-lg border px-4 py-2 text-sm">Cancel</a>
-        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Save</button>
+        <a href="/parents" class="rounded-lg border px-4 py-2 text-sm">{STR.cancel}</a>
+        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.save}</button>
       </div>
     </form>
   </div>

@@ -3,18 +3,21 @@
  * Page · Tonton Video Pembelajaran (HLS player + embed box).
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
 import VideoPlayer from '@/components/VideoPlayer.svelte';
 import VideoEmbedBox from '@/components/VideoEmbedBox.svelte';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
-import { navForRole } from '@/lib/nav';
+import { resolveNavForRequest } from '@/lib/nav-server';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 if (!accessToken) return Astro.redirect('/auth/login');
 
 const id = Astro.params.id ?? '';
 const tenant = Astro.locals.tenant;
-const nav = navForRole('teacher');
+const nav = await resolveNavForRequest(accessToken, Astro.locals.locale);
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'videos-id');
 
 const res = await gql<any>(
   `query($id: ID!) {
@@ -33,10 +36,10 @@ const res = await gql<any>(
 const v = res.data?.learningVideo;
 const me = res.data?.me;
 const roles = new Set<string>((me?.roles ?? []).map((r: any) => r.role));
-const user = { name: me?.fullName ?? 'Pengguna', role: [...roles].join(', ') || 'Pengguna' };
+const user = { name: me?.fullName ?? STR.userFallback, role: [...roles].join(', ') || STR.userFallback };
 
 if (!v) {
-  return Astro.redirect(`/videos?error=${encodeURIComponent(res.errors?.[0]?.message ?? 'Video tidak ditemukan')}`);
+  return Astro.redirect(`/videos?error=${encodeURIComponent(res.errors?.[0]?.message ?? STR.videoNotFound)}`);
 }
 
 function fmtDuration(sec: number | null): string {
@@ -49,15 +52,17 @@ function fmtSize(bytes: number): string {
   if (!bytes) return '—';
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
-const statusLabel: Record<string, string> = {
-  ready: 'Siap diputar',
-  processing: 'Sedang ditranscode',
-  failed: 'Gagal diproses',
-};
+const statusLabel: Record<string, string> = locale === 'en'
+  ? { ready: 'Ready to play', processing: 'Being transcoded', failed: 'Processing failed' }
+  : {
+      ready: 'Siap diputar',
+      processing: 'Sedang ditranscode',
+      failed: 'Gagal diproses',
+    };
 ---
 
 <DashboardShell
-  title={`${v.title} · Video Pembelajaran`}
+  title={`${v.title} · ${STR.shellTitleSuffix}`}
   tenantName={tenant?.name ?? 'EduLink'}
   tenant={tenant}
   activePath="/videos"
@@ -66,13 +71,13 @@ const statusLabel: Record<string, string> = {
   user={user}
 >
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title={v.title} description={v.description ?? 'Video pembelajaran kelas'}>
+    <PageHeader title={v.title} description={v.description ?? STR.descriptionFallback}>
       <Fragment slot="actions">
         <a
           href="/videos"
           class="inline-flex h-9 items-center rounded-lg bg-neutral-100 px-3.5 text-xs font-semibold text-neutral-900 hover:bg-neutral-200"
         >
-          Kembali ke Video
+          {STR.backToVideos}
         </a>
       </Fragment>
     </PageHeader>
@@ -83,35 +88,36 @@ const statusLabel: Record<string, string> = {
           src={v.status === 'ready' ? v.hlsUrl : null}
           poster={v.thumbnailUrl}
           title={v.title}
+          locale={locale}
           client:load
         />
         <div class="grid grid-cols-2 gap-3 rounded-xl border border-neutral-200 bg-neutral-0 p-4 text-xs sm:grid-cols-4">
           <div>
-            <p class="text-neutral-500">Durasi</p>
+            <p class="text-neutral-500">{STR.duration}</p>
             <p class="mt-0.5 font-bold text-neutral-900">{fmtDuration(v.durationSeconds)}</p>
           </div>
           <div>
-            <p class="text-neutral-500">Part / segmen</p>
-            <p class="mt-0.5 font-bold text-neutral-900">{v.segmentsCount} × {v.segmentSeconds} dtk</p>
+            <p class="text-neutral-500">{STR.segments}</p>
+            <p class="mt-0.5 font-bold text-neutral-900">{v.segmentsCount} × {v.segmentSeconds} {STR.secondsUnit}</p>
           </div>
           <div>
-            <p class="text-neutral-500">Resolusi</p>
+            <p class="text-neutral-500">{STR.resolution}</p>
             <p class="mt-0.5 font-bold text-neutral-900">{(v.renditions ?? []).map((r: any) => r.name).join(', ') || '—'}</p>
           </div>
           <div>
-            <p class="text-neutral-500">Status</p>
+            <p class="text-neutral-500">{STR.status}</p>
             <p class="mt-0.5 font-bold text-neutral-900">{statusLabel[v.status] ?? v.status}</p>
           </div>
           <div>
-            <p class="text-neutral-500">Ukuran asli</p>
+            <p class="text-neutral-500">{STR.originalSize}</p>
             <p class="mt-0.5 font-bold text-neutral-900">{fmtSize(v.sizeBytes)}</p>
           </div>
           <div>
-            <p class="text-neutral-500">Dimensi sumber</p>
+            <p class="text-neutral-500">{STR.sourceDimensions}</p>
             <p class="mt-0.5 font-bold text-neutral-900">{v.width ?? '—'}×{v.height ?? '—'}</p>
           </div>
           <div class="col-span-2">
-            <p class="text-neutral-500">File asli</p>
+            <p class="text-neutral-500">{STR.originalFile}</p>
             <p class="mt-0.5 truncate font-bold text-neutral-900">{v.originalFilename ?? '—'}</p>
           </div>
         </div>
@@ -123,13 +129,13 @@ const statusLabel: Record<string, string> = {
       </div>
 
       <div class="space-y-4">
-        <VideoEmbedBox embedUrl={v.embedUrl} embedCode={v.embedCode} watchUrl={v.watchUrl} />
+        <VideoEmbedBox embedUrl={v.embedUrl} embedCode={v.embedCode} watchUrl={v.watchUrl} locale={locale} />
         <div class="rounded-xl border border-neutral-200 bg-neutral-0 p-4 text-xs text-neutral-600">
-          <h2 class="text-sm font-bold text-neutral-900">Cara kerja streaming</h2>
+          <h2 class="text-sm font-bold text-neutral-900">{STR.howStreaming}</h2>
           <ul class="mt-2 list-disc space-y-1 pl-4">
-            <li>Video asli disimpan di MinIO.</li>
-            <li>FFmpeg memecah video menjadi part <code>.ts</code> pendek + playlist <code>.m3u8</code> per resolusi.</li>
-            <li>Browser mengunduh part sesuai posisi play dan bandwidth (HLS adaptif).</li>
+            <li>{STR.howStream1}</li>
+            <li>{STR.howStream2a} <code>.ts</code> {STR.howStream2b} <code>.m3u8</code> {STR.howStream2c}</li>
+            <li>{STR.howStream3}</li>
           </ul>
         </div>
       </div>

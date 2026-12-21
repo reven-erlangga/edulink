@@ -54,7 +54,7 @@
 <div class={['grid gap-3', cols === undefined ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4' : COLS[cols], className]}>
   {#each tiles as tile (tile.label)}
     <div
-      class="bg-neutral-0 border-neutral-200 flex flex-col gap-2 rounded-xl border p-4 shadow-xs"
+      class="bg-neutral-0 border-neutral-200 flex flex-col gap-2 rounded-xl border p-4"
     >
       <p class="text-neutral-500 text-2xs">{tile.label}</p>
 

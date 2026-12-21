@@ -82,6 +82,8 @@ export interface GridFilterGroup {
 }
 
 export interface DataGridProps {
+  /** Bahasa label bawaan grid (default dari prop pemanggil tetap menang). */
+  locale?: 'id' | 'en';
   title?: string;
   subtitle?: string;
   items: DataGridItem[];

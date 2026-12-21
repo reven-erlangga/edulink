@@ -1,166 +1,175 @@
 ---
 /**
- * Page · Messages & Communication (English Standardized).
+ * Page · Messages & Communication — pemantauan admin (read-only).
  *
- * Full messaging dashboard with thread previews and active conversation view.
+ * Data nyata dari backend: `classChatRooms` (ruang kelas per audiens
+ * siswa/orang tua) dan `classChatMessages` untuk ruangan terpilih.
+ * Admin/principal hanya memantau — tidak ada kotak kirim di halaman ini.
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
 import Icon from '@edulink/ui/icons/Icon.svelte';
+import { resolveNavForRequest } from '@/lib/nav-server';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
 
-import { navForRole } from '@/lib/nav';
-
-const MOCK_USER = { name: 'School Admin', role: 'Superintendent' };
-const nav = navForRole('school_admin');
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+if (!accessToken) return Astro.redirect('/auth/login');
 const tenant = Astro.locals.tenant;
+const locale = Astro.locals.locale ?? 'id';
+const nav = await resolveNavForRequest(accessToken, locale);
 
-const THREADS = [
-  {
-    id: '1',
-    sender: 'Ratna Sari',
-    role: 'Homeroom 7-A',
-    snippet: 'Please verify the final semester grading sheet before 3 PM today.',
-    time: '10m ago',
-    active: true,
-    unread: true,
-  },
-  {
-    id: '2',
-    sender: 'Ahmad Fauzi',
-    role: 'Mathematics Teacher',
-    snippet: 'Submitted curriculum adaptation request for Grade 9 algebra.',
-    time: '1h ago',
-    active: false,
-    unread: true,
-  },
-  {
-    id: '3',
-    sender: 'Principal Office',
-    role: 'Administration',
-    snippet: 'Teachers coordination briefing scheduled for Friday 08:30 AM.',
-    time: 'Yesterday',
-    active: false,
-    unread: false,
-  },
-  {
-    id: '4',
-    sender: 'Dewi Lestari',
-    role: 'School Counselor',
-    snippet: 'Counseling session report for student Sarah Jenkins uploaded.',
-    time: '2d ago',
-    active: false,
-    unread: false,
-  },
-];
+const STR = pageStrings(locale, 'messages-index');
+
+interface Room {
+  id: string;
+  className: string;
+  audience: string;
+  title: string;
+  unreadCount: number;
+  lastMessage: string | null;
+  lastMessageAt: string | null;
+}
+interface ChatMsg {
+  id: string;
+  senderName: string;
+  senderRole: string;
+  body: string;
+  createdAt: string;
+  mine: boolean;
+}
+
+const meRes = await gql<{ me?: { fullName: string; roles: Array<{ role: string }> } | null }>(
+  'query { me { fullName roles { role } } }',
+  undefined,
+  accessToken,
+);
+const meName = meRes.data?.me?.fullName ?? 'Admin';
+const meRole = meRes.data?.me?.roles?.[0]?.role ?? 'admin';
+const USER = { name: meName, role: meRole };
+
+const roomsRes = await gql<{ classChatRooms?: Room[] }>(
+  'query { classChatRooms { id className audience title unreadCount lastMessage lastMessageAt } }',
+  undefined,
+  accessToken,
+);
+const rooms: Room[] = roomsRes.data?.classChatRooms ?? [];
+const totalUnread = rooms.reduce((acc, r) => acc + (r.unreadCount || 0), 0);
+const loadError = roomsRes.errors?.[0]?.message;
+
+const selectedRoomId = Astro.url.searchParams.get('room') ?? rooms[0]?.id ?? '';
+const selectedRoom = rooms.find((r) => r.id === selectedRoomId);
+let messages: ChatMsg[] = [];
+if (selectedRoom) {
+  const msgRes = await gql<{ classChatMessages?: ChatMsg[] }>(
+    'query($id: ID!) { classChatMessages(roomId: $id) { id senderName senderRole body createdAt mine } }',
+    { id: selectedRoom.id },
+    accessToken,
+  );
+  messages = msgRes.data?.classChatMessages ?? [];
+}
+const fmtTime = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString(locale === 'en' ? 'en-US' : 'id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
 ---
 
 <DashboardShell
-  title="Messages"
+  title={STR.title}
   tenantName={tenant?.name ?? 'School'}
   tenant={tenant}
   activePath={Astro.url.pathname}
   navSections={nav.sections}
   mobileNav={nav.mobile}
-  user={MOCK_USER}
+  user={USER}
 >
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader
-      title="Messages & Communication"
-      description="Collaborate with teachers, staff, parents, and administration in real time."
-    >
-      <Fragment slot="actions">
-        <button
-          type="button"
-          class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-600 px-4 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700 cursor-pointer"
-        >
-          <Icon name="plus" size="sm" />
-          <span>New Message</span>
-        </button>
-      </Fragment>
-    </PageHeader>
+    <PageHeader title={STR.pageTitle} description={STR.description} />
 
-    <div class="mt-6 grid grid-cols-1 md:grid-cols-12 gap-4 rounded-2xl border border-neutral-200 bg-neutral-0 shadow-2xs overflow-hidden min-h-[500px]">
-      <!-- Left: Thread List -->
+    <p class="mt-3 inline-flex items-center gap-2 rounded-lg border border-info-200 bg-info-50 px-3 py-2 text-xs font-medium text-info-800" role="status">
+      <Icon name="eye" size="sm" />
+      <span>{STR.monitoringNote}</span>
+    </p>
+
+    {loadError && (
+      <p class="mt-3 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-xs font-medium text-danger-700" role="alert">{STR.loadFailed} {loadError}</p>
+    )}
+
+    <div class="mt-4 grid grid-cols-1 md:grid-cols-12 gap-4 rounded-2xl border border-neutral-200 bg-neutral-0 overflow-hidden min-h-[500px]">
+      <!-- Left: Room List -->
       <div class="col-span-12 md:col-span-5 lg:col-span-4 border-r border-neutral-200 flex flex-col">
         <div class="p-3.5 border-b border-neutral-200 bg-neutral-50/50 flex items-center justify-between">
-          <span class="text-xs font-bold text-neutral-900">Conversations</span>
-          <span class="rounded-full bg-info-50 px-2 py-0.5 text-3xs font-bold text-info-700">
-            2 unread
-          </span>
+          <span class="text-xs font-bold text-neutral-900">{STR.conversations}</span>
+          <span class="rounded-full bg-info-50 px-2 py-0.5 text-3xs font-bold text-info-700">{totalUnread > 0 ? STR.unreadBadgeSome.replace('{count}', String(totalUnread)) : STR.unreadBadgeNone}</span>
         </div>
 
         <div class="divide-y divide-neutral-100 overflow-y-auto flex-1">
-          {THREADS.map((thread) => (
-            <div class={`flex items-start gap-3 p-3.5 transition-colors cursor-pointer hover:bg-neutral-50 ${thread.active ? 'bg-neutral-100/60' : 'bg-neutral-0'}`}>
+          {rooms.length === 0 && (
+            <div class="p-5">
+              <p class="text-sm font-semibold text-neutral-800">{STR.noRooms}</p>
+              <p class="mt-1 text-xs text-neutral-500">{STR.noRoomsBody}</p>
+            </div>
+          )}
+          {rooms.map((room) => (
+            <a href={`/messages?room=${room.id}`} class={`flex items-start gap-3 p-3.5 transition-colors hover:bg-neutral-50 ${room.id === selectedRoomId ? 'bg-neutral-100/60' : 'bg-neutral-0'}`}>
               <div class="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-bold text-brand-700">
-                {thread.sender.charAt(0)}
+                {room.className.charAt(0)}
               </div>
               <div class="min-w-0 flex-1">
                 <div class="flex items-center justify-between gap-1">
-                  <span class={`text-xs truncate ${thread.unread ? 'font-bold text-neutral-900' : 'font-medium text-neutral-800'}`}>
-                    {thread.sender}
+                  <span class="text-xs font-medium text-neutral-800 truncate">
+                    {room.className} · {room.audience === 'parent' ? STR.audienceParent : STR.audienceStudent}
                   </span>
-                  <span class="text-3xs text-neutral-400 tabular shrink-0">{thread.time}</span>
+                  <span class="text-3xs text-neutral-400 tabular shrink-0">{fmtTime(room.lastMessageAt)}</span>
                 </div>
-                <span class="block text-2xs text-neutral-400 truncate">{thread.role}</span>
                 <p class="mt-1 line-clamp-1 text-2xs text-neutral-500 leading-snug">
-                  {thread.snippet}
+                  {room.lastMessage ?? '—'}
                 </p>
               </div>
-              {thread.unread && (
+              {room.unreadCount > 0 && (
                 <span class="mt-2 size-2 shrink-0 rounded-full bg-info-500"></span>
               )}
-            </div>
+            </a>
           ))}
         </div>
       </div>
 
-      <!-- Right: Active Conversation -->
+      <!-- Right: Selected Conversation (read-only) -->
       <div class="col-span-12 md:col-span-7 lg:col-span-8 flex flex-col justify-between p-4 bg-neutral-50/30">
-        <!-- Thread Header -->
-        <div class="flex items-center justify-between border-b border-neutral-200 pb-3">
-          <div class="flex items-center gap-3">
-            <div class="flex size-10 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700">
-              R
+        {selectedRoom ? (
+          <>
+            <div class="flex items-center justify-between border-b border-neutral-200 pb-3">
+              <div class="flex items-center gap-3">
+                <div class="flex size-10 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700">
+                  {selectedRoom.className.charAt(0)}
+                </div>
+                <div>
+                  <h3 class="text-sm font-bold text-neutral-900">{selectedRoom.className} · {selectedRoom.audience === 'parent' ? STR.audienceParent : STR.audienceStudent}</h3>
+                </div>
+              </div>
             </div>
-            <div>
-              <h3 class="text-sm font-bold text-neutral-900">Ratna Sari</h3>
-              <p class="text-xs text-neutral-400">Homeroom 7-A · Active 5 minutes ago</p>
-            </div>
-          </div>
-        </div>
 
-        <!-- Chat Stream -->
-        <div class="my-6 flex flex-col gap-3 overflow-y-auto">
-          <div class="flex items-start gap-2.5 max-w-md">
-            <div class="rounded-2xl rounded-tl-none bg-neutral-0 border border-neutral-200 p-3 text-xs text-neutral-800 shadow-2xs">
-              <p>Good morning, Admin. The midterm assessment grades for Class 7-A have been prepared.</p>
-              <span class="mt-1 block text-3xs text-neutral-400 text-right">09:15 AM</span>
+            <div class="my-6 flex flex-col gap-3 overflow-y-auto">
+              {messages.length === 0 && <p class="text-xs text-neutral-500">{STR.noMessages}</p>}
+              {messages.map((m) => (
+                <div class:list={['flex items-start gap-2.5 max-w-md', m.mine && 'self-end']}>
+                  {!m.mine && (
+                    <div class="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-3xs font-bold text-brand-700">
+                      {m.senderName.charAt(0)}
+                    </div>
+                  )}
+                  <div class:list={['rounded-2xl p-3 text-xs', m.mine ? 'rounded-tr-none bg-brand-600 text-white' : 'rounded-tl-none bg-neutral-0 border border-neutral-200 text-neutral-800']}>
+                    {!m.mine && <p class="mb-1 font-semibold">{m.senderName}</p>}
+                    <p>{m.body}</p>
+                    <span class="mt-1 block text-3xs text-right opacity-70">{fmtTime(m.createdAt)}</span>
+                  </div>
+                </div>
+              ))}
             </div>
+          </>
+        ) : (
+          <div class="flex flex-1 items-center justify-center">
+            <p class="text-sm text-neutral-500">{STR.selectRoom}</p>
           </div>
-
-          <div class="flex items-start gap-2.5 max-w-md self-end">
-            <div class="rounded-2xl rounded-tr-none bg-brand-600 p-3 text-xs text-white shadow-2xs">
-              <p>Thank you, Mrs. Ratna. I will review the dossier before the academic cut-off at 3 PM.</p>
-              <span class="mt-1 block text-3xs text-brand-200 text-right">09:22 AM</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Compose Box -->
-        <div class="flex items-center gap-2 border-t border-neutral-200 pt-3">
-          <input
-            type="text"
-            placeholder="Type your message here…"
-            class="h-10 flex-1 rounded-xl border border-neutral-200 bg-neutral-0 px-4 text-xs text-neutral-800 placeholder-neutral-400 focus:border-brand-500 focus:outline-hidden focus:ring-1 focus:ring-brand-500 placeholder:text-neutral-500"
-          />
-          <button
-            type="button"
-            class="inline-flex size-10 items-center justify-center rounded-xl bg-brand-600 text-white shadow-xs hover:bg-brand-700 transition-colors cursor-pointer"
-          >
-            <Icon name="check" size="sm" />
-          </button>
-        </div>
+        )}
       </div>
     </div>
   </div>
