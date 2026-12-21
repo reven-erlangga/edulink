@@ -10,6 +10,18 @@ from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 
+async def fetch_child_student_ids(conn: AsyncConnection, user_id: str) -> Sequence[Any]:
+    """Student IDs milik wali yang login (batasan tampilan parent)."""
+    rows = (await conn.execute(
+        sa_text(
+            "SELECT DISTINCT sg.student_id FROM student_guardians sg "
+            "JOIN guardians g ON g.id = sg.guardian_id WHERE g.user_id = :u"
+        ),
+        {"u": str(user_id)},
+    )).all()
+    return list(rows)
+
+
 async def fetch_report_cards(
     conn: AsyncConnection,
     student_id: str | None = None,

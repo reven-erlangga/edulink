@@ -60,7 +60,8 @@ async def _ensure_room_access(conn: AsyncConnection, access: Access, room_id: st
     aud = row["audience"]
     roles = set(access.roles)
     ok = False
-    if access.has_org_role:
+    if access.has_org_role or "principal" in roles:
+        # Monitoring baca-saja kepala sekolah/admin atas grup kelas di sekolahnya.
         ok = True
     if not ok and aud == "parent" and "parent" in roles:
         ok = await repository.exists_parent_guardian_for_class(conn, me, cid)

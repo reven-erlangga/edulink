@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Seed project Tolgee untuk app guru (edulink-teacher) — endpoint REST Tolgee v3 asli.
+"""Seed project Tolgee untuk semua app (teacher/education/admin/ui) — endpoint REST Tolgee v3 asli.
 
-Memastikan project `edulink-teacher` ada dengan bahasa `id` (base) + `en`, lalu
-mengisi seluruh key & terjemahan dari `frontend/app/teacher/src/i18n/id.json` + `en.json`
+Memastikan tiap project ada dengan bahasa `id` (base) + `en`, lalu
+mengisi seluruh key & terjemahan dari `src/i18n/id.json` + `en.json` masing-masing app
 (sumber yang sama dengan runtime app). Idempotent: aman dijalankan berulang.
 
 Env:
@@ -22,10 +22,13 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+_HERE = Path(__file__).resolve()
+ROOT = _HERE.parents[2] if len(_HERE.parents) > 2 else _HERE.parent
 APP_I18N_DIRS = {
     "teacher": ROOT / "frontend" / "app" / "teacher" / "src" / "i18n",
     "education": ROOT / "frontend" / "app" / "education" / "src" / "i18n",
+    "admin": ROOT / "frontend" / "client" / "src" / "i18n",
+    "ui": ROOT / "frontend" / "packages" / "ui" / "src" / "i18n",
 }
 BASE = os.environ.get("TOLGEE_URL", "http://localhost:8085").rstrip("/")
 ADMIN_USER = os.environ.get("TOLGEE_ADMIN_USER", "admin")
@@ -161,11 +164,45 @@ def seed_project(token: str, project_name: str, app: str) -> bool:
         return False
     ok = 0
     failed: list[tuple[str, int, object]] = []
+    # Lewati key yang sudah ada (run berulang melanjutkan sisa, bukan mengulang dari awal).
+    existing: set[str] = set()
+    _s, _d = _req("GET", f"/v2/projects/{project_id}/keys?size=5000", token=token)
+    if _s == 200 and isinstance(_d, dict):
+        _keys = (_d.get("_embedded") or {}).get("keys") or []
+        for _k in _keys:
+            if isinstance(_k, dict) and isinstance(_k.get("name"), str):
+                existing.add(_k["name"])
+    if not existing:
+        _s, _d = _req("GET", f"/v2/projects/{project_id}/translations/id,en", token=token)
+        if _s == 200 and isinstance(_d, dict):
+            for _lang in ("id", "en"):
+                if isinstance(_d.get(_lang), dict):
+                    existing |= {k for k, v in _d[_lang].items() if isinstance(v, str)}
+    if existing:
+        print(f"[tolgee] {project_name}: {len(existing)} key sudah ada, dilewati")
     for key, id_val in id_map.items():
-        status, resp = _req(
-            "POST", f"/v2/projects/{project_id}/translations", token=token,
-            body={"key": key, "translations": {"id": id_val, "en": en_map.get(key, id_val)}},
-        )
+        if key in existing:
+            ok += 1
+            continue
+        status, resp = 0, None
+        for _attempt in range(8):
+            status, resp = _req(
+                "POST", f"/v2/projects/{project_id}/translations", token=token,
+                body={"key": key, "translations": {"id": id_val, "en": en_map.get(key, id_val)}},
+            )
+            if status in (200, 201, 204):
+                break
+            if status in (429, 444):
+                retry = 5
+                if isinstance(resp, dict):
+                    try:
+                        retry = min(int(resp.get("retryAfter") or 5), 30)
+                    except (TypeError, ValueError):
+                        retry = 5
+                print(f"[tolgee] rate-limited di {key}, tunggu {retry}s lalu coba lagi")
+                time.sleep(retry)
+                continue
+            break
         if status in (200, 201, 204):
             ok += 1
         else:
@@ -197,7 +234,15 @@ def main() -> int:
     if not token:
         return 1
     ok_all = True
-    for project_name, app in (("edulink-teacher", "teacher"), ("edulink-education", "education")):
+    only = {s.strip() for s in os.environ.get("TOLGEE_ONLY", "").split(",") if s.strip()}
+    for project_name, app in (
+        ("edulink-teacher", "teacher"),
+        ("edulink-education", "education"),
+        ("edulink-admin", "admin"),
+        ("edulink-ui", "ui"),
+    ):
+        if only and app not in only:
+            continue
         ok_all = seed_project(token, project_name, app) and ok_all
     return 0 if ok_all else 2
 

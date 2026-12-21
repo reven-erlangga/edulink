@@ -27,6 +27,7 @@ from app.features.assessments.infrastructure.repository import (
     fetch_assessment_parent,
     fetch_assessment_school_and_max_score,
     fetch_assessments,
+    fetch_child_student_ids,
     fetch_class_school_id,
     fetch_export_classes,
     fetch_export_students,
@@ -73,11 +74,43 @@ class AssessmentsQuery:
         access = await ctx.authenticate()
         require_permission(access, Permission.GRADE_READ)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
-            rows = await fetch_report_cards(
-                conn,
-                student_id=str(student_id) if student_id else None,
-                academic_year_id=str(academic_year_id) if academic_year_id else None,
-            )
+            # Batasan per siswa: student hanya rapornya sendiri; parent hanya
+            # rapor anak tertaut. Staf (org/principal/teacher) tanpa batasan.
+            roles = set(access.roles)
+            staffish = _is_org_admin(access) or bool(roles & {"principal", "teacher"})
+            allowed_ids: list[str] | None = None
+            if not staffish:
+                if student_id:
+                    allowed = False
+                    if "student" in roles:
+                        own = await fetch_student_ownership(conn, str(student_id), str(access.user_id))
+                        allowed = own is not None
+                    if not allowed:
+                        link = await fetch_guardian_student_link(conn, str(student_id), str(access.user_id))
+                        allowed = link is not None
+                    if not allowed:
+                        raise GraphQLError("tidak boleh melihat rapor siswa ini", extensions={"code": "PERMISSION_DENIED"})
+                    allowed_ids = [str(student_id)]
+                elif "student" in roles:
+                    own_row = await fetch_student_by_user_id(conn, str(access.user_id))
+                    allowed_ids = [str(own_row[0])] if own_row else ["__none__"]
+                elif "parent" in roles:
+                    child_rows = await fetch_child_student_ids(conn, str(access.user_id))
+                    allowed_ids = [str(r[0]) for r in child_rows] or ["__none__"]
+            if allowed_ids is None:
+                rows = await fetch_report_cards(
+                    conn,
+                    student_id=str(student_id) if student_id else None,
+                    academic_year_id=str(academic_year_id) if academic_year_id else None,
+                )
+            else:
+                rows = []
+                for sid in allowed_ids:
+                    rows.extend(await fetch_report_cards(
+                        conn,
+                        student_id=sid,
+                        academic_year_id=str(academic_year_id) if academic_year_id else None,
+                    ))
         return [
             ReportCardType(
                 id=strawberry.ID(str(r[0])),

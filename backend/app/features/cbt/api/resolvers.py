@@ -126,6 +126,21 @@ async def _student_row(conn: AsyncConnection, access: Access) -> dict[str, Any]:
     return row
 
 
+async def _view_student(
+    conn: AsyncConnection, access: Access, student_id: str | None
+) -> tuple[dict[str, Any], bool]:
+    """Siswa yang sedang dilihat: diri sendiri, atau anak tertaut untuk parent (read-only)."""
+    roles = set(access.roles)
+    if "parent" in roles and "student" not in roles:
+        if not student_id:
+            raise _deny("studentId wajib disertakan untuk orang tua", "BAD_REQUEST")
+        stu = await repo.fetch_student_for_parent(conn, str(student_id), str(access.user_id))
+        if stu is None:
+            raise _deny("Siswa tidak ditemukan", "NOT_FOUND")
+        return stu, True
+    return await _student_row(conn, access), False
+
+
 async def _enrollment_active(conn: AsyncConnection, student_id: str, class_id: str) -> bool:
     return await repo.enrollment_active(conn, str(student_id), str(class_id))
 
@@ -753,12 +768,12 @@ class CbtQuery:
             ]
 
     @strawberry.field
-    async def my_exams(self, info: strawberry.Info) -> list[MyExamGql]:
+    async def my_exams(self, info: strawberry.Info, student_id: strawberry.ID | None = None) -> list[MyExamGql]:
         ctx = info.context
         access = await ctx.authenticate()
         now = _now()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
-            student = await _student_row(conn, access)
+            student, read_only = await _view_student(conn, access, str(student_id) if student_id else None)
             rows = await repo.fetch_my_exams(conn, str(student["id"]))
             out: list[MyExamGql] = []
             for r in rows:
@@ -769,7 +784,7 @@ class CbtQuery:
                 att = None
                 if row.get("attempt_id"):
                     att = await _attempt_row(conn, str(row["attempt_id"]))
-                    eq = await _exam_questions_rows(conn, str(row["exam_id"]))
+                    eq = await _exam_questions_rows(conn, str(row["id"]))
                     await _maybe_finalize_expired(conn, att, row, eq, cfg, now)
                     await conn.commit()
                 start_at = cbt_service.ensure_utc(row["start_at"])
@@ -783,7 +798,7 @@ class CbtQuery:
                     score = None
                     max_score = None
                 attempt_status = att.get("status") if att else None
-                can_start = phase == "open" and (att is None or attempt_status == "in_progress")
+                can_start = (not read_only) and phase == "open" and (att is None or attempt_status == "in_progress")
                 out.append(MyExamGql(
                     id=strawberry.ID(str(row["id"])), title=str(row["title"]),
                     description=row.get("description"), class_name=str(row.get("class_name") or ""),
@@ -804,12 +819,12 @@ class CbtQuery:
             return out
 
     @strawberry.field
-    async def my_exam(self, info: strawberry.Info, exam_id: strawberry.ID) -> MyExamGql:
+    async def my_exam(self, info: strawberry.Info, exam_id: strawberry.ID, student_id: strawberry.ID | None = None) -> MyExamGql:
         ctx = info.context
         access = await ctx.authenticate()
         now = _now()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
-            student = await _student_row(conn, access)
+            student, read_only = await _view_student(conn, access, str(student_id) if student_id else None)
             row = await _fetch_exam(conn, str(exam_id))
             if row["status"] not in ("published", "closed") or not await _enrollment_active(conn, str(student["id"]), str(row["class_id"])):
                 raise _deny("Ujian tidak ditemukan", "NOT_FOUND")
@@ -844,7 +859,7 @@ class CbtQuery:
                 fullscreen_required=bool(row["fullscreen_required"]),
                 block_copy_paste=bool(row["block_copy_paste"]),
                 max_violations=_effective_max_violations(row, cfg), phase=phase,
-                can_start=phase == "open" and (att is None or attempt_status == "in_progress"),
+                can_start=(not read_only) and phase == "open" and (att is None or attempt_status == "in_progress"),
                 attempt_id=strawberry.ID(str(att["id"])) if att else None,
                 attempt_status=attempt_status,
                 score=float(score) if score is not None else None,

@@ -144,16 +144,29 @@ class AssignmentsQuery:
         access = await ctx.authenticate()
         require_permission(access, Permission.GRADE_READ)
         engine = ctx.db
-        mine_only: str | None = None
-        if "student" in set(access.roles) and not (access.has_org_role or set(access.roles) & {"principal", "teacher", "finance", "librarian", "staff", "it"}):
-            async with pinned_session(engine, access.organization_id, access.accessible_schools) as _c:
-                mine_only = await repo.fetch_student_id_by_user_id(_c, str(access.user_id))
-                mine_only = str(mine_only) if mine_only else "__none__"
+        roles = set(access.roles)
+        staffish = {"principal", "teacher", "finance", "librarian", "staff", "it"}
+        allowed_ids: list[str] | None = None
+        if not (access.has_org_role or roles & staffish):
+            if "student" in roles:
+                async with pinned_session(engine, access.organization_id, access.accessible_schools) as _c:
+                    mine_only = await repo.fetch_student_id_by_user_id(_c, str(access.user_id))
+                    allowed_ids = [str(mine_only)] if mine_only else ["__none__"]
+            elif "parent" in roles:
+                # Parent hanya melihat submission anak-anaknya sendiri.
+                async with pinned_session(engine, access.organization_id, access.accessible_schools) as _c:
+                    child_ids = await repo.fetch_child_student_ids(_c, str(access.user_id))
+                    allowed_ids = [str(r[0]) for r in child_ids] or ["__none__"]
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             a = await repo.fetch_assignment_school_and_due(conn, str(assignment_id))
             if a is None or uuid.UUID(str(a[0])) not in access.accessible_schools:
                 raise GraphQLError("assignment not found/out of scope", extensions={"code": "NOT_FOUND"})
-            rows = await repo.list_assignment_submissions(conn, str(assignment_id), mine_only)
+            if allowed_ids is None:
+                rows = await repo.list_assignment_submissions(conn, str(assignment_id), None)
+            else:
+                rows = []
+                for sid in allowed_ids:
+                    rows.extend(await repo.list_assignment_submissions(conn, str(assignment_id), sid))
             due = a[1]
         out: list[SubmissionGql] = []
         for r in rows:

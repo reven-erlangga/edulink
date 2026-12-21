@@ -216,6 +216,22 @@ async def fetch_exam_events(conn: AsyncConnection, attempt_id: str) -> list[dict
     return [dict(r) for r in rows]
 
 
+async def fetch_student_for_parent(
+    conn: AsyncConnection, student_id: str, parent_user_id: str
+) -> dict[str, Any] | None:
+    """Baris siswa bila user login adalah wali tertaut siswa tersebut (mode baca parent)."""
+    row = (await conn.execute(
+        sa_text(
+            "SELECT s.id, s.full_name, s.nis, s.current_school_id FROM students s "
+            "JOIN student_guardians sg ON sg.student_id = s.id "
+            "JOIN guardians g ON g.id = sg.guardian_id "
+            "WHERE s.id = :sid AND g.user_id = :u AND s.deleted_at IS NULL LIMIT 1"
+        ),
+        {"sid": str(student_id), "u": str(parent_user_id)},
+    )).mappings().first()
+    return dict(row) if row is not None else None
+
+
 async def fetch_my_exams(conn: AsyncConnection, student_id: str) -> list[dict[str, Any]]:
     my_exam_select = EXAM_SELECT.replace("SELECT e.id,", "SELECT a.id AS attempt_id, e.id,", 1)
     rows = (await conn.execute(

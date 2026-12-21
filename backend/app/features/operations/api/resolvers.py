@@ -268,6 +268,31 @@ class OperationsMutation:
             created_at=now.isoformat(),
         )
     @strawberry.mutation
+    async def update_teacher_leave_status(
+        self, info: strawberry.Info, id: strawberry.ID, status: str
+    ) -> bool:
+        """Admin/principal menyetujui/menolak izin guru (requested → approved/rejected)."""
+        ctx = info.context
+        access = await ctx.authenticate()
+        roles = set(access.roles)
+        if not (access.has_org_role or roles & {"principal", "admin"}):
+            raise GraphQLError("Hanya admin/principal yang dapat memproses izin", extensions={"code": "PERMISSION_DENIED"})
+        st = status.strip().lower()
+        if st not in ("approved", "rejected"):
+            raise GraphQLError("Status harus approved|rejected", extensions={"code": "BAD_REQUEST"})
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            n = await ops_repo.update_teacher_leave_status(
+                conn, str(id), st, [str(s) for s in access.accessible_schools]
+            )
+            await conn.commit()
+        if not n:
+            raise GraphQLError("Izin tidak ditemukan / di luar scope", extensions={"code": "NOT_FOUND"})
+        from app.domains.tenant.services import audit as _audit
+        _audit.audit(action="teacher_leave.status", actor_user_id=access.user_id,
+                     organization_id=access.organization_id, entity_type="teacher_leaves",
+                     entity_id=uuid.UUID(str(id)), after={"status": st})
+        return True
+    @strawberry.mutation
     async def create_extracurricular(
         self, info: strawberry.Info, name: str, school_id: strawberry.ID | None = None,
         schedule: str | None = None, description: str | None = None,

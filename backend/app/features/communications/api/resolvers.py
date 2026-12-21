@@ -98,6 +98,19 @@ class CommunicationsQuery:
         access = await ctx.authenticate()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await repository.fetch_announcements(conn)
+        # Audience adalah batasan privasi: pengumuman hanya tampil untuk
+        # audiensnya (+ 'all'); staf pengelola melihat semuanya.
+        roles = set(access.roles)
+        staffish = {"principal", "finance", "librarian", "staff", "it"}
+        if not (access.has_org_role or roles & staffish):
+            allowed_audiences = {"all"}
+            if "teacher" in roles:
+                allowed_audiences.add("teacher")
+            if "student" in roles:
+                allowed_audiences.add("student")
+            if "parent" in roles:
+                allowed_audiences.add("parent")
+            rows = [r for r in rows if r[3] in allowed_audiences]
         return [
             AnnouncementGql(
                 id=strawberry.ID(str(r[0])),
@@ -117,9 +130,10 @@ class CommunicationsQuery:
         roles = set(access.roles)
         entries: list[tuple[Any, ...]] = []  # (class_id, class_name, school_id, audience, child_name)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
-            if "teacher" in roles or access.has_org_role:
+            if "teacher" in roles or access.has_org_role or "principal" in roles:
                 rows = await repository.fetch_teacher_chat_classes(
-                    conn, me, [str(s) for s in access.accessible_schools], access.has_org_role,
+                    conn, me, [str(s) for s in access.accessible_schools],
+                    access.has_org_role or "principal" in roles,
                 )
                 for r in rows:
                     entries.append((str(r[0]), r[1], str(r[2]), "parent", None))

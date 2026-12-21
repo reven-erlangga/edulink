@@ -75,6 +75,9 @@ def role_assign(
                   (id, organization_id, user_id, school_id, role, is_active,
                    granted_by, granted_at)
                 VALUES (:id, :o, :u, :s, :r, true, :by, now())
+                ON CONFLICT (user_id, school_id) WHERE school_id IS NOT NULL
+                DO UPDATE SET role = EXCLUDED.role, is_active = true,
+                   granted_by = EXCLUDED.granted_by, granted_at = now()
                 """
             ),
             {"id": new_id, "o": access.organization_id, "u": target_user_id,

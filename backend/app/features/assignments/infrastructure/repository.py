@@ -36,6 +36,18 @@ async def fetch_assignment_school_and_due(conn: AsyncConnection, assignment_id: 
     )).first()
 
 
+async def fetch_child_student_ids(conn: AsyncConnection, user_id: str) -> list[Any]:
+    """Student IDs milik wali yang login (untuk batasan tampilan submission parent)."""
+    rows = (await conn.execute(
+        sa_text(
+            "SELECT DISTINCT sg.student_id FROM student_guardians sg "
+            "JOIN guardians g ON g.id = sg.guardian_id WHERE g.user_id = :u"
+        ),
+        {"u": user_id},
+    )).all()
+    return list(rows)
+
+
 async def list_assignment_submissions(
     conn: AsyncConnection, assignment_id: str, mine: str | None
 ) -> list[Any]:
@@ -43,7 +55,7 @@ async def list_assignment_submissions(
         sa_text("SELECT s.id, s.student_id, st.full_name, s.content, s.attachment_url, s.score, s.feedback, "
                 "s.submitted_at, s.graded_at FROM assignment_submissions s "
                 "JOIN students st ON st.id = s.student_id "
-                "WHERE s.assignment_id = :a AND (:mine IS NULL OR s.student_id = :mine) ORDER BY s.submitted_at"),
+                "WHERE s.assignment_id = :a AND (CAST(:mine AS uuid) IS NULL OR s.student_id = CAST(:mine AS uuid)) ORDER BY s.submitted_at"),
         {"a": str(assignment_id), "mine": mine},
     )).all()
     return list(rows)

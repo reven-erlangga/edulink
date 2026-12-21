@@ -154,6 +154,20 @@ async def insert_teacher_leave(
     )
 
 
+
+async def update_teacher_leave_status(
+    conn: AsyncConnection, leave_id: str, status: str, school_ids: list[str]
+) -> int:
+    """Perbarui status izin guru (hanya dalam scope sekolah pemanggil)."""
+    res = await conn.execute(
+        sa_text(
+            "UPDATE teacher_leaves SET status = :st "
+            "WHERE id = :id AND school_id = ANY(CAST(:schools AS uuid[]))"
+        ),
+        {"st": status, "id": str(leave_id), "schools": school_ids},
+    )
+    return int(res.rowcount or 0)
+
 async def fetch_extracurriculars(conn: AsyncConnection) -> Sequence[Any]:
     return (await conn.execute(
         sa_text(
