@@ -39,6 +39,15 @@ export default defineConfig({
           url: 'http://127.0.0.1:4322/admin/login',
           reuseExistingServer: true,
           timeout: 120_000,
+          env: {
+            DB_CONNECTION: 'pgsql',
+            DB_HOST: '127.0.0.1',
+            DB_PORT: '5432',
+            DB_DATABASE: 'edulink_platform',
+            DB_USERNAME: 'edulink_portal',
+            DB_PASSWORD: 'edulink-portal',
+            HASH_DRIVER: 'argon2id',
+          },
         },
       ],
 });

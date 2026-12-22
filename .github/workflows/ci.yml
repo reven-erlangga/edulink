@@ -149,6 +149,14 @@ jobs:
           curl -sf http://127.0.0.1:9500/minio/health/live
       - name: Seed portal operators (Shield roles)
         working-directory: portal
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: "5432"
+          DB_DATABASE: edulink_platform
+          DB_USERNAME: edulink_portal
+          DB_PASSWORD: edulink-portal
+          HASH_DRIVER: argon2id
         run: |
           composer install --no-interaction --prefer-dist
           php artisan db:seed --force
