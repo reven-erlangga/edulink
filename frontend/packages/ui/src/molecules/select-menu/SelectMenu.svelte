@@ -28,6 +28,22 @@
     /** Ikon sebelum label (chevron dll) */
     leading?: Snippet | undefined;
     onChange?: (value: string) => void;
+    /** Nama field untuk ikut ter-submit di form native (hidden input). */
+    name?: string | undefined;
+    /** Tampilkan kolom cari di panel. Tanpa onSearch → filter lokal instan. */
+    searchable?: boolean;
+    searchPlaceholder?: string;
+    /** Mode server-side search: parent memuat ulang options per query. */
+    onSearch?: (query: string) => void;
+    /** Dipanggil saat panel hampir mencapai bawah (infinite scroll). */
+    onLoadMore?: () => void;
+    /** Masih ada halaman berikutnya (untuk infinite scroll server-paged). */
+    hasMore?: boolean;
+    loadingMore?: boolean;
+    /** Jumlah opsi yang dirender per gelombang saat scroll (mode lokal). */
+    pageSize?: number;
+    loadingLabel?: string;
+    noResultsLabel?: string;
     class?: ClassValue;
   }
 
@@ -40,6 +56,16 @@
     size = 'md',
     leading,
     onChange,
+    name = undefined,
+    searchable = false,
+    searchPlaceholder = 'Cari…',
+    onSearch = undefined,
+    onLoadMore = undefined,
+    hasMore = false,
+    loadingMore = false,
+    pageSize = 30,
+    loadingLabel = 'Memuat…',
+    noResultsLabel = 'Tidak ada hasil',
     class: className = '',
   }: Props = $props();
 
@@ -54,7 +80,35 @@
 
   const HEIGHTS = { sm: 'h-8 text-xs', md: 'h-10 text-sm' } as const;
 
-  const enabledOptions = $derived(options.filter((o) => !o.disabled));
+  // --- Search + infinite scroll -------------------------------------------
+  let query = $state('');
+  let visibleCount = $state(pageSize);
+  const filtered = $derived(
+    onSearch || !query.trim()
+      ? options
+      : options.filter((o) => o.label.toLowerCase().includes(query.trim().toLowerCase())),
+  );
+  const visibleOptions = $derived(
+    onLoadMore ? filtered : filtered.slice(0, visibleCount),
+  );
+  const enabledOptions = $derived(visibleOptions.filter((o) => !o.disabled));
+
+  $effect(() => {
+    void query;
+    visibleCount = pageSize;
+    activeIndex = -1;
+  });
+
+  function handleScroll(e: Event) {
+    const el = e.currentTarget as HTMLElement;
+    const nearBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
+    if (!nearBottom) return;
+    if (onLoadMore) {
+      if (hasMore && !loadingMore) onLoadMore();
+    } else if (visibleCount < filtered.length) {
+      visibleCount = Math.min(filtered.length, visibleCount + pageSize);
+    }
+  }
 
   function choose(opt: SelectOption) {
     if (opt.disabled) return;
@@ -102,6 +156,9 @@
 </script>
 
 <div class={['relative', className]}>
+  {#if name}
+    <input type="hidden" {name} value={value ?? ''} />
+  {/if}
   <button
     id={buttonId}
     type="button"
@@ -145,13 +202,34 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="fixed inset-0 z-10" onclick={() => (open = false)}></div>
 
+    <div
+      class="border-neutral-200 bg-neutral-0 absolute top-full left-0 z-20 mt-1 w-full min-w-max overflow-hidden rounded-lg border shadow-lg"
+    >
+      {#if searchable}
+        <div class="border-neutral-100 border-b p-2">
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            type="search"
+            value={query}
+            placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder}
+            autofocus
+            oninput={(e) => {
+              query = (e.currentTarget as HTMLInputElement).value;
+              onSearch?.(query);
+            }}
+            class="border-neutral-200 bg-neutral-0 focus:border-brand-500 focus:ring-brand-500/20 w-full rounded-md border px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 focus:ring-3 focus:outline-hidden"
+          />
+        </div>
+      {/if}
     <ul
       id={listboxId}
       role="listbox"
       aria-labelledby={buttonId}
-      class="border-neutral-200 bg-neutral-0 absolute top-full left-0 z-20 mt-1 max-h-64 w-full min-w-max overflow-auto rounded-lg border py-1 shadow-lg"
+      onscroll={handleScroll}
+      class="max-h-64 w-full overflow-auto py-1"
     >
-      {#each options as opt, i (opt.value)}
+      {#each visibleOptions as opt, i (opt.value)}
         {#if opt.disabled}
           <li
             role="option"
@@ -188,6 +266,12 @@
           </li>
         {/if}
       {/each}
+      {#if visibleOptions.length === 0}
+        <li class="text-neutral-400 px-3 py-3 text-center text-xs">{noResultsLabel}</li>
+      {:else if loadingMore}
+        <li class="text-neutral-400 px-3 py-3 text-center text-xs" aria-live="polite">{loadingLabel}</li>
+      {/if}
     </ul>
+    </div>
   {/if}
 </div>

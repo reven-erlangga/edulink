@@ -13,6 +13,7 @@
 export { default as TextField } from './text-field/TextField.svelte';
 export { default as SearchField } from './search-field/SearchField.svelte';
 export { default as SelectMenu } from './select-menu/SelectMenu.svelte';
+export * from './datetime-picker/index';
 export { default as TabBar } from './tab-bar/TabBar.svelte';
 export { default as ImageUpload } from './image-upload/ImageUpload.svelte';
 export * from './image-upload/image-upload.types';

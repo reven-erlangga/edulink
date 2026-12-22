@@ -43,7 +43,7 @@ export * from './topbar/topbar.types';
 export type { NavNode, NavSection, ShellArea } from './nav.types';
 export type { TodoStatus } from './todo-card/TodoCard.svelte';
 export type { AttendanceStatus, AttendanceRowInput } from './attendance-grid/AttendanceGrid.svelte';
-export type { DataColumn, DataRow } from './data-table/DataTable.svelte';
+export type { DataColumn, DataRow, DataFilterDef } from './data-table/DataTable.svelte';
 export type { GradeRowInput } from './grade-grid/GradeGrid.svelte';
 export type * from './data-grid/data-grid.types';
 export { default as VideoEmbedBox } from './video-embed-box/VideoEmbedBox.svelte';

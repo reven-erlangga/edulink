@@ -17,10 +17,15 @@
   import Card from '../../molecules/card/Card.svelte';
   import CardHeader from '../../molecules/card-header/CardHeader.svelte';
   import SearchField from '../../molecules/search-field/SearchField.svelte';
-  import FilterBar from '../../molecules/filter-bar/FilterBar.svelte';
   import Icon from '../../icons/Icon.svelte';
   import Badge from '../../atoms/badge/Badge.svelte';
   import Avatar from '../../atoms/avatar/Avatar.svelte';
+
+  export interface DataFilterDef {
+    key: string;
+    label: string;
+    options: Array<{ value: string; label: string }>;
+  }
 
   export interface DataColumn {
     key: string;
@@ -64,6 +69,23 @@
     nextLabel?: string;
     /** Template lokalisasi — placeholder: {query} */
     noResultsTemplate?: string;
+    /** Tampilkan tombol Export CSV (semua baris hasil filter+sort) */
+    showExport?: boolean;
+    exportLabel?: string;
+    exportFileName?: string;
+    /** Tampilkan tombol Print (window.print) */
+    showPrint?: boolean;
+    printLabel?: string;
+    /** Panel filter (tombol Filter) — select per kolom, aktif seketika */
+    filters?: DataFilterDef[];
+    filterLabel?: string;
+    resetLabel?: string;
+    /** Baris total di kaki tabel: jumlah numerik kolom terpilih atas data terfilter */
+    totals?: Array<{ key: string; label: string }>;
+    showEntriesLabel?: string;
+    entriesLabel?: string;
+    totalSuffix?: string;
+    pageSizeOptions?: number[];
     class?: ClassValue;
   }
 
@@ -83,6 +105,19 @@
     prevLabel = 'Sebelumnya',
     nextLabel = 'Berikutnya',
     noResultsTemplate = 'Tidak ada hasil untuk “{query}”.',
+    showExport = false,
+    exportLabel = 'Export CSV',
+    exportFileName = undefined,
+    showPrint = false,
+    printLabel = 'Print',
+    filters = [],
+    filterLabel = 'Filter',
+    resetLabel = 'Reset',
+    totals = [],
+    showEntriesLabel = 'Show',
+    entriesLabel = 'entries',
+    totalSuffix = 'total',
+    pageSizeOptions = [8, 10, 25, 50],
     class: className = '',
   }: Props = $props();
 
@@ -97,15 +132,25 @@
   let sortKey = $state<string | undefined>(undefined);
   let sortDir = $state<1 | -1>(1);
   let page = $state(1);
+  let currentPageSize = $state(pageSize);
+  let filterOpen = $state(false);
+  let filterValues = $state<Record<string, string>>({});
 
   const keys = $derived(searchKeys ?? columns.map((c) => c.key));
+  const activeFilterCount = $derived(Object.values(filterValues).filter(Boolean).length);
 
   const filtered = $derived.by(() => {
+    let out = rows;
     const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      keys.some((k) => String(r[k] ?? '').toLowerCase().includes(q)),
-    );
+    if (q) {
+      out = out.filter((r) =>
+        keys.some((k) => String(r[k] ?? '').toLowerCase().includes(q)),
+      );
+    }
+    for (const [key, val] of Object.entries(filterValues)) {
+      if (val) out = out.filter((r) => String(r[key] ?? '') === val);
+    }
+    return out;
   });
 
   const sorted = $derived.by(() => {
@@ -119,9 +164,49 @@
     });
   });
 
-  const pageCount = $derived(Math.max(1, Math.ceil(sorted.length / pageSize)));
+  const pageCount = $derived(Math.max(1, Math.ceil(sorted.length / currentPageSize)));
   const safePage = $derived(Math.min(page, pageCount));
-  const visible = $derived(sorted.slice((safePage - 1) * pageSize, safePage * pageSize));
+  const visible = $derived(sorted.slice((safePage - 1) * currentPageSize, safePage * currentPageSize));
+
+  /** Daftar nomor halaman ringkas: 1 … 4 5 6 … 12 */
+  const pageList = $derived.by(() => {
+    if (pageCount <= 7) return Array.from({ length: pageCount }, (_, i) => i + 1);
+    const near = [safePage - 1, safePage, safePage + 1].filter((p) => p > 1 && p < pageCount);
+    return [1, ...(near[0]! > 2 ? ['…'] : []), ...near, ...(near.at(-1)! < pageCount - 1 ? ['…'] : []), pageCount] as Array<number | string>;
+  });
+
+  const totalOf = (key: string) =>
+    sorted.reduce((acc, r) => acc + (Number(r[key]) || 0), 0).toLocaleString('id-ID');
+
+  /** Kaki tabel: label membentang sampai kolom total pertama, lalu jumlah per kolom. */
+  const totalCells = $derived.by(() => {
+    const idxs = totals
+      .map((t) => columns.findIndex((c) => c.key === t.key))
+      .filter((i) => i >= 0);
+    const firstIdx = idxs.length ? Math.min(...idxs) : columns.length;
+    return {
+      firstIdx,
+      label: totals.find((t) => t.key === columns[firstIdx]?.key)?.label ?? '',
+    };
+  });
+
+  function exportCsv() {
+    const esc = (v: string | number | undefined) => {
+      const s = String(v ?? '');
+      return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+    };
+    const lines = [
+      columns.map((c) => esc(c.label)).join(','),
+      ...sorted.map((r) => columns.map((c) => esc(r[c.key])).join(',')),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = exportFileName ?? `${title.toLowerCase().replace(/\s+/g, '-')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   /** Baris punya tautan detail? (kolom aksi hanya kalau ada) */
   const hasLinks = $derived(rows.some((r) => r.href));
@@ -155,8 +240,8 @@
     </span>
   </CardHeader>
 
-  <FilterBar class="mt-3">
-    {#snippet search()}
+  <div class="mt-3 flex flex-wrap items-center gap-2">
+    <div class="w-full min-w-0 sm:max-w-xs sm:flex-1">
       <SearchField
         placeholder={searchPlaceholder}
         value={query}
@@ -165,8 +250,59 @@
           page = 1;
         }}
       />
-    {/snippet}
-  </FilterBar>
+    </div>
+    <div class="ml-auto flex flex-wrap items-center gap-2">
+      {#if showExport}
+        <button type="button" onclick={exportCsv} class="border-neutral-200 text-neutral-700 hover:bg-neutral-50 inline-flex h-10 items-center gap-1.5 rounded-lg border bg-neutral-0 px-3 text-sm font-medium transition-colors">
+          <Icon name="download" class="text-brand-700 size-4" />
+          {exportLabel}
+        </button>
+      {/if}
+      {#if showPrint}
+        <button type="button" onclick={() => window.print()} class="border-neutral-200 text-neutral-700 hover:bg-neutral-50 inline-flex h-10 items-center gap-1.5 rounded-lg border bg-neutral-0 px-3 text-sm font-medium transition-colors">
+          <Icon name="print" class="text-brand-700 size-4" />
+          {printLabel}
+        </button>
+      {/if}
+      {#if filters.length > 0}
+        <button
+          type="button"
+          onclick={() => (filterOpen = !filterOpen)}
+          aria-expanded={filterOpen}
+          class="border-neutral-200 text-neutral-700 hover:bg-neutral-50 inline-flex h-10 items-center gap-1.5 rounded-lg border bg-neutral-0 px-3 text-sm font-medium transition-colors"
+        >
+          <Icon name="filter" class="text-brand-700 size-4" />
+          {filterLabel}
+          {#if activeFilterCount > 0}
+            <span class="bg-brand-600 inline-flex min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white">{activeFilterCount}</span>
+          {/if}
+        </button>
+      {/if}
+    </div>
+  </div>
+
+  {#if filterOpen && filters.length > 0}
+    <div class="border-neutral-100 bg-neutral-50 mt-3 flex flex-wrap items-end gap-3 rounded-lg border p-3">
+      {#each filters as f (f.key)}
+        <label class="text-neutral-600 flex flex-col gap-1 text-xs font-medium">
+          {f.label}
+          <select
+            class="field-control-sm w-44"
+            value={filterValues[f.key] ?? ''}
+            onchange={(e) => { filterValues[f.key] = (e.currentTarget as HTMLSelectElement).value; page = 1; }}
+          >
+            <option value="">{f.label}: Semua</option>
+            {#each f.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+          </select>
+        </label>
+      {/each}
+      {#if activeFilterCount > 0}
+        <button type="button" onclick={() => { filterValues = {}; page = 1; }} class="text-brand-700 hover:text-brand-800 text-xs font-semibold hover:underline">
+          {resetLabel}
+        </button>
+      {/if}
+    </div>
+  {/if}
 
   {#if sorted.length === 0}
     <div class="flex flex-col items-center justify-center gap-1 px-4 py-10 text-center">
@@ -280,6 +416,21 @@
             </tr>
           {/each}
         </tbody>
+        {#if totals.length > 0}
+          <tfoot>
+            <tr class="border-neutral-200 border-t">
+              {#if totalCells.firstIdx > 0}
+                <td colspan={totalCells.firstIdx} class="px-2 py-2.5 text-right text-xs font-bold text-neutral-900">{totalCells.label}</td>
+              {/if}
+              {#each columns.slice(totalCells.firstIdx) as col (col.key)}
+                <td class="px-2 py-2.5 text-right text-xs font-bold text-neutral-900 tabular">
+                  {totals.some((t) => t.key === col.key) ? totalOf(col.key) : ''}
+                </td>
+              {/each}
+              {#if hasLinks}<td></td>{/if}
+            </tr>
+          </tfoot>
+        {/if}
       </table>
     </div>
 
@@ -331,36 +482,61 @@
       {/each}
     </ul>
 
-    <!-- Paginasi -->
-    {#if pageCount > 1}
-      <nav
-        aria-label={`Halaman ${title}`}
-        class="border-neutral-100 mt-3 flex items-center justify-between border-t pt-3"
-      >
-        <p class="text-neutral-500 text-2xs tabular">
-          {fillTemplate(pageTemplate, { page: safePage, pages: pageCount })}
-        </p>
-        <div class="flex gap-1.5">
+    <!-- Paginasi: Show entries (kiri) + nomor halaman (kanan) -->
+    <div class="border-neutral-100 mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+      <div class="text-neutral-500 flex items-center gap-2 text-xs">
+        <label for={`pagesize-${title.replace(/\s+/g, '-').toLowerCase()}`}>{showEntriesLabel}</label>
+        <select
+          id={`pagesize-${title.replace(/\s+/g, '-').toLowerCase()}`}
+          class="field-control-sm w-16"
+          value={currentPageSize}
+          onchange={(e) => { currentPageSize = Number((e.currentTarget as HTMLSelectElement).value); page = 1; }}
+        >
+          {#each pageSizeOptions as n (n)}<option value={n}>{n}</option>{/each}
+        </select>
+        <span>{entriesLabel}</span>
+        <span class="tabular">{sorted.length} {totalSuffix}</span>
+      </div>
+      {#if pageCount > 1}
+        <nav aria-label={`Halaman ${title}`} class="flex items-center gap-1.5">
           <button
             type="button"
+            aria-label={prevLabel}
             onclick={() => (page = Math.max(1, page - 1))}
             disabled={safePage <= 1}
-            class="border-neutral-200 text-neutral-600 hover:bg-neutral-100 inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium transition-colors disabled:opacity-40"
+            class="border-neutral-200 text-neutral-600 hover:bg-neutral-100 inline-flex size-8 items-center justify-center rounded-md border transition-colors disabled:opacity-40"
           >
-            <Icon name="chevronLeft" class="size-3.5" />
-            {prevLabel}
+            <Icon name="chevronLeft" class="size-4" />
           </button>
+          {#each pageList as p (p)}
+            {#if p === '…'}
+              <span class="text-neutral-400 px-1 text-xs" aria-hidden="true">…</span>
+            {:else}
+              <button
+                type="button"
+                onclick={() => (page = Number(p))}
+                aria-current={p === safePage ? 'page' : undefined}
+                class={[
+                  'inline-flex size-8 items-center justify-center rounded-md border text-xs font-medium tabular transition-colors',
+                  p === safePage
+                    ? 'border-brand-600 bg-brand-600 text-white'
+                    : 'border-neutral-200 text-neutral-600 hover:bg-neutral-100',
+                ]}
+              >{p}</button>
+            {/if}
+          {/each}
           <button
             type="button"
+            aria-label={nextLabel}
             onclick={() => (page = Math.min(pageCount, page + 1))}
             disabled={safePage >= pageCount}
-            class="border-neutral-200 text-neutral-600 hover:bg-neutral-100 inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium transition-colors disabled:opacity-40"
+            class="border-neutral-200 text-neutral-600 hover:bg-neutral-100 inline-flex size-8 items-center justify-center rounded-md border transition-colors disabled:opacity-40"
           >
-            {nextLabel}
-            <Icon name="chevronRight" class="size-3.5" />
+            <Icon name="chevronRight" class="size-4" />
           </button>
-        </div>
-      </nav>
-    {/if}
+        </nav>
+      {/if}
+      <p class="sr-only">{fillTemplate(pageTemplate, { page: safePage, pages: pageCount })}</p>
+    </div>
   {/if}
 </Card>
