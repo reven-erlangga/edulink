@@ -8,7 +8,7 @@ export default defineConfig({
     {
       name: 'client',
       testIgnore: ['portal-smoke.spec.ts'],
-      use: { baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:4321' },
+      use: { baseURL: process.env.E2E_BASE_URL ?? 'http://demo.localhost:4321' },
     },
     {
       name: 'portal',
@@ -27,11 +27,12 @@ export default defineConfig({
           timeout: 120_000,
         },
         {
-          command: 'pnpm dev',
-          url: 'http://localhost:4321',
+          // astro dev/preview mem-fork ke background (parent exit) — jalankan entry server langsung.
+          command: 'pnpm build && PORT=4321 HOST=127.0.0.1 node dist/server/entry.mjs',
+          url: 'http://demo.localhost:4321/auth/login',
           reuseExistingServer: true,
-          timeout: 120_000,
-          env: { EDULINK_BACKEND_URL: 'http://127.0.0.1:8100/graphql', TENANT_DEV_BYPASS: 'true' },
+          timeout: 300_000,
+          env: { EDULINK_BACKEND_URL: 'http://127.0.0.1:8100/graphql', TENANT_DEV_BYPASS: 'true', PORT: '4321', HOST: '127.0.0.1' },
         },
         {
           command: 'php artisan serve --port=4322',
