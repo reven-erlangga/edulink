@@ -8,8 +8,6 @@
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import StatCard from '@edulink/ui/molecules/stat-card/StatCard.svelte';
-import TextField from '@edulink/ui/molecules/text-field/TextField.svelte';
-import Button from '@edulink/ui/atoms/button/Button.svelte';
 import NavCard from '@edulink/ui/molecules/nav-card/NavCard.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
 import { t as adminT } from '@/lib/i18n';
@@ -58,7 +56,6 @@ if (firstRole === 'parent') {
   );
   kids = k.data?.myChildren ?? [];
 }
-const q = Astro.url.searchParams.get('q') ?? '';
 ---
 <DashboardShell title={adminT(locale, 'dashboardTitle')} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/" navSections={nav.sections} mobileNav={nav.mobile} user={{ name: displayRole, role: displayRole }} manifestHref="/manifests/admin.webmanifest" pwaScript>
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
@@ -78,11 +75,6 @@ const q = Astro.url.searchParams.get('q') ?? '';
         </div>
       )}
     </section>
-
-    <form method="GET" action="/search" class="mt-4 flex items-end gap-2">
-      <TextField type="search" name="q" value={q} label={adminT(locale, 'searchLabel')} placeholder={adminT(locale, 'searchPlaceholder')} class="min-w-0 flex-1" />
-      <Button type="submit" variant="outline">{adminT(locale, 'searchButton')}</Button>
-    </form>
 
     {sum && (
       <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
