@@ -32,7 +32,9 @@ const filterClass = Astro.url.searchParams.get('class') ?? '';
 const classNameOf = (id: string) => classes.find((c: any) => c.id === id)?.name ?? id.slice(0, 8);
 const subjNameOf = (id: string | null) => id ? (subjects.find((s: any) => s.id === id)?.name ?? '—') : '—';
 const teacherNameOf = (id: string | null) => id ? (teachers.find((t: any) => (t.id === id || t.userId === id))?.fullName ?? '—') : '—';
-const shown = filterClass ? slots.filter((s: any) => s.classId === filterClass) : slots;
+const shown = (filterClass ? slots.filter((s: any) => s.classId === filterClass) : slots)
+  .slice()
+  .sort((a: any, b: any) => a.dayOfWeek - b.dayOfWeek || String(a.startTime).localeCompare(String(b.startTime)));
 ---
 
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/schedule" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
@@ -66,27 +68,54 @@ const shown = filterClass ? slots.filter((s: any) => s.classId === filterClass) 
     </section>
 
     <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
-      <div class="flex items-center justify-between">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 class="text-sm font-bold">{STR.scheduleList} ({shown.length})</h2>
-        <form method="GET" class="flex gap-2">
-          <select name="class" class="field-control-sm" onchange="this.form.submit()">
+        <form method="GET" class="flex items-center gap-2">
+          <label for="schedule-class-filter" class="text-sm text-neutral-600">{STR.filterClassLabel}</label>
+          <select id="schedule-class-filter" name="class" class="field-control-sm" onchange="this.form.submit()">
             <option value="">{STR.allClasses}</option>
             {classes.map((c: any) => <option value={c.id} selected={c.id === filterClass}>{c.name}</option>)}
           </select>
         </form>
       </div>
-      <ul class="mt-3 space-y-2">
-        {shown.map((s: any) => (
-          <li class="rounded-lg border border-neutral-100 px-3 py-2 text-sm">
-            {dayNames[s.dayOfWeek]} {String(s.startTime).slice(0,5)}–{String(s.endTime).slice(0,5)} · {classNameOf(s.classId)} · {subjNameOf(s.subjectId)} · {teacherNameOf(s.teacherId)}{s.room ? ` · ${s.room}` : ''}
-            <form method="POST" action="/api/schedule/delete" style="display:inline">
-              <input type="hidden" name="slotId" value={s.id} />
-              <button type="submit" class="ml-2 text-xs text-danger-600">{STR.delete}</button>
-            </form>
-          </li>
-        ))}
-      </ul>
-      {shown.length === 0 && <p class="text-sm text-neutral-500">{STR.noEntries}</p>}
+      <div class="mt-3 overflow-x-auto rounded-lg border border-neutral-100">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-neutral-50">
+            <tr>
+              <th class="px-3 py-2 font-semibold text-neutral-900">{STR.colDay}</th>
+              <th class="px-3 py-2 font-semibold text-neutral-900">{STR.colTime}</th>
+              <th class="px-3 py-2 font-semibold text-neutral-900">{STR.colClass}</th>
+              <th class="px-3 py-2 font-semibold text-neutral-900">{STR.colSubject}</th>
+              <th class="px-3 py-2 font-semibold text-neutral-900">{STR.colTeacher}</th>
+              <th class="px-3 py-2 font-semibold text-neutral-900">{STR.colRoom}</th>
+              <th class="px-3 py-2 font-semibold text-neutral-900">{STR.colAction}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((s: any) => (
+              <tr class="border-t border-neutral-200">
+                <td class="px-3 py-2 font-medium text-neutral-900">{dayNames[s.dayOfWeek]}</td>
+                <td class="px-3 py-2 whitespace-nowrap text-neutral-700">{String(s.startTime).slice(0,5)}–{String(s.endTime).slice(0,5)}</td>
+                <td class="px-3 py-2 text-neutral-700">{classNameOf(s.classId)}</td>
+                <td class="px-3 py-2 text-neutral-700">{subjNameOf(s.subjectId)}</td>
+                <td class="px-3 py-2 text-neutral-700">{teacherNameOf(s.teacherId)}</td>
+                <td class="px-3 py-2 text-neutral-700">{s.room ?? '—'}</td>
+                <td class="px-3 py-2">
+                  <form method="POST" action="/api/schedule/delete" style="display:inline">
+                    <input type="hidden" name="slotId" value={s.id} />
+                    <button type="submit" class="text-xs font-medium text-danger-600 hover:underline">{STR.delete}</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+            {shown.length === 0 && (
+              <tr class="border-t border-neutral-200">
+                <td colspan="7" class="px-3 py-6 text-center text-neutral-500">{STR.noEntries}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
     </section>
   </div>
 </DashboardShell>

@@ -1372,5 +1372,13 @@
   "page.parent-children-id.notSubmitted": "Belum dikumpulkan",
   "page.parent-children-id.due": "Batas",
   "page.parent-children-id.score": "Nilai",
-  "page.parent-children-id.feedback": "Catatan guru"
+  "page.parent-children-id.feedback": "Catatan guru",
+  "page.schedule-index.colDay": "Hari",
+  "page.schedule-index.colTime": "Jam",
+  "page.schedule-index.colClass": "Kelas",
+  "page.schedule-index.colSubject": "Mata Pelajaran",
+  "page.schedule-index.colTeacher": "Guru",
+  "page.schedule-index.colRoom": "Ruang",
+  "page.schedule-index.colAction": "Aksi",
+  "page.schedule-index.filterClassLabel": "Filter kelas"
 }

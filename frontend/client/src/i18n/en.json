@@ -1372,5 +1372,13 @@
   "page.parent-children-id.notSubmitted": "Not submitted yet",
   "page.parent-children-id.due": "Due",
   "page.parent-children-id.score": "Score",
-  "page.parent-children-id.feedback": "Teacher note"
+  "page.parent-children-id.feedback": "Teacher note",
+  "page.schedule-index.colDay": "Day",
+  "page.schedule-index.colTime": "Time",
+  "page.schedule-index.colClass": "Class",
+  "page.schedule-index.colSubject": "Subject",
+  "page.schedule-index.colTeacher": "Teacher",
+  "page.schedule-index.colRoom": "Room",
+  "page.schedule-index.colAction": "Action",
+  "page.schedule-index.filterClassLabel": "Filter class"
 }
