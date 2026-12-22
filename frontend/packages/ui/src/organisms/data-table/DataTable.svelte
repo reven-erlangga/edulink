@@ -38,6 +38,8 @@
     badge?: boolean;
     /** Render avatar + teks (butuh field nama di key ini) */
     avatar?: boolean;
+    /** Format nilai: 'currency' → "Rp 1.500.000" (id-ID) */
+    format?: 'currency';
   }
 
   export type DataRow = Record<string, string | number | undefined> & {
@@ -225,7 +227,10 @@
   }
 
   function cellText(row: DataRow, key: string): string {
-    return String(row[key] ?? '—');
+    const col = columns.find((c) => c.key === key);
+    const v = row[key];
+    if (col?.format === 'currency') return `Rp ${Number(v ?? 0).toLocaleString('id-ID')}`;
+    return String(v ?? '—');
   }
 
   function badgeTone(value: string): BadgeTone {

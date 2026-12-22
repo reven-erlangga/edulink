@@ -2,6 +2,7 @@
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
+import DataTable from '@edulink/ui/organisms/data-table/DataTable.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
@@ -15,19 +16,17 @@ const USER = { name: STR.schoolAdmin, role: STR.schoolAdmin };
 if (!accessToken) return Astro.redirect('/auth/login');
 const err = Astro.url.searchParams.get('error') ?? '';
 const generated = Astro.url.searchParams.get('generated') ?? '';
-const statusFilter = Astro.url.searchParams.get('status') || null;
-
 const ctx = await gql<{
   financeSummary: { totalBilled: number; totalPaid: number; totalOutstanding: number; unpaidCount: number; partialCount: number; paidCount: number };
   schools: Array<{ id: string; name: string }>;
   billTypes: Array<{ id: string; code: string; name: string; defaultAmount: number; frequency: string }>;
   studentBills: Array<{ id: string; title: string; amount: number; discountAmount: number; creditApplied: number; paidAmount: number; dueDate: string; status: string; periodMonth: string | null }>;
-}>(`query($st: String) {
+}>(`query {
   financeSummary { totalBilled totalPaid totalOutstanding unpaidCount partialCount paidCount }
   schools { id name }
   billTypes { id code name defaultAmount frequency }
-  studentBills(status: $st) { id title amount discountAmount creditApplied paidAmount dueDate status periodMonth }
-}`, { st: statusFilter }, accessToken);
+  studentBills { id title amount discountAmount creditApplied paidAmount dueDate status periodMonth }
+}`, undefined, accessToken);
 if (!ctx.data && ctx.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
   return Astro.redirect('/auth/login');
 }
@@ -36,6 +35,22 @@ const schools = ctx.data?.schools ?? [];
 const billTypes = ctx.data?.billTypes ?? [];
 const bills = ctx.data?.studentBills ?? [];
 const fmtRp = (n: number) => `Rp ${Number(n || 0).toLocaleString('en-US')}`;
+
+const billRows = bills.map((b) => ({
+  id: b.id,
+  title: b.title,
+  href: `/finance/bills/${b.id}`,
+  dueDate: b.dueDate?.slice(0, 10) ?? '—',
+  netDue: b.amount - b.discountAmount - b.creditApplied,
+  paid: b.paidAmount,
+  status: STATUS_LABELS[b.status] ?? b.status,
+}));
+const statusTones: Record<string, 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'brand'> = {
+  [STATUS_LABELS.unpaid ?? 'unpaid']: 'warning',
+  [STATUS_LABELS.partial ?? 'partial']: 'info',
+  [STATUS_LABELS.paid ?? 'paid']: 'success',
+  [STATUS_LABELS.void ?? 'void']: 'neutral',
+};
 
 // Self-posting preview (US-41): no writes until Confirm.
 type Preview = { totalStudents: number; toCreate: number; skippedExisting: number; proratedCount: number; sample: Array<{ studentNis: string; studentName: string; amount: number }> };
@@ -124,39 +139,28 @@ if (Astro.request.method === 'POST') {
       )}
     </section>
 
-    <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-sm font-bold">{STR.billsTitle} ({bills.length})</h2>
-        <form method="GET" class="flex gap-2">
-          <select name="status" class="field-control-sm" onchange="this.form.submit()">
-            <option value="">{STR.allStatuses}</option>
-            {['unpaid', 'partial', 'paid', 'void'].map((s) => <option value={s} selected={s === statusFilter}>{STATUS_LABELS[s] ?? s}</option>)}
-          </select>
-          <a href={`/api/bills/export.csv?status=${statusFilter ?? ''}`} class="rounded-lg border px-3 py-1.5 text-sm">{STR.exportCsv}</a>
-        </form>
-      </div>
-      <div class="mt-3 overflow-x-auto">
-        <table class="w-full text-left text-sm">
-          <thead>
-            <tr class="border-b text-xs text-neutral-500">
-              <th class="py-2 pr-4">{STR.thTitle}</th><th class="py-2 pr-4">{STR.thDue}</th><th class="py-2 pr-4">{STR.thNetDue}</th>
-              <th class="py-2 pr-4">{STR.thPaid}</th><th class="py-2">{STR.thStatus}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {bills.map((b: { id: string; title: string; dueDate: string; amount: number; discountAmount: number; creditApplied: number; paidAmount: number; status: string }) => (
-              <tr class="border-b">
-                <td class="py-2.5 pr-4"><a class="font-medium underline" href={`/finance/bills/${b.id}`}>{b.title}</a></td>
-                <td class="py-2.5 pr-4">{b.dueDate?.slice(0, 10)}</td>
-                <td class="py-2.5 pr-4">{fmtRp(b.amount - b.discountAmount - b.creditApplied)}</td>
-                <td class="py-2.5 pr-4">{fmtRp(b.paidAmount)}</td>
-                <td class="py-2.5"><span class="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-semibold uppercase">{STATUS_LABELS[b.status] ?? b.status}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {bills.length === 0 && <p class="mt-3 text-sm text-neutral-500">{STR.noBills}</p>}
-    </section>
+    <DataTable
+      class="mt-4"
+      title={`${STR.billsTitle} (${bills.length})`}
+      columns={[
+        { key: 'title', label: STR.thTitle, sortable: true },
+        { key: 'dueDate', label: STR.thDue, sortable: true },
+        { key: 'netDue', label: STR.thNetDue, numeric: true, sortable: true, format: 'currency' },
+        { key: 'paid', label: STR.thPaid, numeric: true, format: 'currency' },
+        { key: 'status', label: STR.thStatus, badge: true, sortable: true },
+      ]}
+      rows={billRows}
+      tones={statusTones}
+      filters={[{ key: 'status', label: STR.thStatus, options: ['unpaid', 'partial', 'paid', 'void'].map((s) => ({ value: STATUS_LABELS[s] ?? s, label: STATUS_LABELS[s] ?? s })) }]}
+      totals={[{ key: 'netDue', label: STR.totalAmount }]}
+      showExport
+      showPrint
+      exportFileName="tagihan.csv"
+      searchPlaceholder={STR.searchPlaceholder}
+      emptyMessage={STR.noBills}
+      pageSize={8}
+      pageSizeOptions={[8, 10, 25, 50]}
+      client:visible
+    />
   </div>
 </DashboardShell>
