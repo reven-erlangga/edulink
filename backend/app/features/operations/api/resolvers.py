@@ -183,6 +183,60 @@ class OperationsMutation:
             created_at=now.isoformat(),
         )
     @strawberry.mutation
+    async def convert_ppdb_application(
+        self, info: strawberry.Info, application_id: strawberry.ID, class_id: strawberry.ID | None = None,
+    ) -> PpdbApplicationGql:
+        """Konversi pendaftar PPDB menjadi siswa (+wali tertaut, enrollment opsional)."""
+        ctx = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.STUDENT_CREATE)
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            app_row = await ops_repo.fetch_ppdb_application_one(conn, str(application_id))
+            if app_row is None or uuid.UUID(str(app_row["school_id"])) not in access.accessible_schools:
+                raise GraphQLError("pendaftaran tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            if app_row["status"] == "converted" and app_row["converted_student_id"]:
+                raise GraphQLError("pendaftaran sudah dikonversi", extensions={"code": "CONFLICT"})
+            nis = (app_row["nisn"] or "").strip() or f"PPDB-{app_row['registration_no']}"[:30]
+            if await ops_repo.student_exists_by_nis(conn, str(access.organization_id), nis):
+                raise GraphQLError(f"NIS {nis} sudah terdaftar", extensions={"code": "CONFLICT"})
+            student_id = uuid.uuid4()
+            guardian_id = uuid.uuid4()
+            await ops_repo.insert_student_from_ppdb(
+                conn, student_id=student_id, organization_id=str(access.organization_id),
+                school_id=str(app_row["school_id"]), nis=nis, nisn=app_row["nisn"],
+                full_name=app_row["full_name"], gender=app_row["gender"], birth_date=app_row["birth_date"],
+            )
+            await ops_repo.insert_guardian_and_link(
+                conn, guardian_id=guardian_id, organization_id=str(access.organization_id),
+                student_id=student_id, full_name=app_row["parent_name"],
+                phone=app_row["parent_phone"], email=app_row["parent_email"],
+            )
+            if class_id:
+                academic_year_id = await ops_repo.fetch_class_academic_year(
+                    conn, str(class_id), str(app_row["school_id"])
+                )
+                if academic_year_id is not None:
+                    await ops_repo.insert_enrollment_minimal(
+                        conn, school_id=str(app_row["school_id"]), student_id=str(student_id),
+                        class_id=str(class_id), academic_year_id=str(academic_year_id[0]),
+                    )
+            await ops_repo.mark_ppdb_converted(conn, str(application_id), student_id)
+            await conn.commit()
+        return PpdbApplicationGql(
+            id=strawberry.ID(str(application_id)),
+            registration_no=app_row["registration_no"],
+            full_name=app_row["full_name"],
+            nisn=app_row["nisn"],
+            parent_name=app_row["parent_name"],
+            parent_phone=app_row["parent_phone"],
+            previous_school=app_row["previous_school"],
+            target_grade=app_row["target_grade"],
+            status="converted",
+            created_at=app_row["created_at"].isoformat() if app_row["created_at"] else "",
+            converted_student_id=strawberry.ID(str(student_id)),
+        )
+
+    @strawberry.mutation
     async def update_ppdb_status(
         self, info: strawberry.Info, application_id: strawberry.ID, status: str
     ) -> bool:

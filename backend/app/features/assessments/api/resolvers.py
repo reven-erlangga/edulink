@@ -36,6 +36,7 @@ from app.features.assessments.infrastructure.repository import (
     fetch_guardian_user_ids,
     fetch_peer_grade_averages,
     fetch_remedial_exists,
+    fetch_report_card_full,
     fetch_report_card_status_row,
     fetch_report_cards,
     fetch_student_attendance_counts,
@@ -372,6 +373,44 @@ class AssessmentsMutation:
             payload_json=row[5],
             published_at=row[6].isoformat() if row[6] else None,
         )
+    @strawberry.mutation
+    async def generate_report_card_pdf(
+        self, info: strawberry.Info, report_card_id: strawberry.ID
+    ) -> str:
+        """Render PDF rapor dari payload tersimpan (job render di thread terpisah) → URL media."""
+        import asyncio as _asyncio
+        import json as _json
+
+        ctx = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.GRADE_READ)
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            row = await fetch_report_card_full(conn, str(report_card_id))
+        if row is None:
+            raise GraphQLError("report not found", extensions={"code": "NOT_FOUND"})
+        if uuid.UUID(str(row["school_id"])) not in access.accessible_schools:
+            raise GraphQLError("report not found", extensions={"code": "NOT_FOUND"})
+        payload = _json.loads(row["payload"]) if isinstance(row["payload"], str) else (row["payload"] or {})
+        from app.services.report_pdf import render_report_card_pdf
+
+        pdf_bytes = await _asyncio.to_thread(
+            render_report_card_pdf,
+            school_name=str(row["school_name"]),
+            student_name=str(row["student_name"]),
+            academic_year_label=str(row["ay_name"]),
+            payload=payload,
+        )
+        from app.services.storage import get_storage
+
+        key = f"reports/{row['id']}.pdf"
+        await _asyncio.to_thread(
+            lambda: get_storage().put_bytes(key, pdf_bytes, "application/pdf", "public, max-age=86400")
+        )
+        from app.core.config import settings as _settings
+
+        base = (_settings().public_base_url or "http://localhost:8100").rstrip("/")
+        return f"{base}/media/object/{key}"
+
     @strawberry.mutation
     async def create_assessment(
         self, info: "strawberry.Info", class_id: strawberry.ID, title: str,

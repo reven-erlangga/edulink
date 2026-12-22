@@ -6,6 +6,7 @@ import strawberry
 @strawberry.type
 class PpdbApplicationGql:
     id: strawberry.ID
+    converted_student_id: strawberry.ID | None = None
     registration_no: str
     full_name: str
     nisn: str | None

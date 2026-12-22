@@ -254,6 +254,23 @@ async def insert_report_card(
     )
 
 
+async def fetch_report_card_full(conn: AsyncConnection, report_card_id: str) -> Any:
+    return (
+        await conn.execute(
+            sa_text(
+                "SELECT rc.id, rc.school_id, rc.status, rc.payload_json::text AS payload, "
+                "st.full_name AS student_name, ay.name AS ay_name, sc.name AS school_name "
+                "FROM report_cards rc "
+                "JOIN students st ON st.id = rc.student_id "
+                "JOIN academic_years ay ON ay.id = rc.academic_year_id "
+                "JOIN schools sc ON sc.id = rc.school_id "
+                "WHERE rc.id = :id"
+            ),
+            {"id": str(report_card_id)},
+        )
+    ).mappings().first()
+
+
 async def fetch_report_card_status_row(conn: AsyncConnection, report_card_id: str) -> Any:
     return (
         await conn.execute(

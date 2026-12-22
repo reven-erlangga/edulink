@@ -59,6 +59,93 @@ async def insert_ppdb_application(
     )
 
 
+async def fetch_class_academic_year(conn: AsyncConnection, class_id: str, school_id: str) -> Any:
+    return (
+        await conn.execute(
+            sa_text("SELECT academic_year_id FROM classes WHERE id = :c AND school_id = :s"),
+            {"c": class_id, "s": school_id},
+        )
+    ).first()
+
+
+async def insert_enrollment_minimal(
+    conn: AsyncConnection, *, school_id: str, student_id: str, class_id: str, academic_year_id: str,
+) -> None:
+    await conn.execute(
+        sa_text(
+            "INSERT INTO enrollments (id, school_id, student_id, class_id, academic_year_id, status) "
+            "VALUES (gen_random_uuid(), :s, :st, :c, :a, 'active')"
+        ),
+        {"s": school_id, "st": student_id, "c": class_id, "a": academic_year_id},
+    )
+
+
+async def fetch_ppdb_application_one(conn: AsyncConnection, application_id: str | UUID) -> Any:
+    return (
+        await conn.execute(
+            sa_text(
+                "SELECT id, school_id, registration_no, full_name, nisn, gender, birth_date, "
+                "parent_name, parent_phone, parent_email, previous_school, target_grade, status, converted_student_id, created_at "
+                "FROM ppdb_applications WHERE id = :id"
+            ),
+            {"id": str(application_id)},
+        )
+    ).mappings().first()
+
+
+async def student_exists_by_nis(conn: AsyncConnection, organization_id: str, nis: str) -> bool:
+    return bool((
+        await conn.execute(sa_text("SELECT 1 FROM students WHERE organization_id = :o AND nis = :n"),
+                           {"o": organization_id, "n": nis})
+    ).first())
+
+
+async def insert_student_from_ppdb(
+    conn: AsyncConnection, *, student_id: UUID, organization_id: str, school_id: str,
+    nis: str, nisn: str | None, full_name: str, gender: str | None, birth_date: Any,
+) -> None:
+    await conn.execute(
+        sa_text(
+            "INSERT INTO students (id, organization_id, current_school_id, nis, nisn, full_name, gender, birth_date) "
+            "VALUES (:id, :o, :s, :n, :nisn, :fn, :g, :bd)"
+        ),
+        {"id": str(student_id), "o": organization_id, "s": school_id, "n": nis, "nisn": nisn,
+         "fn": full_name, "g": gender, "bd": birth_date},
+    )
+
+
+async def insert_guardian_and_link(
+    conn: AsyncConnection, *, guardian_id: UUID, organization_id: str, student_id: UUID,
+    full_name: str, phone: str | None, email: str | None,
+) -> None:
+    await conn.execute(
+        sa_text(
+            "INSERT INTO guardians (id, organization_id, full_name, phone, relationship) "
+            "VALUES (:id, :o, :n, :p, 'Orang Tua')"
+        ),
+        {"id": str(guardian_id), "o": organization_id, "n": full_name, "p": phone},
+    )
+    await conn.execute(
+        sa_text(
+            "INSERT INTO student_guardians (id, organization_id, student_id, guardian_id, is_primary) "
+            "VALUES (gen_random_uuid(), :o, :st, :g, true)"
+        ),
+        {"o": organization_id, "st": str(student_id), "g": str(guardian_id)},
+    )
+
+
+async def mark_ppdb_converted(
+    conn: AsyncConnection, application_id: str | UUID, student_id: UUID,
+) -> None:
+    await conn.execute(
+        sa_text(
+            "UPDATE ppdb_applications SET status = 'converted', converted_student_id = :sid, updated_at = now() "
+            "WHERE id = :id"
+        ),
+        {"sid": str(student_id), "id": str(application_id)},
+    )
+
+
 async def update_ppdb_status(conn: AsyncConnection, application_id: str | UUID, status: str) -> None:
     await conn.execute(
         sa_text("UPDATE ppdb_applications SET status = :st, updated_at = now() WHERE id = :id"),

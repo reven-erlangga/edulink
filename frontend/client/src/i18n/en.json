@@ -804,6 +804,7 @@
   "page.reports-id.ofWord": "of",
   "page.reports-id.publishedMsg": "Published. Guardians notified.",
   "page.reports-id.publishImmutable": "Publish (immutable)",
+  "page.reports-id.downloadPdf": "Download Report PDF",
   "page.reports-id.rank": "Rank:",
   "page.reports-id.statusBlocked": "blocked",
   "page.reports-id.statusDraft": "draft",
