@@ -1,10 +1,21 @@
 import { defineConfig } from '@playwright/test';
 
-/** E2E smoke MVP (#6): backend :8100 + client dev :4321 harus jalan (CI menyiapkannya). */
+/** E2E smoke MVP (#6): backend :8100 + client dev :4321 (portal :4322 via PORTAL_BASE_URL). */
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
-  use: { baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:4321' },
+  projects: [
+    {
+      name: 'client',
+      testIgnore: ['portal-smoke.spec.ts'],
+      use: { baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:4321' },
+    },
+    {
+      name: 'portal',
+      testMatch: ['portal-smoke.spec.ts'],
+      use: { baseURL: process.env.PORTAL_BASE_URL ?? 'http://127.0.0.1:4322' },
+    },
+  ],
   webServer: process.env.E2E_BASE_URL
     ? undefined
     : [
@@ -21,6 +32,13 @@ export default defineConfig({
           reuseExistingServer: true,
           timeout: 120_000,
           env: { EDULINK_BACKEND_URL: 'http://127.0.0.1:8100/graphql', TENANT_DEV_BYPASS: 'true' },
+        },
+        {
+          command: 'php artisan serve --port=4322',
+          cwd: '../../portal',
+          url: 'http://127.0.0.1:4322/admin/login',
+          reuseExistingServer: true,
+          timeout: 120_000,
         },
       ],
 });

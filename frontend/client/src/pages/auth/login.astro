@@ -1,14 +1,17 @@
 ---
 /**
  * PAGES · auth/login — tenant login (plans/10 §10.2).
- * Pure SSR form → POST `/api/auth/login`. Zero client JS (§6 rules).
- * Tenant identity berasal dari subdomain/Host (server-validated) —
- * tidak ada field subdomain di form.
+ * Pure SSR form → POST `/api/auth/login`. Toggle tema/bahasa adalah
+ * satu-satunya JS halaman (inline, kunci sama dengan Topbar).
+ * Tenant identity berasal dari subdomain/Host (server-validated).
  */
 import TenantShell from '@edulink/ui/templates/TenantShell.astro';
 import { pageStrings } from '@/lib/i18n';
 import Button from '@edulink/ui/atoms/button/Button.svelte';
+import Icon from '@edulink/ui/icons/Icon.svelte';
 import TextField from '@edulink/ui/molecules/text-field/TextField.svelte';
+import Sparkline from '@edulink/ui/charts/sparkline/Sparkline.svelte';
+import DonutChart from '@edulink/ui/charts/donut-chart/DonutChart.svelte';
 import '@edulink/ui/styles';
 
 const error = Astro.url.searchParams.get('error') ?? undefined;
@@ -20,17 +23,36 @@ const errMsg = error ? (ERROR_MAP[error] ?? ERROR_MAP.LOGIN_FAILED) : null;
 ---
 <TenantShell title={STR.shellTitle} tenantName="EduLink">
   <main class="mx-auto flex min-h-[88dvh] w-full max-w-6xl items-center justify-center px-4 py-8 sm:px-6">
-    <div class="grid w-full overflow-hidden rounded-3xl border border-neutral-200 bg-neutral-0 shadow-xl lg:grid-cols-[5fr_6fr]">
+    <div class="grid w-full overflow-hidden rounded-3xl border border-neutral-200 bg-neutral-0 shadow-xl lg:grid-cols-2">
       <!-- Form (kiri) -->
-      <div class="flex items-center p-6 sm:p-10">
-        <div class="w-full">
-          <p class="text-sm font-semibold tracking-wide text-brand-600">EduLink</p>
-          <h1 class="mt-1 text-3xl font-bold text-neutral-900">
-            {STR.heading} <span aria-hidden="true">✌️</span>
-          </h1>
-          <p class="mt-2 text-sm text-neutral-500">
-            {STR.subheading}
+      <div class="flex flex-col p-6 sm:p-10">
+        <div class="flex items-center justify-between">
+          <p class="flex items-center gap-2 text-base font-bold text-neutral-900">
+            <span class="bg-brand-600 flex size-8 items-center justify-center rounded-lg text-white" aria-hidden="true">
+              <Icon name="school" size="md" />
+            </span>
+            EduLink
           </p>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              id="login-theme-toggle"
+              class="hover:border-brand-400 hover:text-brand-700 dark:hover:border-brand-500 dark:hover:text-brand-300 flex size-9 items-center justify-center rounded-full border border-neutral-300 bg-neutral-0 text-neutral-600 shadow-xs transition-colors dark:border-neutral-600 dark:bg-neutral-800 dark:text-neutral-200"
+              aria-label={locale === 'en' ? 'Toggle dark mode' : 'Alihkan mode gelap'}
+            >
+              <span class="dark:hidden"><Icon name="moon" size="sm" /></span>
+              <span class="hidden dark:block"><Icon name="sun" size="sm" /></span>
+            </button>
+            <div class="border-neutral-300 bg-neutral-0 dark:border-neutral-600 dark:bg-neutral-800 flex items-center rounded-full border p-0.5 text-xs font-semibold shadow-xs" role="group" aria-label={locale === 'en' ? 'Language' : 'Bahasa'}>
+              <button type="button" data-lang="id" class={`rounded-full px-2.5 py-1 ${locale === 'id' ? 'bg-brand-600 text-white shadow-xs' : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'}`}>ID</button>
+              <button type="button" data-lang="en" class={`rounded-full px-2.5 py-1 ${locale === 'en' ? 'bg-brand-600 text-white shadow-xs' : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'}`}>EN</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">
+          <h1 class="text-center text-3xl font-bold text-neutral-900">{STR.welcomeTitle}</h1>
+          <p class="mt-2 text-center text-sm text-neutral-500">{STR.welcomeSub}</p>
 
           {errMsg && (
             <div
@@ -41,7 +63,7 @@ const errMsg = error ? (ERROR_MAP[error] ?? ERROR_MAP.LOGIN_FAILED) : null;
             </div>
           )}
 
-          <form method="POST" action="/api/auth/login" class="mt-6 flex flex-col gap-4">
+          <form method="POST" action="/api/auth/login" class="mt-7 flex flex-col gap-4">
             <TextField
               label={STR.identifierLabel}
               name="identifier"
@@ -73,44 +95,120 @@ const errMsg = error ? (ERROR_MAP[error] ?? ERROR_MAP.LOGIN_FAILED) : null;
             <span class="text-xs text-neutral-400">{STR.noAccess}</span>
             <span class="h-px flex-1 bg-neutral-200"></span>
           </div>
-          <div class="mt-4 flex flex-col gap-2.5 text-sm">
-            <a href="/auth/activate-student" class="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-neutral-200 bg-neutral-0 font-medium text-neutral-800 transition-colors hover:border-brand-300 hover:text-brand-700">
+          <div class="mt-4 grid grid-cols-2 gap-2.5 text-sm">
+            <a href="/auth/activate-student" class="border-neutral-200 hover:border-brand-300 hover:text-brand-700 inline-flex h-11 items-center justify-center rounded-lg border bg-neutral-0 font-medium text-neutral-800 transition-colors">
               {STR.activateStudentLink}
             </a>
-            <a href="/auth/activate-guardian" class="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-neutral-200 bg-neutral-0 font-medium text-neutral-800 transition-colors hover:border-brand-300 hover:text-brand-700">
+            <a href="/auth/activate-guardian" class="border-neutral-200 hover:border-brand-300 hover:text-brand-700 inline-flex h-11 items-center justify-center rounded-lg border bg-neutral-0 font-medium text-neutral-800 transition-colors">
               {STR.activateGuardianLink}
             </a>
           </div>
         </div>
+
+        <div class="flex items-center justify-between text-xs text-neutral-400">
+          <p>© {new Date().getFullYear()} EduLink</p>
+          <a href="/legal/privacy" class="hover:text-brand-700 hover:underline">{STR.privacyLink}</a>
+        </div>
       </div>
 
-      <!-- Panel visual (kanan) — brand gradient + waves + kartu kaca + guru -->
-      <div class="relative hidden min-h-[560px] overflow-hidden bg-gradient-to-br from-brand-800 via-brand-700 to-brand-600 lg:block" aria-hidden="true">
-        <svg class="absolute inset-0 h-full w-full text-white/25" viewBox="0 0 600 700" preserveAspectRatio="none" fill="none" aria-hidden="true">
-          <path d="M-20 520 C120 460 180 580 320 520 S560 460 640 540" stroke="currentColor" stroke-width="26" />
-          <path d="M-20 580 C120 520 180 640 320 580 S560 520 640 600" stroke="currentColor" stroke-width="26" />
-          <path d="M-20 640 C120 580 180 700 320 640 S560 580 640 660" stroke="currentColor" stroke-width="26" />
-          <path d="M-20 120 C80 80 140 160 240 110 S420 60 520 120" stroke="currentColor" stroke-width="18" />
-          <path d="M-20 180 C80 140 140 220 240 170 S420 120 520 180" stroke="currentColor" stroke-width="18" />
-        </svg>
-        <div class="absolute inset-6 rounded-3xl border border-white/25 bg-white/10 backdrop-blur-sm xl:inset-10">
-          <div class="login-rise p-8 xl:p-10">
-            <p class="max-w-xs text-3xl font-extrabold leading-tight text-white drop-shadow-sm xl:text-4xl">
-              {STR.heroHeadline1}<br />{STR.heroHeadline2} <span aria-hidden="true">🤞</span><br />{STR.heroHeadline3}
-            </p>
+      <!-- Panel kanan: headline + mock dashboard (komponen UI asli) -->
+      <div class="relative hidden overflow-hidden bg-gradient-to-br from-brand-800 via-brand-700 to-brand-600 lg:block" aria-hidden="true">
+        <div class="flex h-full flex-col p-10 xl:p-12">
+          <div>
+            <h2 class="max-w-md text-3xl font-bold leading-tight text-white xl:text-4xl">
+              {STR.heroHeadline1}<br />{STR.heroHeadline2}
+            </h2>
+            <p class="mt-3 max-w-md text-sm leading-relaxed text-white/85">{STR.heroSub}</p>
           </div>
-          <img
-            src="/images/login-teacher.svg"
-            alt=""
-            class="login-rise absolute bottom-0 right-2 h-[80%] w-auto max-w-none object-contain [mask-image:radial-gradient(ellipse_95%_100%_at_55%_50%,black_78%,transparent_99%)]"
-          />
-        </div>
-        <span class="login-float absolute right-8 top-32 flex size-20 rotate-6 items-center justify-center rounded-full bg-white text-2xl font-black italic text-danger-600 shadow-lg xl:right-14 xl:top-40" aria-hidden="true">100</span>
-        <span class="login-float-delayed absolute bottom-24 left-10 flex size-16 items-center justify-center rounded-full bg-white text-3xl shadow-lg xl:left-16" aria-hidden="true">🤝</span>
-        <div class="absolute inset-x-0 bottom-0 p-8 xl:p-10">
-          <p class="text-xs font-semibold uppercase tracking-widest text-white/85">EduLink</p>
-          <p class="mt-1 text-lg font-semibold leading-snug text-white">{STR.heroPlatform}</p>
-          <p class="mt-1 text-sm text-white/80">{STR.heroAudience}</p>
+
+          <div class="login-mock relative mt-10">
+            <!-- Monitor dashboard (mock) — permukaan putih tetap terang di kedua tema, seperti tangkapan layar produk -->
+            <div class="rounded-3xl bg-white p-5 shadow-2xl">
+              <div class="grid grid-cols-3 gap-3">
+                <div class="rounded-2xl bg-brand-600 p-4 text-white">
+                  <p class="flex items-center justify-between text-[11px] font-medium text-white/85">
+                    {STR.previewStudents}
+                    <Icon name="more" class="size-4 text-white/70" />
+                  </p>
+                  <p class="mt-1.5 text-2xl font-bold tabular">95</p>
+                  <p class="mt-1 inline-flex items-center gap-1 rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold"><Icon name="arrowUp" class="size-3" /> 4% <span class="font-normal text-white/75">{STR.previewDeltaNote}</span></p>
+                </div>
+                <div class="rounded-2xl border border-neutral-200 p-4">
+                  <p class="flex items-center justify-between text-[11px] font-medium text-neutral-500">
+                    {STR.previewAttendance}
+                    <Icon name="more" class="size-4 text-neutral-400" />
+                  </p>
+                  <p class="mt-1.5 text-2xl font-bold tabular text-neutral-900">92%</p>
+                  <Sparkline points={[3, 5, 4, 6, 5, 8, 7, 9]} tone="success" height={44} label={STR.previewAttendance} />
+                </div>
+                <div class="rounded-2xl border border-neutral-200 p-4">
+                  <p class="flex items-center justify-between text-[11px] font-medium text-neutral-500">
+                    {STR.previewWeekly}
+                    <span class="inline-flex items-center gap-0.5 text-[10px] text-neutral-400">{STR.previewWeeklyTag}<Icon name="chevronDown" class="size-3" /></span>
+                  </p>
+                  <div class="mt-3 flex h-16 items-end justify-between gap-1.5 px-1" aria-hidden="true">
+                    <span class="w-2.5 rounded-full bg-brand-200" style="height:38%"></span>
+                    <span class="w-2.5 rounded-full bg-brand-300" style="height:55%"></span>
+                    <span class="w-2.5 rounded-full bg-brand-400" style="height:46%"></span>
+                    <span class="w-2.5 rounded-full bg-brand-500" style="height:72%"></span>
+                    <span class="w-2.5 rounded-full bg-brand-600" style="height:88%"></span>
+                    <span class="w-2.5 rounded-full bg-brand-300" style="height:60%"></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mt-4 border-t border-neutral-100 pt-3">
+                <div class="flex flex-col gap-2 text-[11px]">
+                  <div class="flex items-center gap-2.5">
+                    <span class="bg-brand-100 text-brand-700 flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold">A</span>
+                    <span class="min-w-0 flex-1 truncate font-medium text-neutral-800">Ahmad Fauzi</span>
+                    <span class="text-neutral-400">07:02</span>
+                    <span class="inline-flex items-center gap-1 rounded-full bg-success-50 px-2 py-0.5 font-semibold text-success-700"><Icon name="check" class="size-3" />{STR.previewPresent}</span>
+                  </div>
+                  <div class="flex items-center gap-2.5">
+                    <span class="bg-info-100 text-info-700 flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold">S</span>
+                    <span class="min-w-0 flex-1 truncate font-medium text-neutral-800">Siti Aisyah</span>
+                    <span class="text-neutral-400">07:15</span>
+                    <span class="inline-flex items-center gap-1 rounded-full bg-warning-50 px-2 py-0.5 font-semibold text-warning-700"><Icon name="clock" class="size-3" />{STR.previewLate}</span>
+                  </div>
+                  <div class="flex items-center gap-2.5">
+                    <span class="bg-neutral-100 text-neutral-600 flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold">B</span>
+                    <span class="min-w-0 flex-1 truncate font-medium text-neutral-800">Budi Santoso</span>
+                    <span class="text-neutral-400">—</span>
+                    <span class="inline-flex items-center gap-1 rounded-full bg-neutral-100 px-2 py-0.5 font-semibold text-neutral-600">{STR.sliceLeave}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="absolute -right-3 -top-12 w-44 rounded-3xl bg-white p-4 shadow-2xl xl:-right-6">
+              <p class="flex items-center justify-between text-[11px] font-medium text-neutral-500">
+                {STR.previewAttendance}
+                <span class="inline-flex items-center gap-0.5 text-[10px] text-neutral-400">{STR.previewMonthly}<Icon name="chevronDown" class="size-3" /></span>
+              </p>
+              <DonutChart
+                data={[
+                  { label: STR.previewPresent, value: 88 },
+                  { label: STR.sliceLeave, value: 8 },
+                  { label: STR.sliceAbsent, value: 4 },
+                ]}
+                size={118}
+                thickness={18}
+                centerValue="92%"
+                centerSub={STR.previewAttendance}
+                client:visible
+              />
+              <div class="mt-1 flex flex-col gap-1 text-[10px] text-neutral-500">
+                <span class="flex items-center justify-between"><span class="inline-flex items-center gap-1.5"><span class="size-1.5 rounded-full bg-brand-500"></span>{STR.previewPresent}</span><strong class="text-neutral-800 tabular">88%</strong></span>
+                <span class="flex items-center justify-between"><span class="inline-flex items-center gap-1.5"><span class="size-1.5 rounded-full bg-info-400"></span>{STR.sliceLeave}</span><strong class="text-neutral-800 tabular">8%</strong></span>
+                <span class="flex items-center justify-between"><span class="inline-flex items-center gap-1.5"><span class="size-1.5 rounded-full bg-neutral-300"></span>{STR.sliceAbsent}</span><strong class="text-neutral-800 tabular">4%</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <p class="mt-auto pt-10 text-xs font-semibold uppercase tracking-widest text-white/80">EduLink</p>
+          <p class="mt-1 text-base font-semibold text-white">{STR.heroPlatform}</p>
+          <p class="text-sm text-white/80">{STR.heroAudience}</p>
         </div>
       </div>
     </div>
@@ -118,22 +216,38 @@ const errMsg = error ? (ERROR_MAP[error] ?? ERROR_MAP.LOGIN_FAILED) : null;
 </TenantShell>
 
 <style>
-  @keyframes login-float {
-    0%, 100% { transform: translateY(0) rotate(6deg); }
-    50% { transform: translateY(-10px) rotate(6deg); }
-  }
-  @keyframes login-float-alt {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-8px); }
-  }
-  @keyframes login-rise {
-    from { opacity: 0; transform: translateY(14px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  .login-float { animation: login-float 4.5s ease-in-out infinite; }
-  .login-float-delayed { animation: login-float-alt 5.5s ease-in-out -2s infinite; }
-  .login-rise { animation: login-rise 0.9s ease-out both; }
-  @media (prefers-reduced-motion: reduce) {
-    .login-float, .login-float-delayed, .login-rise { animation: none; }
+  /* Mock dashboard selalu terang (seperti tangkapan layar produk) — kunci token neutral ke nilai light
+     agar tidak ikut terbalik oleh mode gelap halaman. */
+  .login-mock {
+    --color-neutral-100: oklch(0.967 0.003 250);
+    --color-neutral-200: oklch(0.925 0.006 250);
+    --color-neutral-400: oklch(0.71 0.012 250);
+    --color-neutral-500: oklch(0.556 0.014 250);
+    --color-neutral-600: oklch(0.44 0.013 250);
+    --color-neutral-800: oklch(0.269 0.01 250);
+    --color-neutral-900: oklch(0.208 0.008 250);
+    color-scheme: light;
   }
 </style>
+
+<script is:inline>
+  (function () {
+    var toggle = document.getElementById('login-theme-toggle');
+    if (toggle) {
+      toggle.addEventListener('click', function () {
+        var dark = !document.documentElement.classList.contains('dark');
+        document.documentElement.classList.toggle('dark', dark);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        try { localStorage.setItem('edulink-theme', dark ? 'dark' : 'light'); } catch (e) {}
+      });
+    }
+    document.querySelectorAll('[data-lang]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var next = btn.getAttribute('data-lang');
+        try { localStorage.setItem('edulink-locale', next); } catch (e) {}
+        document.cookie = 'edulink-locale=' + next + '; path=/; max-age=31536000; SameSite=Lax';
+        window.location.reload();
+      });
+    });
+  })();
+</script>

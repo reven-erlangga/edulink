@@ -43,6 +43,27 @@ class Tenant extends Model
         'archived_at' => 'datetime',
     ];
 
+    /** Status tampil portal: menunggu admin / siap dipakai / dihentikan sementara. */
+    public function getDisplayStatusAttribute(): string
+    {
+        return match ($this->status) {
+            self::STATUS_ACTIVE => 'ready',
+            self::STATUS_SUSPENDED => 'suspended',
+            self::STATUS_TERMINATED => 'terminated',
+            default => 'waiting_admin', // provisioning + failed: admin sekolah belum aktif
+        };
+    }
+
+    public static function displayStatusLabel(string $display): string
+    {
+        return match ($display) {
+            'ready' => 'Siap dipakai',
+            'suspended' => 'Dihentikan sementara',
+            'terminated' => 'Dihapus',
+            default => 'Menunggu admin sekolah',
+        };
+    }
+
     /** util create draft model tanpa menulis DB (dipakai register service). */
     public static function newTenantId(): string
     {

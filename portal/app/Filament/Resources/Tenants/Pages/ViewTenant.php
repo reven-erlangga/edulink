@@ -2,9 +2,12 @@
 
 namespace App\Filament\Resources\Tenants\Pages;
 
+use App\Filament\Resources\Tenants\Actions\TenantActions;
 use App\Filament\Resources\Tenants\TenantResource;
 use App\Models\Billing\Plan\Plan;
+use App\Models\Billing\Subscription\Subscription;
 use App\Models\Tenancy\Tenant\Tenant;
+use App\Services\TenantSummary;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Group;
@@ -17,7 +20,7 @@ class ViewTenant extends ViewRecord
 
     public function getHeaderActions(): array
     {
-        return \App\Filament\Resources\Tenants\Actions\TenantActions::forTable();
+        return TenantActions::forTable();
     }
 
     public function infolist(Schema $schema): Schema
@@ -50,6 +53,30 @@ class ViewTenant extends ViewRecord
                                 ->label('Database Terisolasi')
                                 ->badge()
                                 ->color('gray'),
+                        ]),
+
+                    Section::make('Ringkasan Sekolah')
+                        ->description('Jumlah pengguna & aktivitas terakhir (tanpa isi pelajaran).')
+                        ->columns(2)
+                        ->schema([
+                            TextEntry::make('summary_teachers')
+                                ->label('Jumlah Guru')
+                                ->state(fn ($record) => app(TenantSummary::class)->for($record)['teachers'] ?? '—'),
+                            TextEntry::make('summary_students')
+                                ->label('Jumlah Siswa')
+                                ->state(fn ($record) => app(TenantSummary::class)->for($record)['students'] ?? '—'),
+                            TextEntry::make('summary_guardians')
+                                ->label('Jumlah Wali')
+                                ->state(fn ($record) => app(TenantSummary::class)->for($record)['guardians'] ?? '—'),
+                            TextEntry::make('summary_admins')
+                                ->label('Jumlah Admin')
+                                ->state(fn ($record) => app(TenantSummary::class)->for($record)['admins'] ?? '—'),
+                            TextEntry::make('summary_created')
+                                ->label('Tanggal Dibuat')
+                                ->state(fn ($record) => $record->created_at?->format('d/m/Y H:i') ?? '—'),
+                            TextEntry::make('summary_last_activity')
+                                ->label('Aktivitas Terakhir')
+                                ->state(fn ($record) => app(TenantSummary::class)->for($record)['last_activity'] ?? '—'),
                         ]),
 
                     Section::make('Jurnal Tahapan Provisioning Database')
@@ -116,7 +143,8 @@ class ViewTenant extends ViewRecord
                                 ->formatStateUsing(function ($record) {
                                     /** @var Tenant $record */
                                     $plan = Plan::query()->where('code', $record->plan_code)->first();
-                                    return $plan?->max_schools ? $plan->max_schools . ' Unit Sekolah' : 'Unlimited (Tanpa Batas)';
+
+                                    return $plan?->max_schools ? $plan->max_schools.' Unit Sekolah' : 'Unlimited (Tanpa Batas)';
                                 }),
 
                             TextEntry::make('max_students')
@@ -124,19 +152,21 @@ class ViewTenant extends ViewRecord
                                 ->formatStateUsing(function ($record) {
                                     /** @var Tenant $record */
                                     $plan = Plan::query()->where('code', $record->plan_code)->first();
-                                    return $plan?->max_students ? number_format($plan->max_students, 0, ',', '.') . ' Siswa' : 'Unlimited';
+
+                                    return $plan?->max_students ? number_format($plan->max_students, 0, ',', '.').' Siswa' : 'Unlimited';
                                 }),
 
                             TextEntry::make('trial_info')
                                 ->label('Periode Langganan')
                                 ->formatStateUsing(function ($record) {
                                     /** @var Tenant $record */
-                                    $sub = \App\Models\Billing\Subscription\Subscription::query()->where('tenant_id', $record->id)->orderByDesc('created_at')->first();
+                                    $sub = Subscription::query()->where('tenant_id', $record->id)->orderByDesc('created_at')->first();
                                     if (! $sub) {
                                         return 'Belum tercatat';
                                     }
                                     $status = ucfirst($sub->status);
                                     $end = $sub->current_period_end ? $sub->current_period_end->format('d/m/Y') : '-';
+
                                     return "{$status} (hingga {$end})";
                                 }),
                         ]),

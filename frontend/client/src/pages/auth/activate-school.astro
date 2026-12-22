@@ -1,0 +1,58 @@
+---
+import TenantShell from '@edulink/ui/templates/TenantShell.astro';
+import { pageStrings } from '@/lib/i18n';
+import Button from '@edulink/ui/atoms/button/Button.svelte';
+import TextField from '@edulink/ui/molecules/text-field/TextField.svelte';
+import '@edulink/ui/styles';
+
+const err = Astro.url.searchParams.get('error') ?? '';
+const token = Astro.url.searchParams.get('token') ?? '';
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'auth-activate-school');
+---
+<TenantShell title={STR.shellTitle} tenantName="EduLink">
+  <main class="mx-auto max-w-md px-4 py-10">
+    <h1 class="text-xl font-semibold">{STR.heading}</h1>
+    <p class="mt-1 text-sm text-neutral-500">{STR.intro}</p>
+    {err && <div role="alert" class="mt-3 rounded-md bg-danger-50 border border-danger-200 px-3 py-2 text-sm text-danger-600">{err}</div>}
+    <form method="POST" action="/api/auth/activate-school" class="mt-6 space-y-4">
+      <input type="hidden" name="token" value={token} />
+      <TextField label={STR.schoolNameLabel} name="schoolName" type="text" autocomplete="organization" required />
+      <div class="flex flex-col gap-1 text-sm font-medium text-neutral-700">
+        <label for="school-logo">{STR.logoLabel}</label>
+        <input id="school-logo" type="file" accept="image/png,image/jpeg,image/webp" class="mt-1 w-full text-sm focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <input type="hidden" name="logoDataUrl" id="school-logo-data" />
+        <p class="text-xs font-normal text-neutral-500">{STR.logoHint}</p>
+      </div>
+      <TextField label={STR.passwordLabel} name="password" type="password" autocomplete="new-password" required minlength={8} />
+      <TextField label={STR.confirmLabel} name="confirm" type="password" autocomplete="new-password" required minlength={8} />
+      <Button type="submit" fullWidth>{STR.activateButton}</Button>
+    </form>
+    <p class="mt-4 text-center text-sm text-neutral-500">
+      <a href="/auth/login" class="text-brand-600 hover:underline">{STR.signInLink}</a>
+    </p>
+  </main>
+</TenantShell>
+
+<script is:inline>
+  (function () {
+    var input = document.getElementById('school-logo');
+    var hidden = document.getElementById('school-logo-data');
+    if (!input || !hidden) return;
+    input.addEventListener('change', async function () {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      try {
+        var bitmap = await createImageBitmap(file);
+        var scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        hidden.value = canvas.toDataURL('image/jpeg', 0.85);
+      } catch (e) {
+        hidden.value = '';
+      }
+    });
+  })();
+</script>

@@ -221,6 +221,10 @@ const handle: MiddlewareHandler = async (context, next) => {
     }
   }
 
+  // Locale juga untuk route publik (login/aktivasi) agar toggle bahasa bekerja di sana.
+  context.locals.locale =
+    context.cookies.get('edulink-locale')?.value === 'en' ? 'en' : 'id';
+
   if (isPublicRoute) {
     return next();
   }
@@ -242,8 +246,6 @@ const handle: MiddlewareHandler = async (context, next) => {
 
   // Put in locals, never in the client: tokens must not reach the browser
   context.locals.tenant = tenant;
-  context.locals.locale =
-    context.cookies.get('edulink-locale')?.value === 'en' ? 'en' : 'id';
 
   // Gerbang surface admin berbasis RBAC (lihat ADMIN_ROLES di atas). Hanya
   // navigasi dokumen; API tetap ditegakkan permission-nya di backend.

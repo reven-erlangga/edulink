@@ -5,9 +5,11 @@ namespace App\Filament\Resources\Tenants\Tables;
 use App\Filament\Resources\Tenants\Actions\TenantActions;
 use App\Filament\Resources\Tenants\Pages\ViewTenant;
 use App\Models\Billing\Plan\Plan;
+use App\Models\Tenancy\Tenant\Tenant;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class TenantsTable
 {
@@ -41,24 +43,14 @@ class TenantsTable
                     })
                     ->sortable(),
 
-                TextColumn::make('status')
+                TextColumn::make('display_status')
                     ->label('Status')
                     ->badge()
-                    ->formatStateUsing(fn ($state) => match ($state) {
-                        'active' => 'Aktif',
-                        'provisioning' => 'Proses...',
-                        'suspended' => 'Ditangguhkan',
-                        'failed' => 'Gagal',
-                        'terminating' => 'Menghapus',
-                        'terminated' => 'Dihapus',
-                        default => ucfirst($state),
-                    })
-                    ->color(fn (string $state) => match ($state) {
-                        'active' => 'success',
-                        'provisioning' => 'info',
-                        'suspended' => 'warning',
-                        'failed' => 'danger',
-                        'terminating', 'terminated' => 'gray',
+                    ->formatStateUsing(fn ($state) => Tenant::displayStatusLabel((string) $state))
+                    ->color(fn ($state) => match ($state) {
+                        'ready' => 'success',
+                        'waiting_admin' => 'warning',
+                        'suspended' => 'danger',
                         default => 'gray',
                     })
                     ->sortable(),
@@ -76,14 +68,25 @@ class TenantsTable
             ])
             ->defaultSort('created_at', 'desc')
             ->filters([
-                SelectFilter::make('status')
-                    ->label('Status Operasional')
+                SelectFilter::make('display_status')
+                    ->label('Status Sekolah')
                     ->options([
-                        'active' => 'Aktif',
-                        'suspended' => 'Ditangguhkan (Suspended)',
-                        'provisioning' => 'Sedang Diproses',
-                        'failed' => 'Gagal',
-                    ]),
+                        'waiting_admin' => 'Menunggu admin sekolah',
+                        'ready' => 'Siap dipakai',
+                        'suspended' => 'Dihentikan sementara',
+                    ])
+                    ->query(function (Builder $query, array $data) {
+                        if (! ($data['value'] ?? null)) {
+                            return $query;
+                        }
+
+                        return $query->whereIn('status', match ($data['value']) {
+                            'ready' => ['active'],
+                            'suspended' => ['suspended'],
+                            'waiting_admin' => ['provisioning', 'failed'],
+                            default => [],
+                        });
+                    }),
 
                 SelectFilter::make('plan_code')
                     ->label('Paket Langganan')

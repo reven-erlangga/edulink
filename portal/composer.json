@@ -8,10 +8,12 @@
     "require": {
         "php": "^8.3",
         "barryvdh/laravel-dompdf": "*",
+        "bezhansalleh/filament-shield": "^4.3",
         "filament/filament": "^5.11",
         "janczakb/filament-flex-fields": "^4.0",
         "jaybizzle/laravel-migrations-organiser": "^7.3",
         "laravel/framework": "^13.17",
+        "laravel/socialite": "^5.33",
         "laravel/tinker": "^3.0",
         "open-telemetry/exporter-otlp": "^1.7",
         "open-telemetry/sdk": "^1.19",

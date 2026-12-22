@@ -8,6 +8,7 @@ use App\Models\Billing\Subscription\Subscription;
 use App\Models\Platform\AuditLog\AuditLog;
 use App\Models\Tenancy\Tenant\Tenant;
 use App\Services\FastApi;
+use App\Services\SchoolInvitations;
 use App\Services\TemporalRegistration;
 use App\Services\TenantBilling;
 use Filament\Actions\Action;
@@ -60,14 +61,21 @@ class TenantActions
                     Notification::make()->title('Provisioning jalan — cek halaman tenant')->success()->send();
                 }),
 
-            // suspend / activate
+            // suspend / activate — suspend wajib alasan (tersimpan di tenants.suspend_reason + audit)
             Action::make('suspend tenant')
-                ->label('Suspend')
+                ->label('Hentikan Sementara')
                 ->color('danger')
                 ->visible(fn (Tenant $record) => $record->status === Tenant::STATUS_ACTIVE)
                 ->requiresConfirmation()
-                ->action(function (Tenant $record) {
-                    self::setStatus($record, Tenant::STATUS_SUSPENDED, 'tenant.suspended', 'Suspended — tenant app akan menolak request (403)');
+                ->form([
+                    TextInput::make('reason')
+                        ->label('Alasan penghentian (wajib)')
+                        ->required()
+                        ->maxLength(500),
+                ])
+                ->action(function (Tenant $record, array $data) {
+                    $record->update(['suspend_reason' => $data['reason']]);
+                    self::setStatus($record, Tenant::STATUS_SUSPENDED, 'tenant.suspended', 'Suspended — tenant app akan menolak request (403)', ['reason' => $data['reason']]);
                     Subscription::query()->where('tenant_id', $record->id)
                         ->whereIn('status', ['trial', 'active'])->update(['status' => 'suspended']);
                     app(FastApi::class)->invalidateTenantCache($record->id);
@@ -78,10 +86,61 @@ class TenantActions
                 ->visible(fn (Tenant $record) => in_array($record->status, [Tenant::STATUS_SUSPENDED, Tenant::STATUS_FAILED], true))
                 ->requiresConfirmation()
                 ->action(function (Tenant $record) {
+                    $record->update(['suspend_reason' => null]);
                     self::setStatus($record, Tenant::STATUS_ACTIVE, 'tenant.activated');
                     Subscription::query()->where('tenant_id', $record->id)
                         ->where('status', 'suspended')->update(['status' => 'active']);
                     app(FastApi::class)->invalidateTenantCache($record->id);
+                }),
+
+            // kirim ulang undangan — undangan lama hangus, berlaku baru dari portal_settings
+            Action::make('resendInvitation')
+                ->label('Kirim Ulang Undangan')
+                ->icon('heroicon-o-envelope')
+                ->color('info')
+                ->visible(fn (Tenant $record) => in_array($record->status, [Tenant::STATUS_PROVISIONING, Tenant::STATUS_FAILED], true))
+                ->requiresConfirmation()
+                ->action(function (Tenant $record) {
+                    app(SchoolInvitations::class)->issue(
+                        $record, $record->owner_email, $record->owner_phone ?? null, auth()->id(),
+                    );
+                    Notification::make()->title('Undangan baru terkirim ke '.$record->owner_email)->success()->send();
+                }),
+
+            // ubah kontak admin sekolah — perbaiki surel/HP lalu undang ulang
+            Action::make('changeAdminContact')
+                ->label('Ubah Kontak Admin')
+                ->icon('heroicon-o-pencil-square')
+                ->color('warning')
+                ->visible(fn (Tenant $record) => in_array($record->status, [Tenant::STATUS_PROVISIONING, Tenant::STATUS_FAILED, Tenant::STATUS_ACTIVE], true))
+                ->form([
+                    TextInput::make('email')->label('Email admin sekolah')->email()->required()
+                        ->default(fn (Tenant $record) => $record->owner_email),
+                    TextInput::make('phone')->label('Nomor ponsel (opsional)')->tel()
+                        ->default(fn (Tenant $record) => $record->owner_phone),
+                ])
+                ->action(function (Tenant $record, array $data) {
+                    $record->update([
+                        'owner_email' => $data['email'],
+                        'owner_phone' => $data['phone'] ?? null,
+                    ]);
+                    try {
+                        $adminUrl = config('portal.provisioning_admin_url');
+                        $p = parse_url($adminUrl);
+                        $dsn = sprintf('pgsql:host=%s;port=%d;dbname=%s', $p['host'] ?? '127.0.0.1', $p['port'] ?? 5432, $record->db_name);
+                        $pdo = new \PDO($dsn, $p['user'] ?? 'postgres', $p['pass'] ?? 'postgres', [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+                        $stmt = $pdo->prepare(
+                            'UPDATE users SET email = ?, phone = ?, updated_at = now() WHERE id IN '
+                            ."(SELECT user_id FROM user_roles WHERE role = 'owner' AND school_id IS NULL LIMIT 1)"
+                        );
+                        $stmt->execute([$data['email'], $data['phone'] ?? null]);
+                    } catch (\Throwable) {
+                        // DB tenant belum ada/belum terjangkau — kontak katalog tetap diperbarui.
+                    }
+                    app(SchoolInvitations::class)->issue(
+                        $record, $data['email'], $data['phone'] ?? null, auth()->id(),
+                    );
+                    Notification::make()->title('Kontak admin diperbarui — undangan baru terkirim')->success()->send();
                 }),
 
             // markPaid (P1 quick operations — sebelum payment gateway)
@@ -182,7 +241,7 @@ class TenantActions
         ];
     }
 
-    private static function setStatus(Model $record, string $status, string $action, ?string $notice = null): void
+    private static function setStatus(Model $record, string $status, string $action, ?string $notice = null, array $extraPayload = []): void
     {
         $record->update(['status' => $status]);
         AuditLog::query()->create([
@@ -191,7 +250,7 @@ class TenantActions
             'action' => $action,
             'target_type' => 'tenant',
             'target_id' => $record->id,
-            'payload' => json_encode(['status' => $status]),
+            'payload' => json_encode(['status' => $status] + $extraPayload),
             'created_at' => now(),
         ]);
         Notification::make()->title($notice ?? $action)->success()->send();

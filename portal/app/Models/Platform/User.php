@@ -8,10 +8,12 @@ use Filament\Models\Contracts\FilamentUser;
 use Filament\Models\Contracts\HasAvatar;
 use Filament\Models\Contracts\HasName;
 use Filament\Panel;
+use Illuminate\Auth\Passwords\CanResetPassword;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Spatie\Permission\Traits\HasRoles;
 
 /**
  * Superadmin/support internal — tabel `platform_users` (plans/04 §4.2).
@@ -22,7 +24,13 @@ use Illuminate\Notifications\Notifiable;
 class User extends Authenticatable implements FilamentUser, HasAvatar, HasName
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, HasLog, HasUuids, Notifiable;
+    use CanResetPassword, HasFactory, HasLog, HasRoles, HasUuids, Notifiable;
+
+    /** Broker reset menulis atribut `password`; kolom aslinya `password_hash`. */
+    public function setPasswordAttribute(mixed $value): void
+    {
+        $this->attributes[$this->authPasswordName] = $value;
+    }
 
     protected $table = 'platform_users';
 

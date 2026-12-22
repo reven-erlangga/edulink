@@ -78,7 +78,143 @@ class CreateOrgArgs:
 
 
 @strawberry.type
+class SchoolActivationResult:
+    organization_id: strawberry.ID
+    subdomain: str
+    school_name: str
+
+
+@strawberry.type
 class PlatformMutation:
+    @strawberry.mutation
+    async def activate_school_invitation(
+        self, info: "strawberry.Info", token: str, new_password: str,
+        school_name: str | None = None, logo_data_url: str | None = None,
+    ) -> SchoolActivationResult:
+        """Aktivasi akun admin sekolah dari undangan portal (publik, token sekali pakai).
+
+        Portal membuat baris `school_invitations` (hash token, kedaluwarsa dari
+        portal_settings). Di sini: set kata sandi owner, lengkapi nama/logo
+        awal sekolah, tandai undangan accepted.
+        """
+        import base64 as _b64
+        import hashlib
+        import re as _re
+        from datetime import datetime, timezone
+
+        from sqlalchemy import create_engine
+        from sqlalchemy import text as sa_text
+
+        from app.core.config import settings as _settings
+
+        if len(new_password or "") < 8:
+            raise strawberry.exceptions.GraphQLError(
+                "kata sandi minimal 8 karakter", extensions={"code": "BAD_REQUEST"}
+            )
+        token_hash = hashlib.sha256((token or "").strip().encode()).hexdigest()
+        plat = create_engine(_settings().migration_url_platform)
+        try:
+            with plat.connect() as conn:
+                inv = conn.execute(
+                    sa_text(
+                        "SELECT tenant_id, expires_at, accepted_at, revoked_at FROM school_invitations "
+                        "WHERE token_hash = :h ORDER BY created_at DESC LIMIT 1"
+                    ),
+                    {"h": token_hash},
+                ).mappings().first()
+        finally:
+            plat.dispose()
+        if inv is None or inv["accepted_at"] is not None or inv["revoked_at"] is not None:
+            raise strawberry.exceptions.GraphQLError(
+                "undangan tidak valid atau sudah tidak berlaku", extensions={"code": "BAD_REQUEST"}
+            )
+        expires = inv["expires_at"]
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=timezone.utc)
+        if expires < datetime.now(timezone.utc):
+            raise strawberry.exceptions.GraphQLError(
+                "undangan kedaluwarsa — minta portal mengirim ulang", extensions={"code": "BAD_REQUEST"}
+            )
+        org_id = str(inv["tenant_id"])
+        from app.db.tenant_router import router
+
+        row = await router.catalog.get_by_id(uuid.UUID(org_id))
+        engine = router.acquire_by_row(row)
+        subdomain = row.subdomain
+        from argon2 import PasswordHasher
+
+        from app.domains.tenant.services.scope import pinned_session as _pinned
+
+        new_hash = PasswordHasher().hash(new_password)
+        logo_url: str | None = None
+        if logo_data_url:
+            m = _re.match(r"^data:image/(png|jpeg|jpg|webp);base64,(.+)$", logo_data_url, _re.S)
+            if not m:
+                raise strawberry.exceptions.GraphQLError(
+                    "logo harus PNG/JPEG/WebP", extensions={"code": "BAD_REQUEST"}
+                )
+            raw = _b64.b64decode(m.group(2), validate=True)
+            if len(raw) > 1_500_000:
+                raise strawberry.exceptions.GraphQLError(
+                    "logo maksimal 1,5 MB", extensions={"code": "BAD_REQUEST"}
+                )
+            ext = "jpg" if m.group(1) in ("jpeg", "jpg") else m.group(1)
+            key = f"logos/{uuid.uuid4().hex}.{ext}"
+            from app.services.storage import get_storage
+
+            get_storage().put_bytes(key, raw, f"image/{'jpeg' if ext == 'jpg' else ext}", "public, max-age=86400")
+            base = (_settings().public_base_url or "http://localhost:8100").rstrip("/")
+            logo_url = f"{base}/media/object/{key}"
+
+        async with _pinned(engine, uuid.UUID(org_id), set()) as conn:
+            owner = (await conn.execute(
+                sa_text(
+                    "SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id "
+                    "WHERE ur.role = 'owner' AND ur.school_id IS NULL LIMIT 1"
+                )
+            )).first()
+            if owner is None:
+                raise strawberry.exceptions.GraphQLError(
+                    "akun owner sekolah tidak ditemukan", extensions={"code": "NOT_FOUND"}
+                )
+            await conn.execute(
+                sa_text("UPDATE users SET password_hash = :h, updated_at = now() WHERE id = :u"),
+                {"h": new_hash, "u": str(owner[0])},
+            )
+            org_name_row = (await conn.execute(
+                sa_text("SELECT name FROM organizations WHERE id = :o"), {"o": org_id}
+            )).scalar()
+            final_name = (school_name or "").strip()[:255] or str(org_name_row)
+            if logo_url:
+                await conn.execute(
+                    sa_text(
+                        "UPDATE organizations SET name = :n, "
+                        "branding = COALESCE(branding, '{}'::jsonb) || jsonb_build_object('logo_url', CAST(:l AS text)), "
+                        "updated_at = now() WHERE id = :o"
+                    ),
+                    {"n": final_name, "l": logo_url, "o": org_id},
+                )
+            elif (school_name or "").strip():
+                await conn.execute(
+                    sa_text("UPDATE organizations SET name = :n, updated_at = now() WHERE id = :o"),
+                    {"n": final_name, "o": org_id},
+                )
+            await conn.commit()
+        plat = create_engine(_settings().migration_url_platform)
+        try:
+            with plat.begin() as conn:
+                conn.execute(
+                    sa_text("UPDATE school_invitations SET accepted_at = now() WHERE token_hash = :h"),
+                    {"h": token_hash},
+                )
+        finally:
+            plat.dispose()
+        return SchoolActivationResult(
+            organization_id=strawberry.ID(org_id),
+            subdomain=subdomain,
+            school_name=final_name,
+        )
+
     @strawberry.mutation
     async def platform_login(self, info: "strawberry.Info", email: str, password: str) -> str:
         try:

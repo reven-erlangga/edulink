@@ -55,11 +55,10 @@ class PlatformUserForm
                             Select::make('role')
                                 ->label('Peran Akses (Role)')
                                 ->options([
-                                    'superadmin' => 'Superadmin (Akses Penuh)',
-                                    'admin' => 'Admin Operasional',
-                                    'support' => 'Tim Support & Helpdesk',
+                                    'operator' => 'Operator (Akses Penuh)',
+                                    'support' => 'Tim Support (Sekolah Saja)',
                                 ])
-                                ->default('admin')
+                                ->default('support')
                                 ->required(),
 
                             SwitchField::make('is_active')
