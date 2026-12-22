@@ -3,10 +3,10 @@
 namespace App\Filament\Resources\Invoices\Schemas;
 
 use App\Models\Tenancy\Tenant\Tenant;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexDatePicker;
 use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextareaField;
 use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextInput;
-use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Select;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\SelectField;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -26,7 +26,7 @@ class InvoiceForm
                         ->description('Informasi klien yayasan, nominal langganan, dan jangka waktu penagihan.')
                         ->columns(2)
                         ->schema([
-                            Select::make('tenant_id')
+                            SelectField::make('tenant_id')
                                 ->label('Yayasan / Klien')
                                 ->options(fn () => Tenant::pluck('name', 'id')->toArray())
                                 ->searchable()
@@ -39,17 +39,17 @@ class InvoiceForm
                                 ->required()
                                 ->helperText('Nominal sebelum PPN / diskon.'),
 
-                            DatePicker::make('due_at')
+                            FlexDatePicker::make('due_at')
                                 ->label('Jatuh Tempo')
                                 ->default(fn () => now()->addDays(7))
                                 ->required()
                                 ->columnSpanFull(),
 
-                            DatePicker::make('period_start')
+                            FlexDatePicker::make('period_start')
                                 ->label('Awal Periode')
                                 ->default(fn () => now()->startOfMonth()),
 
-                            DatePicker::make('period_end')
+                            FlexDatePicker::make('period_end')
                                 ->label('Akhir Periode')
                                 ->default(fn () => now()->endOfMonth()),
                         ]),
@@ -69,7 +69,7 @@ class InvoiceForm
                     Section::make('Status & Realisasi Pembayaran')
                         ->description('Pelacakan realisasi pelunasan tagihan.')
                         ->schema([
-                            Select::make('status')
+                            SelectField::make('status')
                                 ->label('Status Tagihan')
                                 ->options([
                                     'open' => 'Belum Lunas (Open)',
@@ -79,7 +79,7 @@ class InvoiceForm
                                 ->default('open')
                                 ->required(),
 
-                            DatePicker::make('paid_at')
+                            FlexDatePicker::make('paid_at')
                                 ->label('Tanggal Lunas')
                                 ->placeholder('Pilih tanggal lunas...'),
 

@@ -4,8 +4,8 @@ namespace App\Filament\Pages;
 
 use App\Models\Platform\AuditLog\AuditLog;
 use App\Models\Platform\PortalSetting;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextInput;
 use Filament\Actions\Action;
-use Filament\Forms\Components\TextInput;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Notifications\Notification;
@@ -39,7 +39,7 @@ class PortalSettings extends Page implements HasForms
                 Section::make('Undangan Sekolah')
                     ->description('Masa berlaku tautan undangan admin sekolah.')
                     ->schema([
-                        TextInput::make('invitation_expiry_days')
+                        FlexTextInput::make('invitation_expiry_days')
                             ->label('Masa berlaku undangan (hari)')
                             ->numeric()
                             ->minValue(1)
@@ -49,7 +49,7 @@ class PortalSettings extends Page implements HasForms
                     ]),
                 Section::make('Akun Operator')
                     ->schema([
-                        TextInput::make('max_operators')
+                        FlexTextInput::make('max_operators')
                             ->label('Jumlah maksimum operator')
                             ->numeric()
                             ->minValue(1)

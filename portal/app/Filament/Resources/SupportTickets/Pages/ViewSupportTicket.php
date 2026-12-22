@@ -10,14 +10,15 @@ use App\Models\Support\Ticket\Ticket;
 use App\Models\Support\TicketAttachment\TicketAttachment;
 use App\Models\Support\TicketMessage\TicketMessage;
 use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextInput;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\SelectField;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Livewire\WithFileUploads;
@@ -116,13 +117,13 @@ class ViewSupportTicket extends ViewRecord
 
                             FlexTextInput::make('created_at')
                                 ->label('Waktu Masuk')
-                                ->formatStateUsing(fn ($state) => filled($state) ? \Illuminate\Support\Carbon::parse($state)->format('d/m/Y H:i') : '-')
+                                ->formatStateUsing(fn ($state) => filled($state) ? Carbon::parse($state)->format('d/m/Y H:i') : '-')
                                 ->disabled()
                                 ->columnSpan(1),
 
                             FlexTextInput::make('last_message_at')
                                 ->label('Respon Terakhir')
-                                ->formatStateUsing(fn ($state) => filled($state) ? \Illuminate\Support\Carbon::parse($state)->format('d/m/Y H:i') : 'Belum ada')
+                                ->formatStateUsing(fn ($state) => filled($state) ? Carbon::parse($state)->format('d/m/Y H:i') : 'Belum ada')
                                 ->disabled()
                                 ->columnSpan(1),
                         ]),
@@ -202,8 +203,8 @@ class ViewSupportTicket extends ViewRecord
             $originalName = trim((string) ($file->getClientOriginalName() ?? ''));
             $extension = trim((string) ($file->getClientOriginalExtension() ?? ''));
 
-            $directory = 'ticket-attachments/' . $ticket->id;
-            $fileNameForStorage = (string) Str::uuid() . ($extension !== '' ? '.' . $extension : '');
+            $directory = 'ticket-attachments/'.$ticket->id;
+            $fileNameForStorage = (string) Str::uuid().($extension !== '' ? '.'.$extension : '');
 
             $path = $file->storeAs($directory, $fileNameForStorage, 'public');
 
@@ -297,7 +298,7 @@ class ViewSupportTicket extends ViewRecord
                 ->icon('heroicon-o-user-plus')
                 ->color('gray')
                 ->form([
-                    Select::make('assigned_to')
+                    SelectField::make('assigned_to')
                         ->label('Pilih Petugas Staf')
                         ->options(fn () => User::pluck('full_name', 'id')->toArray())
                         ->default($ticket->assigned_to)

@@ -4,8 +4,8 @@ namespace App\Filament\Resources\Tenants\Schemas;
 
 use App\Models\Billing\Plan\Plan;
 use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextInput;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\SelectField;
 use Bjanczak\FilamentFlexFields\Filament\Forms\Components\SwitchField;
-use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -83,7 +83,7 @@ class TenantForm
                     Section::make('Paket & Opsi Langganan')
                         ->description('Konfigurasi paket kuota dan akses.')
                         ->schema([
-                            Select::make('plan_code')
+                            SelectField::make('plan_code')
                                 ->label('Pilihan Paket')
                                 ->options(fn () => Plan::query()->where('is_active', true)->pluck('name', 'code')->toArray())
                                 ->default('basic')

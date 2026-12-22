@@ -6,7 +6,7 @@ use App\Models\Platform\User;
 use App\Models\Tenancy\Tenant\Tenant;
 use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextareaField;
 use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextInput;
-use Filament\Forms\Components\Select;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\SelectField;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -32,13 +32,13 @@ class SupportTicketForm
                                 ->required()
                                 ->columnSpanFull(),
 
-                            Select::make('tenant_id')
+                            SelectField::make('tenant_id')
                                 ->label('Yayasan / Klien')
                                 ->options(fn () => Tenant::pluck('name', 'id')->toArray())
                                 ->searchable()
                                 ->required(),
 
-                            Select::make('category')
+                            SelectField::make('category')
                                 ->label('Kategori Kendala')
                                 ->options([
                                     'technical' => 'Kendala Teknis',
@@ -74,12 +74,12 @@ class SupportTicketForm
                         ->schema([
                             FlexTextInput::make('ticket_number')
                                 ->label('Nomor Tiket')
-                                ->default(fn () => 'TCK-' . date('Ym') . '-' . str_pad((string) rand(10, 999), 3, '0', STR_PAD_LEFT))
+                                ->default(fn () => 'TCK-'.date('Ym').'-'.str_pad((string) rand(10, 999), 3, '0', STR_PAD_LEFT))
                                 ->disabled()
                                 ->dehydrated()
                                 ->required(),
 
-                            Select::make('status')
+                            SelectField::make('status')
                                 ->label('Status Tiket')
                                 ->options([
                                     'open' => 'Terbuka (Open)',
@@ -90,7 +90,7 @@ class SupportTicketForm
                                 ->default('open')
                                 ->required(),
 
-                            Select::make('priority')
+                            SelectField::make('priority')
                                 ->label('Tingkat Prioritas')
                                 ->options([
                                     'low' => 'Rendah (Low)',
@@ -101,7 +101,7 @@ class SupportTicketForm
                                 ->default('normal')
                                 ->required(),
 
-                            Select::make('assigned_to')
+                            SelectField::make('assigned_to')
                                 ->label('Petugas Penanggung Jawab')
                                 ->options(fn () => User::pluck('full_name', 'id')->toArray())
                                 ->searchable()

@@ -11,9 +11,9 @@ use App\Services\FastApi;
 use App\Services\SchoolInvitations;
 use App\Services\TemporalRegistration;
 use App\Services\TenantBilling;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextInput;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\SelectField;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Hash;
@@ -32,7 +32,7 @@ class TenantActions
                 ->visible(fn (Tenant $record) => $record->status === Tenant::STATUS_FAILED)
                 ->requiresConfirmation()
                 ->form([
-                    TextInput::make('owner_password')
+                    FlexTextInput::make('owner_password')
                         ->label('Password owner (ulangi)')
                         ->password()
                         ->required()
@@ -68,7 +68,7 @@ class TenantActions
                 ->visible(fn (Tenant $record) => $record->status === Tenant::STATUS_ACTIVE)
                 ->requiresConfirmation()
                 ->form([
-                    TextInput::make('reason')
+                    FlexTextInput::make('reason')
                         ->label('Alasan penghentian (wajib)')
                         ->required()
                         ->maxLength(500),
@@ -114,9 +114,9 @@ class TenantActions
                 ->color('warning')
                 ->visible(fn (Tenant $record) => in_array($record->status, [Tenant::STATUS_PROVISIONING, Tenant::STATUS_FAILED, Tenant::STATUS_ACTIVE], true))
                 ->form([
-                    TextInput::make('email')->label('Email admin sekolah')->email()->required()
+                    FlexTextInput::make('email')->label('Email admin sekolah')->email()->required()
                         ->default(fn (Tenant $record) => $record->owner_email),
-                    TextInput::make('phone')->label('Nomor ponsel (opsional)')->tel()
+                    FlexTextInput::make('phone')->label('Nomor ponsel (opsional)')->tel()
                         ->default(fn (Tenant $record) => $record->owner_phone),
                 ])
                 ->action(function (Tenant $record, array $data) {
@@ -178,7 +178,7 @@ class TenantActions
                 ->color('info')
                 ->visible(fn (Tenant $record) => in_array($record->status, [Tenant::STATUS_ACTIVE, Tenant::STATUS_SUSPENDED], true))
                 ->form([
-                    Select::make('plan_code')
+                    SelectField::make('plan_code')
                         ->label('Pilih Paket Baru')
                         ->options(fn () => Plan::query()->where('is_active', true)->pluck('name', 'code')->toArray())
                         ->default(fn (Tenant $record) => $record->plan_code)

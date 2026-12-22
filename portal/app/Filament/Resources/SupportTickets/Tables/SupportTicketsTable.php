@@ -4,11 +4,11 @@ namespace App\Filament\Resources\SupportTickets\Tables;
 
 use App\Models\Platform\User;
 use App\Models\Support\Ticket\Ticket;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\SelectField;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\ViewAction;
-use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -148,7 +148,7 @@ class SupportTicketsTable
                     ->icon('heroicon-m-user-plus')
                     ->color('gray')
                     ->form([
-                        Select::make('assigned_to')
+                        SelectField::make('assigned_to')
                             ->label('Pilih Petugas Staf')
                             ->options(fn () => User::pluck('full_name', 'id')->toArray())
                             ->searchable()

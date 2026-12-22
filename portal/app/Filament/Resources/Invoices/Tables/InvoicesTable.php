@@ -21,7 +21,7 @@ class InvoicesTable
             ->columns([
                 TextColumn::make('id')
                     ->label('No. Tagihan')
-                    ->formatStateUsing(fn ($state) => 'INV-' . strtoupper(substr((string) $state, 0, 8)))
+                    ->formatStateUsing(fn ($state) => 'INV-'.strtoupper(substr((string) $state, 0, 8)))
                     ->badge()
                     ->color('gray')
                     ->copyable()
@@ -35,7 +35,7 @@ class InvoicesTable
 
                 TextColumn::make('amount')
                     ->label('Nominal')
-                    ->formatStateUsing(fn ($state) => 'Rp ' . number_format($state, 0, ',', '.'))
+                    ->formatStateUsing(fn ($state) => 'Rp '.number_format($state, 0, ',', '.'))
                     ->weight('bold')
                     ->color('primary')
                     ->sortable(),
@@ -102,7 +102,7 @@ class InvoicesTable
                     ->visible(fn (Invoice $record) => $record->status === 'open')
                     ->requiresConfirmation()
                     ->form([
-                        \Filament\Forms\Components\TextInput::make('paid_via')
+                        \Filament\Forms\Components\FlexTextInput::make('paid_via')
                             ->label('Metode Pembayaran')
                             ->default('Bank Transfer (Manual)')
                             ->required(),

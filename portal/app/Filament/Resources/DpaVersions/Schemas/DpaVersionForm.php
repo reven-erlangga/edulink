@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources\DpaVersions\Schemas;
 
-use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextareaField;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextInput;
 use Filament\Schemas\Schema;
 
 class DpaVersionForm
@@ -12,15 +12,15 @@ class DpaVersionForm
     {
         return $schema
             ->components([
-                TextInput::make('version')
+                FlexTextInput::make('version')
                     ->label('Versi DPA')
                     ->placeholder('1.1')
                     ->required()
                     ->unique(ignoreRecord: true),
-                TextInput::make('title')
+                FlexTextInput::make('title')
                     ->label('Judul')
                     ->required(),
-                Textarea::make('body')
+                FlexTextareaField::make('body')
                     ->label('Isi perjanjian')
                     ->required()
                     ->rows(14)

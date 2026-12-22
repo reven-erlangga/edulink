@@ -3,8 +3,8 @@
 namespace App\Filament\Resources\PlatformUsers\Schemas;
 
 use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextInput;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\SelectField;
 use Bjanczak\FilamentFlexFields\Filament\Forms\Components\SwitchField;
-use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -52,7 +52,7 @@ class PlatformUserForm
                     Section::make('Hak Akses & Status')
                         ->description('Pengaturan peran sistem dan keaktifan akun staf.')
                         ->schema([
-                            Select::make('role')
+                            SelectField::make('role')
                                 ->label('Peran Akses (Role)')
                                 ->options([
                                     'operator' => 'Operator (Akses Penuh)',
