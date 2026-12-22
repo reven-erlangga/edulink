@@ -47,6 +47,7 @@ export default defineConfig({
             DB_USERNAME: 'edulink_portal',
             DB_PASSWORD: 'edulink-portal',
             HASH_DRIVER: 'argon2id',
+            CACHE_STORE: 'array',
           },
         },
       ],
