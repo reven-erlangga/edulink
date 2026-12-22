@@ -158,6 +158,7 @@ jobs:
           DB_PASSWORD: edulink-portal
           HASH_DRIVER: argon2id
           CACHE_STORE: array
+          SESSION_DRIVER: array
         run: |
           composer install --no-interaction --prefer-dist
           test -f .env || cp .env.example .env
