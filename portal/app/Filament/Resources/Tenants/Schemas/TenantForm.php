@@ -44,6 +44,7 @@ class TenantForm
                                 ->rules(['regex:/^[a-z][a-z0-9-]{2,40}$/'])
                                 ->helperText(function ($state) {
                                     $reserved = ['api', 'www', 'app', 'admin', 'portal', 'mail', 'docs', 'platform', 'edulink', 'demo'];
+
                                     return in_array((string) $state, $reserved, true)
                                         ? '⚠️ Subdomain ini adalah reserved word dan tidak boleh digunakan.'
                                         : ($state ? "Database terisolasi: edulink_org_{$state}" : null);
@@ -61,6 +62,11 @@ class TenantForm
                                 ->placeholder('owner@yayasan.sch.id')
                                 ->email()
                                 ->required(),
+
+                            FlexTextInput::make('owner_phone')
+                                ->label('Nomor Ponsel Owner (opsional)')
+                                ->tel()
+                                ->placeholder('0812...'),
 
                             FlexTextInput::make('owner_password')
                                 ->label('Kata Sandi Awal')

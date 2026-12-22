@@ -65,8 +65,15 @@ class PortalSettings extends Page implements HasForms
     /** @var array<string, mixed> */
     public array $data = [];
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        return auth()->user()?->hasRole('operator') ?? false;
+    }
+
     public function mount(): void
     {
+        abort_unless(auth()->user()?->hasRole('operator'), 403);
+
         $this->form->fill([
             'invitation_expiry_days' => PortalSetting::invitationExpiryDays(),
             'max_operators' => PortalSetting::maxOperators(),

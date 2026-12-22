@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Tenants\Pages;
 use App\Filament\Resources\Tenants\TenantResource;
 use App\Jobs\ProvisionTenantJob;
 use App\Models\Tenancy\Tenant\Tenant;
+use App\Services\SchoolInvitations;
 use App\Services\TemporalRegistration;
 use App\Services\TenantProvisioner;
 use Filament\Notifications\Notification;
@@ -38,6 +39,19 @@ class CreateTenant extends CreateRecord
     protected function afterCreate(): void
     {
         $tenant = $this->record;
+
+        // Undangan aktivasi ke email admin pertama (token sekali pakai; lama hangus).
+        try {
+            app(SchoolInvitations::class)->issue(
+                $tenant,
+                $tenant->owner_email,
+                $tenant->owner_phone ?? null,
+                auth()->id(),
+            );
+            Notification::make()->title('Undangan aktivasi terkirim ke '.$tenant->owner_email)->success()->send();
+        } catch (\Throwable) {
+            // Provisioning tetap jalan; operator dapat mengirim ulang dari daftar sekolah.
+        }
 
         try {
             // Jalur utama: workflow Temporal PHP (pembuatan database tenant
