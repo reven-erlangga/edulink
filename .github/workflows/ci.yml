@@ -160,6 +160,8 @@ jobs:
           CACHE_STORE: array
         run: |
           composer install --no-interaction --prefer-dist
+          test -f .env || cp .env.example .env
+          php artisan key:generate --force
           php artisan db:seed --force
       - name: Install Playwright chromium
         run: pnpm --filter @edulink/client exec playwright install --with-deps chromium
