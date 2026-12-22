@@ -65,6 +65,7 @@ jobs:
           python scripts/seed.py
           python scripts/seed_platform.py
           python scripts/seed_tenants_catalog.py
+          python scripts/seed_demo_surfaces.py
       - name: Run DB tests with coverage gate
         working-directory: backend
         run: |
@@ -111,8 +112,6 @@ jobs:
         with:
           python-version: "3.12"
       - uses: pnpm/action-setup@v4
-        with:
-          version: 9
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -131,6 +130,7 @@ jobs:
           python scripts/seed.py
           python scripts/seed_platform.py
           python scripts/seed_tenants_catalog.py
+          python scripts/seed_demo_surfaces.py
       - name: Install Playwright chromium
         run: pnpm --filter @edulink/client exec playwright install --with-deps chromium
       - name: Run Playwright E2E
@@ -143,8 +143,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 9
       - uses: actions/setup-node@v4
         with:
           node-version: "22"

@@ -63,6 +63,12 @@ warn_unused_ignores = true
 module = ["app.shared.*", "app.features.*"]
 strict = true
 
+[[tool.mypy.overrides]]
+# Library runtime tanpa stub/py.typed di channel CI — jangan gagalkan strict gate.
+module = ["boto3", "botocore", "botocore.*", "pywebpush", "jose", "jose.*", "openpyxl", "openpyxl.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
 [tool.ruff]
 line-length = 120
 target-version = "py312"
