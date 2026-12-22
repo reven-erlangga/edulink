@@ -16,6 +16,12 @@ if (!accessToken) return Astro.redirect('/auth/login');
 const me = await fetchMe(accessToken);
 const shell = shellDataFor(me);
 const canOrgBranding = (me?.permissions ?? []).includes('org.config.update');
+const dpaRes = canOrgBranding
+  ? await gql<{ dpaStatus?: { accepted: boolean; version: string; documentHash: string; acceptedAt: string | null; acceptedByName: string | null } }>(
+      `query { dpaStatus { accepted version documentHash acceptedAt acceptedByName } }`, undefined, accessToken,
+    )
+  : null;
+const dpa = dpaRes?.data?.dpaStatus ?? null;
 const activeTab = Astro.url.searchParams.get('tab') === 'others' ? 'others' : 'attendance';
 const err = Astro.url.searchParams.get('error') ?? '';
 const ok = Astro.url.searchParams.get('ok') ?? '';
@@ -154,6 +160,29 @@ function displayValue(s: Setting): string {
           }}
           client:load
         />
+      </section>
+    )}
+
+    {canOrgBranding && dpa && (
+      <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5 md:p-6">
+        <h2 class="text-base font-semibold text-neutral-900">{STR.dpaTitle} · v{dpa.version}</h2>
+        <p class="mt-1 text-xs text-neutral-500">{STR.dpaDesc}</p>
+        {dpa.accepted ? (
+          <p role="status" class="mt-3 inline-flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+            ✓ {STR.dpaAccepted} · {dpa.acceptedAt ? dpa.acceptedAt.slice(0, 10) : ''} {STR.dpaBy} {dpa.acceptedByName ?? '—'}
+          </p>
+        ) : (
+          <form method="POST" action="/api/settings/dpa" class="mt-3 flex flex-col gap-3">
+            <input type="hidden" name="version" value={dpa.version} />
+            <label class="flex items-start gap-2 text-sm text-neutral-700">
+              <input type="checkbox" name="agree" required class="mt-0.5 size-4 shrink-0 accent-brand-600" />
+              {STR.dpaAgree}
+            </label>
+            <div>
+              <button type="submit" class="h-10 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700">{STR.dpaAcceptBtn}</button>
+            </div>
+          </form>
+        )}
       </section>
     )}
 

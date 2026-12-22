@@ -15,6 +15,7 @@ from app.db.tenant_router import router
 from app.domains.tenant.services import onboarding
 from app.domains.tenant.services.scope import pinned_session
 from app.features.organizations.api.types import (
+    DpaStatusType,
     PlanInfoType,
     SchoolType,
     TenantSummaryType,
@@ -88,6 +89,25 @@ class OrganizationsQuery:
 
 
     @strawberry.field
+    async def dpa_status(self, info: "strawberry.Info") -> DpaStatusType:
+        """Status penerimaan DPA organisasi (Fase 1A #11) — hash terikat versi aktif."""
+        from app.features.organizations.dpa import DPA_VERSION, dpa_document_hash
+
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        doc_hash = dpa_document_hash()
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            row = await org_repo.fetch_latest_dpa_acceptance(conn, str(access.organization_id))
+        accepted = bool(row) and row["dpa_version"] == DPA_VERSION and row["document_hash"] == doc_hash
+        return DpaStatusType(
+            accepted=accepted,
+            version=DPA_VERSION,
+            document_hash=doc_hash,
+            accepted_at=row["accepted_at"].isoformat() if row and accepted else None,
+            accepted_by_name=str(row["user_name"]) if row and accepted else None,
+        )
+
+    @strawberry.field
     async def schools(self, info: "strawberry.Info") -> list[SchoolType]:
         """Guarded `school.read`; hasil dibatasi RLS snapshot accessible_schools."""
         ctx: TenantContext = info.context
@@ -101,6 +121,74 @@ class OrganizationsQuery:
 
 @strawberry.type
 class OrganizationsMutation:
+    @strawberry.mutation
+    async def accept_dpa(self, info: "strawberry.Info", version: str) -> DpaStatusType:
+        """Terima DPA versi aktif — bukti elektronik (pengguna, waktu, hash dokumen, IP)."""
+        import uuid as _uuid
+
+        from app.features.organizations.dpa import DPA_VERSION, dpa_document_hash
+
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.ORG_CONFIG_UPDATE)
+        if version.strip() != DPA_VERSION:
+            raise GraphQLError(f"versi DPA tidak dikenal: {version}", extensions={"code": "BAD_REQUEST"})
+        doc_hash = dpa_document_hash()
+        ip = info.context.request.client.host if info.context.request.client else None
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            await org_repo.insert_dpa_acceptance(
+                conn, acceptance_id=str(_uuid.uuid4()), organization_id=str(access.organization_id),
+                user_id=str(access.user_id), dpa_version=DPA_VERSION, document_hash=doc_hash, ip_address=ip,
+            )
+            await conn.commit()
+        from app.domains.tenant.services import audit as _audit
+
+        _audit.audit(
+            action="organization.dpa.accept", actor_user_id=access.user_id,
+            organization_id=access.organization_id, entity_type="organizations",
+            entity_id=access.organization_id, after={"version": DPA_VERSION, "document_hash": doc_hash},
+        )
+        return DpaStatusType(accepted=True, version=DPA_VERSION, document_hash=doc_hash)
+
+    @strawberry.mutation
+    async def notify_security_incident(
+        self, info: "strawberry.Info", title: str, body: str, school_id: strawberry.ID | None = None,
+    ) -> int:
+        """Kirim notifikasi insiden keamanan ke admin yayasan/sekolah (Fase 1A)."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.ORG_CONFIG_UPDATE)
+        sid = str(school_id) if school_id else None
+        if sid is not None:
+            import uuid as _uuid
+
+            try:
+                sid_uuid = _uuid.UUID(sid)
+            except ValueError as exc:
+                raise GraphQLError("school_id tidak valid", extensions={"code": "BAD_REQUEST"}) from exc
+            if sid_uuid not in access.accessible_schools:
+                raise GraphQLError("sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"})
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            count = await org_repo.insert_incident_notifications(
+                conn, organization_id=str(access.organization_id), school_id=sid,
+                title=title.strip()[:200], body=body.strip()[:2000],
+            )
+            await conn.commit()
+        from app.domains.tenant.services import audit as _audit
+
+        _audit.audit(
+            action="incident.notified", actor_user_id=access.user_id,
+            organization_id=access.organization_id, school_id=sid,
+            entity_type="notifications", after={"count": count, "title": title.strip()[:200]},
+        )
+        from app.services.product_events import emit as _emit_event
+
+        await _emit_event(
+            "incident.notified", organization_id=access.organization_id,
+            user_id=access.user_id, properties={"school_id": sid, "recipients": count},
+        )
+        return count
+
     @strawberry.mutation
     async def update_organization_branding(self, info: "strawberry.Info", logo_url: str) -> bool:
         """Simpan logo yayasan (URL hasil /uploads/logo) ke branding organisasi."""
