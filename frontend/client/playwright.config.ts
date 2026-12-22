@@ -8,12 +8,19 @@ export default defineConfig({
     {
       name: 'client',
       testIgnore: ['portal-smoke.spec.ts'],
-      use: { baseURL: process.env.E2E_BASE_URL ?? 'http://demo.localhost:4321' },
+      use: {
+        baseURL: process.env.E2E_BASE_URL ?? 'http://demo.localhost:4321',
+        // E2E_VIDEO=1 → rekam .webm tiap test (untuk ditonton/dinilai); CI tanpa env = tanpa video.
+        video: process.env.E2E_VIDEO === '1' ? 'on' : undefined,
+      },
     },
     {
       name: 'portal',
       testMatch: ['portal-smoke.spec.ts'],
-      use: { baseURL: process.env.PORTAL_BASE_URL ?? 'http://127.0.0.1:4322' },
+      use: {
+        baseURL: process.env.PORTAL_BASE_URL ?? 'http://127.0.0.1:4322',
+        video: process.env.E2E_VIDEO === '1' ? 'on' : undefined,
+      },
     },
   ],
   webServer: process.env.E2E_BASE_URL
