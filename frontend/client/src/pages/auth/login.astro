@@ -19,81 +19,121 @@ const ERROR_MAP: Record<string, string> = pageStrings(locale, 'auth-login.errors
 const errMsg = error ? (ERROR_MAP[error] ?? ERROR_MAP.LOGIN_FAILED) : null;
 ---
 <TenantShell title={STR.shellTitle} tenantName="EduLink">
-  <main class="mx-auto flex min-h-[80dvh] w-full max-w-5xl items-center justify-center px-4 py-8 sm:px-6">
-    <div class="grid w-full overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-0 lg:grid-cols-[3fr_2fr]">
-      <div class="relative h-44 sm:h-56 lg:h-auto lg:min-h-[560px]">
-        <img
-          src="/images/login-sekolah.svg"
-          alt={STR.imgAlt}
-          class="absolute inset-0 h-full w-full object-cover"
-        />
-        <div class="absolute inset-0 bg-neutral-900/35" aria-hidden="true"></div>
-        <div class="absolute inset-x-0 bottom-0 p-5 text-neutral-0 sm:p-6">
-          <p class="text-xs font-semibold uppercase tracking-widest">EduLink</p>
-          <p class="mt-1 text-lg font-semibold leading-snug sm:text-xl">{STR.heroPlatform}</p>
-          <p class="mt-1 text-sm text-neutral-0/85">{STR.heroAudience}</p>
-        </div>
-      </div>
-      <div class="flex items-center p-6 sm:p-8">
+  <main class="mx-auto flex min-h-[88dvh] w-full max-w-6xl items-center justify-center px-4 py-8 sm:px-6">
+    <div class="grid w-full overflow-hidden rounded-3xl border border-neutral-200 bg-neutral-0 shadow-xl lg:grid-cols-[5fr_6fr]">
+      <!-- Form (kiri) -->
+      <div class="flex items-center p-6 sm:p-10">
         <div class="w-full">
-      <div class="mb-6 text-center">
-        <p class="text-sm font-semibold tracking-wide text-brand-600">EduLink</p>
-        <h1 class="mt-1 text-2xl font-semibold text-neutral-900">
-          {STR.heading}
-        </h1>
-        <p class="mt-2 text-sm text-neutral-500">
-          {STR.subheading}
-        </p>
+          <p class="text-sm font-semibold tracking-wide text-brand-600">EduLink</p>
+          <h1 class="mt-1 text-3xl font-bold text-neutral-900">
+            {STR.heading} <span aria-hidden="true">✌️</span>
+          </h1>
+          <p class="mt-2 text-sm text-neutral-500">
+            {STR.subheading}
+          </p>
+
+          {errMsg && (
+            <div
+              role="alert"
+              class="mt-4 rounded-md border border-danger-500/40 bg-danger-50 px-3 py-2 text-sm text-danger-600 dark:border-danger-500/50 dark:text-danger-100"
+            >
+              {errMsg}
+            </div>
+          )}
+
+          <form method="POST" action="/api/auth/login" class="mt-6 flex flex-col gap-4">
+            <TextField
+              label={STR.identifierLabel}
+              name="identifier"
+              type="text"
+              required
+              autocomplete="username"
+              placeholder={STR.identifierPlaceholder}
+              state={errMsg ? 'error' : 'default'}
+            />
+            <TextField
+              label={STR.passwordLabel}
+              name="password"
+              type="password"
+              required
+              autocomplete="current-password"
+              placeholder={STR.passwordPlaceholder}
+              state={errMsg ? 'error' : 'default'}
+            />
+            <div class="flex justify-end">
+              <a href="/auth/forgot-password" class="text-sm font-medium text-brand-600 hover:underline">
+                {STR.forgotLink}
+              </a>
+            </div>
+            <Button type="submit" fullWidth>{STR.signInButton}</Button>
+          </form>
+
+          <div class="mt-7 flex items-center gap-3" aria-hidden="true">
+            <span class="h-px flex-1 bg-neutral-200"></span>
+            <span class="text-xs text-neutral-400">{STR.noAccess}</span>
+            <span class="h-px flex-1 bg-neutral-200"></span>
+          </div>
+          <div class="mt-4 flex flex-col gap-2.5 text-sm">
+            <a href="/auth/activate-student" class="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-neutral-200 bg-neutral-0 font-medium text-neutral-800 transition-colors hover:border-brand-300 hover:text-brand-700">
+              {STR.activateStudentLink}
+            </a>
+            <a href="/auth/activate-guardian" class="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-neutral-200 bg-neutral-0 font-medium text-neutral-800 transition-colors hover:border-brand-300 hover:text-brand-700">
+              {STR.activateGuardianLink}
+            </a>
+          </div>
+        </div>
       </div>
 
-      {errMsg && (
-        <div
-          role="alert"
-          class="mb-4 rounded-md border border-danger-500/40 bg-danger-50 px-3 py-2 text-sm text-danger-600 dark:border-danger-500/50 dark:text-danger-100"
-        >
-          {errMsg}
+      <!-- Panel visual (kanan) — brand gradient + waves + kartu kaca + guru -->
+      <div class="relative hidden min-h-[560px] overflow-hidden bg-gradient-to-br from-brand-800 via-brand-700 to-brand-600 lg:block" aria-hidden="true">
+        <svg class="absolute inset-0 h-full w-full text-white/25" viewBox="0 0 600 700" preserveAspectRatio="none" fill="none" aria-hidden="true">
+          <path d="M-20 520 C120 460 180 580 320 520 S560 460 640 540" stroke="currentColor" stroke-width="26" />
+          <path d="M-20 580 C120 520 180 640 320 580 S560 520 640 600" stroke="currentColor" stroke-width="26" />
+          <path d="M-20 640 C120 580 180 700 320 640 S560 580 640 660" stroke="currentColor" stroke-width="26" />
+          <path d="M-20 120 C80 80 140 160 240 110 S420 60 520 120" stroke="currentColor" stroke-width="18" />
+          <path d="M-20 180 C80 140 140 220 240 170 S420 120 520 180" stroke="currentColor" stroke-width="18" />
+        </svg>
+        <div class="absolute inset-6 rounded-3xl border border-white/25 bg-white/10 backdrop-blur-sm xl:inset-10">
+          <div class="login-rise p-8 xl:p-10">
+            <p class="max-w-xs text-3xl font-extrabold leading-tight text-white drop-shadow-sm xl:text-4xl">
+              {STR.heroHeadline1}<br />{STR.heroHeadline2} <span aria-hidden="true">🤞</span><br />{STR.heroHeadline3}
+            </p>
+          </div>
+          <img
+            src="/images/login-teacher.svg"
+            alt=""
+            class="login-rise absolute bottom-0 right-2 h-[80%] w-auto max-w-none object-contain [mask-image:radial-gradient(ellipse_95%_100%_at_55%_50%,black_78%,transparent_99%)]"
+          />
         </div>
-      )}
-
-      <form method="POST" action="/api/auth/login" class="flex flex-col gap-4">
-        <TextField
-          label={STR.identifierLabel}
-          name="identifier"
-          type="text"
-          required
-          autocomplete="username"
-          placeholder={STR.identifierPlaceholder}
-          state={errMsg ? 'error' : 'default'}
-        />
-        <TextField
-          label={STR.passwordLabel}
-          name="password"
-          type="password"
-          required
-          autocomplete="current-password"
-          state={errMsg ? 'error' : 'default'}
-        />
-        <div class="flex justify-end">
-          <a href="/auth/forgot-password" class="text-sm font-medium text-brand-600 hover:underline">
-            {STR.forgotLink}
-          </a>
-        </div>
-        <Button type="submit" fullWidth>{STR.signInButton}</Button>
-      </form>
-
-      <div class="mt-6 border-t border-neutral-200 pt-4">
-        <p class="text-center text-xs text-neutral-500">{STR.noAccess}</p>
-        <div class="mt-2 flex flex-col gap-2 text-center text-sm">
-          <a href="/auth/activate-student" class="text-brand-600 hover:underline">
-            {STR.activateStudentLink}
-          </a>
-          <a href="/auth/activate-guardian" class="text-brand-600 hover:underline">
-            {STR.activateGuardianLink}
-          </a>
-        </div>
-      </div>
+        <span class="login-float absolute right-8 top-32 flex size-20 rotate-6 items-center justify-center rounded-full bg-white text-2xl font-black italic text-danger-600 shadow-lg xl:right-14 xl:top-40" aria-hidden="true">100</span>
+        <span class="login-float-delayed absolute bottom-24 left-10 flex size-16 items-center justify-center rounded-full bg-white text-3xl shadow-lg xl:left-16" aria-hidden="true">🤝</span>
+        <div class="absolute inset-x-0 bottom-0 p-8 xl:p-10">
+          <p class="text-xs font-semibold uppercase tracking-widest text-white/85">EduLink</p>
+          <p class="mt-1 text-lg font-semibold leading-snug text-white">{STR.heroPlatform}</p>
+          <p class="mt-1 text-sm text-white/80">{STR.heroAudience}</p>
         </div>
       </div>
     </div>
   </main>
 </TenantShell>
+
+<style>
+  @keyframes login-float {
+    0%, 100% { transform: translateY(0) rotate(6deg); }
+    50% { transform: translateY(-10px) rotate(6deg); }
+  }
+  @keyframes login-float-alt {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+  @keyframes login-rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .login-float { animation: login-float 4.5s ease-in-out infinite; }
+  .login-float-delayed { animation: login-float-alt 5.5s ease-in-out -2s infinite; }
+  .login-rise { animation: login-rise 0.9s ease-out both; }
+  @media (prefers-reduced-motion: reduce) {
+    .login-float, .login-float-delayed, .login-rise { animation: none; }
+  }
+</style>
