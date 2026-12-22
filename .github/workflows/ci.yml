@@ -151,7 +151,7 @@ jobs:
         working-directory: portal
         run: |
           composer install --no-interaction --prefer-dist
-          php artisan db:seed
+          php artisan db:seed --force
       - name: Install Playwright chromium
         run: pnpm --filter @edulink/client exec playwright install --with-deps chromium
       - name: Run Playwright E2E
