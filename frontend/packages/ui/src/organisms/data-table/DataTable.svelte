@@ -286,26 +286,39 @@
     </div>
   </div>
 
-  {#if filterOpen && filters.length > 0}
-    <div class="border-neutral-100 bg-neutral-50 mt-3 flex flex-wrap items-end gap-3 rounded-lg border p-3">
-      {#each filters as f (f.key)}
-        <label class="text-neutral-600 flex flex-col gap-1 text-xs font-medium">
-          {f.label}
-          <select
-            class="field-control-sm w-44"
-            value={filterValues[f.key] ?? ''}
-            onchange={(e) => { filterValues[f.key] = (e.currentTarget as HTMLSelectElement).value; page = 1; }}
-          >
-            <option value="">{f.label}: Semua</option>
-            {#each f.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
-          </select>
-        </label>
-      {/each}
-      {#if activeFilterCount > 0}
-        <button type="button" onclick={() => { filterValues = {}; page = 1; }} class="text-brand-700 hover:text-brand-800 text-xs font-semibold hover:underline">
-          {resetLabel}
-        </button>
-      {/if}
+  {#if filters.length > 0}
+    <div
+      class="grid transition-all duration-300 ease-in-out"
+      style="grid-template-rows: {filterOpen ? '1fr' : '0fr'}; opacity: {filterOpen ? '1' : '0'}"
+      aria-hidden={!filterOpen}
+      inert={!filterOpen}
+    >
+      <div class="overflow-hidden">
+        <div class="border-neutral-100 bg-neutral-50 mt-3 flex flex-wrap items-end gap-3 rounded-lg border p-3">
+          {#each filters as f (f.key)}
+            <label class="text-neutral-600 flex flex-col gap-1 text-xs font-medium">
+              {f.label}
+              <select
+                class="field-control-sm w-44"
+                value={filterValues[f.key] ?? ''}
+                onchange={(e) => { filterValues[f.key] = (e.currentTarget as HTMLSelectElement).value; page = 1; }}
+              >
+                <option value="">{f.label}: Semua</option>
+                {#each f.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+              </select>
+            </label>
+          {/each}
+          {#if activeFilterCount > 0}
+            <button
+              type="button"
+              onclick={() => { filterValues = {}; page = 1; }}
+              class="border-neutral-200 text-neutral-600 hover:bg-neutral-100 ml-auto inline-flex h-8 items-center rounded-md border bg-neutral-0 px-3 text-xs font-medium transition-colors"
+            >
+              {resetLabel}
+            </button>
+          {/if}
+        </div>
+      </div>
     </div>
   {/if}
 
