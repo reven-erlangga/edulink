@@ -221,7 +221,7 @@ test('Bottom nav floating dengan FAB Nilai di tengah: 4 tab + label + cekungan',
     assert.match(tab, /edu-tab-spacer/, `${app}: ruang tengah untuk FAB`);
     assert.match(tab, /items\.slice\(0, 2\)/, `${app}: 2 tab kiri`);
     assert.match(tab, /items\.slice\(2\)/, `${app}: 2 tab kanan`);
-    assert.match(wrapper, /<MobileTabBar/, `${app}: wrapper memakai organism bersama`);
+    assert.match(wrapper, /<AppTabBar/, `${app}: wrapper memakai organism bersama`);
     assert.match(css, /\.edu-tabbar \{[^}]*box-sizing: border-box;/, `${app}: padding bar tidak melebarkan pill (box-sizing)`);
     assert.match(css, /\.edu-tabbar-bg path \{ fill: var\(--edu-card-strong\); \}/, `${app}: pill & cradle digambar SVG path`);
     assert.doesNotMatch(css, /\.edu-tabbar \{[^}]*mask: radial-gradient/, `${app}: mask radial runcing dihapus`);
@@ -271,7 +271,7 @@ test('PageHeader reusable dipakai semua halaman; halaman detail punya tombol bac
   assert.match(read('frontend/app/education/src/pages/AttendancePage.svelte'), /backHref="\/"/, 'education: Presensi bukan tab → back');
   assert.match(read('frontend/app/teacher/src/pages/AttendancePage.svelte'), /backHref=\{hasDetailContext \? '\/' : undefined\}/, 'teacher: presensi dari beranda → back');
   assert.match(read('frontend/app/teacher/src/pages/GradeInputPage.svelte'), /backHref=/, 'teacher: input nilai punya back');
-  assert.match(read('frontend/app/teacher/src/pages/GradesPage.svelte'), /Pilih Kelas/, 'teacher: Nilai = dashboard kelas');
+  assert.match(read('frontend/app/teacher/src/pages/GradesPage.svelte'), /grades\.pick_class/, 'teacher: Nilai = dashboard kelas');
   assert.match(read('frontend/app/teacher/src/pages/GradeClassPage.svelte'), /backHref="\/grades"/, 'teacher: detail kelas → back ke dashboard nilai');
   assert.match(read('frontend/app/education/src/pages/GradesPage.svelte'), /hasDetailContext/, 'education: nilai anak → back');
   assert.match(read('frontend/app/education/src/pages/BillsPage.svelte'), /hasDetailContext/, 'education: tagihan anak → back');
@@ -296,14 +296,14 @@ test('Fitur baru: notifikasi, ganti foto, Nilai dashboard→detail infinite scro
   assert.match(tr, /path: '\/grades\/:classId'/, 'teacher: detail kelas');
   const dash = read('frontend/app/teacher/src/pages/GradesPage.svelte');
   assert.match(dash, /grade-class-card/, 'dashboard nilai per kelas');
-  assert.match(dash, /Rata-rata/, 'ringkasan rata-rata kelas');
+  assert.match(dash, /grades\.avg/, 'ringkasan rata-rata kelas');
   const detail = read('frontend/app/teacher/src/pages/GradeClassPage.svelte');
   assert.match(detail, /IntersectionObserver/, 'infinite scroll daftar siswa');
   assert.match(detail, /PAGE_SIZE/, 'memuat bertahap');
   assert.match(detail, /grade-status/, 'status card siswa');
-  assert.match(detail, /Tuntas/, 'status tuntas KKM');
-  assert.match(detail, /Remedial/, 'status remedial di bawah KKM');
-  assert.match(detail, /Belum dinilai/, 'status belum dinilai');
+  assert.match(detail, /data-state=.*graded/, 'status tuntas KKM');
+  assert.match(detail, /data-state=.*remedial/, 'status remedial di bawah KKM');
+  assert.match(detail, /data-state="pending"/, 'status belum dinilai');
   const sched = read('frontend/app/teacher/src/pages/SchedulePage.svelte');
   assert.match(sched, /tt-grid/, 'timetable mingguan');
   assert.match(sched, /tt-cell-filled/, 'sel jadwal terisi');
@@ -318,9 +318,9 @@ test('Fitur baru: notifikasi, ganti foto, Nilai dashboard→detail infinite scro
   assert.match(sd, /sched-detail/, 'halaman detail jadwal');
   assert.match(sd, /getRoster/, 'detail memuat daftar siswa kelas');
   assert.match(sd, /sched-students/, 'daftar siswa ditampilkan');
-  assert.match(sd, /Daftar Siswa/, 'judul daftar siswa');
+  assert.match(sd, /scheddetail\.students/, 'judul daftar siswa');
   assert.match(sd, /sched-time-row/, 'jam mulai & selesai');
-  assert.match(sd, /Mata pelajaran/, 'info mata pelajaran');
+  assert.match(sd, /scheddetail\.subject/, 'info mata pelajaran');
   // ganti foto: unggah ke backend lalu updateMyProfile
   const prof = read('frontend/app/teacher/src/pages/ProfilePage.svelte');
   assert.match(prof, /uploads\/avatar/, 'unggah avatar ke backend');
@@ -371,14 +371,14 @@ test('P1–P5: modul guru, backend per-tenant, migrasi & telemetri', () => {
   assert.match(grade, /createRemedial/, 'buat remedial dari halaman kelas');
   assert.match(grade, /getDefaultPassingGrade/, 'KKM dari config engine lewat repository');
   assert.match(read('frontend/app/teacher/src/lib/data.ts'), /assessment\.default_passing_grade/, 'KKM dibaca dari config engine');
-  assert.match(read('frontend/app/teacher/src/pages/GradesPage.svelte'), /Buat penilaian/, 'tombol buat penilaian');
+  assert.match(read('frontend/app/teacher/src/pages/GradesPage.svelte'), /grades\.create/, 'tombol buat penilaian');
   assert.match(read('frontend/app/teacher/src/pages/AttendanceRecapPage.svelte'), /attendanceRecap/, 'rekap presensi backend');
-  assert.match(read('frontend/app/teacher/src/pages/AttendanceRecapPage.svelte'), /Ekspor CSV/, 'ekspor rekap CSV');
+  assert.match(read('frontend/app/teacher/src/pages/AttendanceRecapPage.svelte'), /recap\.export_csv/, 'ekspor rekap CSV');
   assert.match(read('frontend/app/teacher/src/pages/AnnouncementsPage.svelte'), /createAnnouncement/, 'buat pengumuman');
   assert.match(read('frontend/app/teacher/src/pages/LeavePage.svelte'), /createTeacherLeave/, 'ajukan cuti/izin');
   assert.match(read('frontend/app/teacher/src/pages/ExtracurricularsPage.svelte'), /createExtracurricular/, 'tambah ekstrakurikuler');
   assert.match(read('frontend/app/teacher/src/pages/ReportsPage.svelte'), /publishReportCard/, 'terbitkan rapor');
-  assert.match(read('frontend/app/teacher/src/pages/AnalyticsPage.svelte'), /Distribusi Nilai/, 'analitik distribusi nilai');
+  assert.match(read('frontend/app/teacher/src/pages/AnalyticsPage.svelte'), /analytics\.summary/, 'analitik distribusi nilai');
   // backend tenant sync
   assert.ok(existsSync(join(root, 'backend/migrations/tenant/versions/0019_teacher_extras.py')), 'migrasi tenant 0019');
   const ext = read('backend/app/api/graphql/tenant_extensions.py');
@@ -509,8 +509,8 @@ test('Navbar tidak ikut transisi: portal ke body + tanpa transform pemusat', () 
 
 test('Bottom nav tidak ikut ke halaman detail (hanya di halaman tab utama)', () => {
   const tr = read('frontend/app/teacher/src/components/TabBar.svelte');
-  assert.match(tr, /const TAB_ROOTS = new Set\(\['\/', '\/tasks', '\/schedule', '\/profile', '\/grades'\]\)/, 'teacher: tab utama = Beranda, Tugas Saya, Jadwal, Profil, Nilai');
-  assert.match(tr, /function visibleFor\(pathname: string, _?query: string\): boolean/, 'teacher: aturan visibilitas per-URL');
+  assert.match(tr, /tabRoots=\{\['\/', '\/tasks', '\/schedule', '\/profile', '\/grades'\]\}/, 'teacher: tab utama = Beranda, Tugas Saya, Jadwal, Profil, Nilai');
+  assert.match(read('frontend/packages/mobile-core/src/ui/organisms/app-tab-bar/AppTabBar.svelte'), /function visibleFor\(pathname: string, query: string\): boolean/, 'teacher: aturan visibilitas per-URL');
   const sharedTab = read(MOBILE_TAB);
   assert.match(sharedTab, /window\.addEventListener\(NAV_INTENT_EVENT, onIntent\)/, 'teacher: organism tabbar mendengar intent navigasi');
   assert.match(sharedTab, /\{\#if navMounted\}/, 'teacher: nav dirender saat navMounted (animasi slide dulu)');
@@ -518,8 +518,8 @@ test('Bottom nav tidak ikut ke halaman detail (hanya di halaman tab utama)', () 
   assert.doesNotMatch(tr, /key: 'attendance'/, 'teacher: tab Presensi dihapus dari bottom nav');
   assert.doesNotMatch(tr, /current\.startsWith\('\/auth\/'\)/, 'teacher: aturan lama diganti showTabbar');
   const ed = read('frontend/app/education/src/components/TabBar.svelte');
-  assert.match(ed, /const TAB_ROOTS = new Set\(\['\/', '\/schedule', '\/bills', '\/grades', '\/profile'\]\)/, 'education: hanya tujuan tab utama');
-  assert.match(ed, /\(pathname === '\/bills' \|\| pathname === '\/grades'\) && \/\[\?&\]child=\/\.test\(query\)/, 'education: nilai/tagihan ?child= = detail');
+  assert.match(ed, /tabRoots=\{\['\/', '\/schedule', '\/bills', '\/grades', '\/profile'\]\}/, 'education: hanya tujuan tab utama');
+  assert.match(ed, /hideOnPathsWithQueryParam="child"/, 'education: nilai/tagihan ?child= = detail');
   assert.match(read('frontend/app/teacher/src/pages/SettingsProfilePage.svelte'), /backHref="\/profile"/, 'settings/profile adalah halaman detail ber-back');
 });
 
@@ -625,8 +625,8 @@ test('Select mobile: tidak ada <label> membungkus <select> (target klik F7 konsi
     );
   }
   const leave = read('frontend/app/teacher/src/pages/LeavePage.svelte');
-  assert.match(leave, /<div class="edu-field-label"><span class="edu-field-label-text">Jenis<\/span>/, 'label select memakai div+span');
-  assert.match(leave, /<select aria-label="Jenis"/, 'select punya aria-label');
+  assert.match(leave, /<div class="edu-field-label"><span class="edu-field-label-text">\{t\('leave\.type'\)\}<\/span>/, 'label select memakai div+span');
+  assert.match(leave, /<select aria-label=\{t\('leave\.type'\)\}/, 'select punya aria-label');
   const css = read('frontend/app/teacher/src/styles/native.css');
   assert.match(css, /\.inline-form > \.edu-field-label,/, 'label langsung di inline-form tidak memakai flex-basis 140px (sumber jarak jauh)');
   assert.match(css, /\.edu-field-label-text \{ display: block;/, 'label text select');
@@ -1000,7 +1000,7 @@ test('Objective: tombol gambar chat, tanpa tag role, animasi kirim/terima', () =
   assert.match(view, /imageLabel\?: string;/, 'prop imageLabel');
   const eduPage = read('frontend/app/education/src/pages/ChatRoomPage.svelte');
   assert.match(eduPage, /imageLabel: t\('chat\.send_image'\)/, 'education memakai i18n label gambar');
-  assert.match(read('frontend/app/teacher/src/pages/ChatRoomPage.svelte'), /imageLabel: 'Kirim gambar'/, 'guru label gambar');
+  assert.match(read('frontend/app/teacher/src/pages/ChatRoomPage.svelte'), /imageLabel: t\('chat\.image_label'\)/, 'guru label gambar');
   const id = JSON.parse(read('frontend/app/education/src/i18n/id.json'));
   const en = JSON.parse(read('frontend/app/education/src/i18n/en.json'));
   assert.equal(id['chat.send_image'], 'Kirim gambar');
@@ -1100,17 +1100,17 @@ test('Objective: Fase 0 presensi otomatis — config engine fix + UI admin, auto
   assert.match(data, /export async function getAttendanceConfig/, 'helper config presensi');
   assert.match(data, /export async function getTeacherTodayClasses/, 'helper kelas hari ini');
   assert.match(data, /export function findCurrentClass/, 'helper slot berjalan');
-  assert.match(data, /query \{ classes \{ id name schoolId \} \}/, 'classes membawa schoolId');
+  assert.match(data, /query \{ classes \{ id name schoolId academicYearId capacity \} \}/, 'classes membawa schoolId');
   assert.match(data, /configSettings\(schoolId: \$s\)/, 'teacher query config per sekolah');
   // Teacher AttendancePage: auto-buka jadwal, default hadir, Semua Hadir, auto-sync + Sync manual
   const att = read('frontend/app/teacher/src/pages/AttendancePage.svelte');
   assert.match(att, /findCurrentClass\(today\)/, 'deteksi kelas sedang berlangsung');
-  assert.match(att, /scheduleNote = `Kelas sekarang sesuai jadwal/, 'catatan auto-jadwal');
+  assert.match(att, /att\.schedule_note/, 'catatan auto-jadwal');
   assert.match(att, /getAttendanceConfig\(/, 'baca config presensi');
   assert.match(att, /defaultStatus = STATUS_VALUES\.has\(cfg\.defaultStatus\)/, 'default status dari config');
   assert.match(att, /marks = Object\.fromEntries\(roster\.map\(\(s\) => \[s\.id, base\]\)\)/, 'grid default dari config');
   assert.match(att, /function markAllPresent\(\)/, 'aksi cepat Semua Hadir');
-  assert.match(att, /Semua Hadir/, 'tombol Semua Hadir');
+  assert.match(att, /att\.all_present/, 'tombol Semua Hadir');
   assert.match(att, /SYNC_RETRY_INTERVAL_MS/, 'retry antrean berkala');
   assert.match(att, /addEventListener\('visibilitychange'/, 'sync saat tab kembali visible');
   assert.match(att, /addEventListener\('focus'/, 'sync saat fokus');

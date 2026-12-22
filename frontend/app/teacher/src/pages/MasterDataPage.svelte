@@ -201,6 +201,13 @@
   <PageHeader title={t('master.title')} subtitle={t('master.subtitle')} backHref="/" />
   <div style="padding-bottom:132px">
     {#if failed}<LoadError message={t('master.err_load')} onRetry={load} />{/if}
+    {#if !loaded && !failed}
+      <div aria-busy="true" style="display:grid;gap:12px;margin:16px">
+        <div class="edu-skeleton" style="height:92px"></div>
+        <div class="edu-skeleton" style="height:92px"></div>
+        <div class="edu-skeleton" style="height:92px"></div>
+      </div>
+    {/if}
     {#if msg}
       <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : 'edu-banner-ok'}" role="status">
         <span class="edu-banner-dot" aria-hidden="true"></span><span>{msg}</span>

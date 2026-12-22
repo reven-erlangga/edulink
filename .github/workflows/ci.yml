@@ -18,6 +18,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e "./backend[dev]" || pip install -r backend/requirements.txt pytest pytest-asyncio
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: Lint and typecheck shared kernel
         run: |
           python -m ruff check backend/app/shared backend/app/features
@@ -42,19 +43,32 @@ jobs:
         image: redis:7
         ports:
           - 6379:6379
+      minio:
+        image: minio/minio:latest
+        env:
+          MINIO_ROOT_USER: minioadmin
+          MINIO_ROOT_PASSWORD: minioadmin
+        options: >-
+          --health-cmd "mc ready local"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 9500:9000
     env:
       EDULINK_MIGRATION_URL_TENANT: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/edulink_tenant
       EDULINK_MIGRATION_URL_PLATFORM: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/edulink_platform
       EDULINK_DATABASE_URL_TENANT: postgresql+psycopg://edulink_api:edulink-api@127.0.0.1:5432/edulink_tenant
       EDULINK_DATABASE_URL_PLATFORM: postgresql+psycopg://edulink_portal:edulink-portal@127.0.0.1:5432/edulink_platform
       EDULINK_REDIS_URL: redis://127.0.0.1:6379/0
+      EDULINK_S3_ENDPOINT: http://127.0.0.1:9500
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install backend dependencies
-        run: pip install -e "./backend[dev]"
+        run: |
+          pip install -e "./backend[dev]"
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: Init DB + migrate + seed
         working-directory: backend
         run: |
@@ -99,12 +113,23 @@ jobs:
         image: redis:7
         ports:
           - 6379:6379
+      minio:
+        image: minio/minio:latest
+        env:
+          MINIO_ROOT_USER: minioadmin
+          MINIO_ROOT_PASSWORD: minioadmin
+        options: >-
+          --health-cmd "mc ready local"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 9500:9000
     env:
       EDULINK_MIGRATION_URL_TENANT: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/edulink_tenant
       EDULINK_MIGRATION_URL_PLATFORM: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/edulink_platform
       EDULINK_DATABASE_URL_TENANT: postgresql+psycopg://edulink_api:edulink-api@127.0.0.1:5432/edulink_tenant
       EDULINK_DATABASE_URL_PLATFORM: postgresql+psycopg://edulink_portal:edulink-portal@127.0.0.1:5432/edulink_platform
       EDULINK_REDIS_URL: redis://127.0.0.1:6379/0
+      EDULINK_S3_ENDPOINT: http://127.0.0.1:9500
       TENANT_DEV_BYPASS: "true"
     steps:
       - uses: actions/checkout@v4
