@@ -23,10 +23,10 @@ const err = Astro.url.searchParams.get('error') ?? '';
         <p class="mt-1 text-xs text-neutral-500">{STR.exampleHeaders}</p>
       </div>
       <div class="grid grid-cols-2 gap-3">
-        <div><label class="block text-xs font-semibold">{STR.nameColumn}</label><input name="colName" value="nama" class="mt-1 w-full field-control" /></div>
-        <div><label class="block text-xs font-semibold">{STR.emailColumn}</label><input name="colEmail" value="email" class="mt-1 w-full field-control" /></div>
-        <div><label class="block text-xs font-semibold">{STR.phoneColumn}</label><input name="colPhone" value="telepon" class="mt-1 w-full field-control" /></div>
-        <div><label class="block text-xs font-semibold">{STR.roleColumn}</label><input name="colRole" value="peran" class="mt-1 w-full field-control" /></div>
+        <div><label class="block text-xs font-semibold">{STR.nameColumn}</label><input name="colName" value="nama" class="mt-1 w-full field-control" placeholder="cth. Budi Santoso" /></div>
+        <div><label class="block text-xs font-semibold">{STR.emailColumn}</label><input name="colEmail" value="email" class="mt-1 w-full field-control" placeholder="cth. nama@sekolah.sch.id" /></div>
+        <div><label class="block text-xs font-semibold">{STR.phoneColumn}</label><input name="colPhone" value="telepon" class="mt-1 w-full field-control" placeholder="0812…" /></div>
+        <div><label class="block text-xs font-semibold">{STR.roleColumn}</label><input name="colRole" value="peran" class="mt-1 w-full field-control" placeholder="Isi di sini…" /></div>
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.defaultSchoolId}</label>

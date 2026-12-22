@@ -7,7 +7,7 @@
   `disabled` option → dipakai untuk "modul belum aktif di paket".
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import type { ClassValue } from 'svelte/elements';
 
   export interface SelectOption {
@@ -30,6 +30,8 @@
     onChange?: (value: string) => void;
     /** Nama field untuk ikut ter-submit di form native (hidden input). */
     name?: string | undefined;
+    /** Langsung submit form terdekat setelah memilih (filter GET auto-submit). */
+    submitOnChange?: boolean;
     /** Tampilkan kolom cari di panel. Tanpa onSearch → filter lokal instan. */
     searchable?: boolean;
     searchPlaceholder?: string;
@@ -57,6 +59,7 @@
     leading,
     onChange,
     name = undefined,
+    submitOnChange = false,
     searchable = false,
     searchPlaceholder = 'Cari…',
     onSearch = undefined,
@@ -110,12 +113,18 @@
     }
   }
 
-  function choose(opt: SelectOption) {
+  let rootEl: HTMLElement | undefined = $state(undefined);
+
+  async function choose(opt: SelectOption) {
     if (opt.disabled) return;
     value = opt.value;
     open = false;
     activeIndex = -1;
     onChange?.(opt.value);
+    if (submitOnChange) {
+      await tick();
+      rootEl?.closest('form')?.requestSubmit();
+    }
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -155,7 +164,7 @@
   }
 </script>
 
-<div class={['relative', className]}>
+<div bind:this={rootEl} class={['relative', className]}>
   {#if name}
     <input type="hidden" {name} value={value ?? ''} />
   {/if}

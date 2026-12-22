@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import TabBar from '@edulink/ui/molecules/tab-bar/TabBar.svelte';
@@ -115,6 +116,10 @@ function displayValue(s: Setting): string {
   if (typeof v === 'object' && v !== null) return JSON.stringify(v);
   return String(v);
 }
+const __sel0_schoolId = [
+    { value: '', label: STR.foundationDefault },
+    ...schools.map((s: any) => ({ value: String(s.id), label: `${s.name} (${s.code})` })),
+  ];
 ---
 
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath={Astro.url.pathname} navSections={shell.nav.sections} mobileNav={shell.nav.mobile} user={shell.user}>
@@ -129,10 +134,7 @@ function displayValue(s: Setting): string {
       <form method="GET" action="/settings/config" class="flex flex-wrap items-end gap-3">
         <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">
           {STR.applyTo}
-          <select name="schoolId" class="h-10 min-w-64 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm">
-            <option value="" selected={!selectedSchoolId}>{STR.foundationDefault}</option>
-            {schools.map((s) => <option value={s.id} selected={selectedSchoolId === s.id}>{s.name} ({s.code})</option>)}
-          </select>
+          <SelectMenu client:visible label="Sekolah" options={__sel0_schoolId} value={selectedSchoolId || undefined} name="schoolId" searchable placeholder="Pilih sekolah" />
         </label>
         <button type="submit" class="h-10 rounded-full border border-neutral-200 px-4 text-sm font-semibold text-brand-700">{STR.show}</button>
         <p class="text-xs text-neutral-500">
@@ -299,7 +301,7 @@ function displayValue(s: Setting): string {
             <input type="hidden" name="schoolId" value={selectedSchoolId} />
             <input type="hidden" name="filterSchoolId" value={selectedSchoolId} />
             <label class="flex flex-col gap-1 text-xs font-medium text-neutral-600">{STR.policyVersion}
-              <input name="policyVersion" type="text" maxlength="30" value={voiceConsent?.policyVersion ?? 'v1'} class="h-10 w-40 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm" />
+              <input name="policyVersion" type="text" maxlength="30" value={voiceConsent?.policyVersion ?? 'v1'} class="h-10 w-40 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm" placeholder="Isi di sini…" />
             </label>
             <button type="submit" class="btn-primary-pill">
               {voiceConsent?.consented ? STR.rerecordConsent : STR.recordConsent}
@@ -343,17 +345,10 @@ function displayValue(s: Setting): string {
                 <input type="hidden" name="valueType" value={s.valueType} />
                 <input type="hidden" name="filterSchoolId" value={selectedSchoolId} />
                 {s.valueType === 'bool' && (
-                  <select id={id} name="value" class="h-10 min-w-40 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm">
-                    <option value="true" selected={current === true}>{STR.active}</option>
-                    <option value="false" selected={current === false}>{STR.inactive}</option>
-                  </select>
+                  <SelectMenu client:visible label={s.label || s.key} options={[{ value: 'true', label: STR.active }, { value: 'false', label: STR.inactive }]} value={current === true ? 'true' : current === false ? 'false' : undefined} name="value" size="sm" placeholder={s.label || s.key} />
                 )}
                 {s.valueType === 'enum' && (
-                  <select id={id} name="value" class="h-10 min-w-40 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm">
-                    {(s.allowedValues ?? []).map((opt) => (
-                      <option value={opt} selected={String(current) === opt}>{opt}</option>
-                    ))}
-                  </select>
+                  <SelectMenu client:visible label={s.label || s.key} options={(s.allowedValues ?? []).map((opt: string) => ({ value: opt, label: opt }))} value={current != null ? String(current) : undefined} name="value" size="sm" placeholder={s.label || s.key} />
                 )}
                 {(s.valueType === 'int' || s.valueType === 'float') && (
                   <input
@@ -364,11 +359,10 @@ function displayValue(s: Setting): string {
                     step={s.valueType === 'float' ? '0.01' : '1'}
                     min={s.minValue ?? undefined}
                     max={s.maxValue ?? undefined}
-                    class="h-10 w-36 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm"
-                  />
+                    class="h-10 w-36 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm" placeholder="100" />
                 )}
                 {s.valueType === 'string' && (
-                  <input id={id} name="value" type="text" value={String(current ?? '')} class="h-10 min-w-64 flex-1 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm" />
+                  <input id={id} name="value" type="text" value={String(current ?? '')} class="h-10 min-w-64 flex-1 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm" placeholder="cth. }" />
                 )}
                 {s.valueType === 'jsonb' && (
                   <textarea id={id} name="value" rows="3" class="min-w-64 flex-1 rounded-lg border border-neutral-200 bg-neutral-0 px-3 py-2 font-mono text-xs">{JSON.stringify(current, null, 2)}</textarea>

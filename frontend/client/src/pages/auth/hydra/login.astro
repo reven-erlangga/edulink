@@ -140,8 +140,7 @@ const blockedMsg = !tenant && challenge
           type="password"
           required
           autocomplete="current-password"
-          state={errMsg ? 'error' : 'default'}
-        />
+          state={errMsg ? 'error' : 'default'} placeholder="••••••••" />
         <Button type="submit" fullWidth>{STR.signInButton}</Button>
           </form>
         )}

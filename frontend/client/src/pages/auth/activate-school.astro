@@ -17,15 +17,15 @@ const STR = pageStrings(locale, 'auth-activate-school');
     {err && <div role="alert" class="mt-3 rounded-md bg-danger-50 border border-danger-200 px-3 py-2 text-sm text-danger-600">{err}</div>}
     <form method="POST" action="/api/auth/activate-school" class="mt-6 space-y-4">
       <input type="hidden" name="token" value={token} />
-      <TextField label={STR.schoolNameLabel} name="schoolName" type="text" autocomplete="organization" required />
+      <TextField label={STR.schoolNameLabel} name="schoolName" type="text" autocomplete="organization" required placeholder="cth. Budi Santoso" />
       <div class="flex flex-col gap-1 text-sm font-medium text-neutral-700">
         <label for="school-logo">{STR.logoLabel}</label>
         <input id="school-logo" type="file" accept="image/png,image/jpeg,image/webp" class="mt-1 w-full text-sm focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
         <input type="hidden" name="logoDataUrl" id="school-logo-data" />
         <p class="text-xs font-normal text-neutral-500">{STR.logoHint}</p>
       </div>
-      <TextField label={STR.passwordLabel} name="password" type="password" autocomplete="new-password" required minlength={8} />
-      <TextField label={STR.confirmLabel} name="confirm" type="password" autocomplete="new-password" required minlength={8} />
+      <TextField label={STR.passwordLabel} name="password" type="password" autocomplete="new-password" required minlength={8} placeholder="••••••••" />
+      <TextField label={STR.confirmLabel} name="confirm" type="password" autocomplete="new-password" required minlength={8} placeholder="••••••••" />
       <label class="flex items-start gap-2 text-sm">
         <input type="checkbox" name="agreeDpa" required class="mt-1 size-4 shrink-0 accent-brand-600" />
         <span>

@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import DateTimePicker from '@edulink/ui/molecules/datetime-picker/DateTimePicker.svelte';
@@ -36,6 +37,24 @@ const teacherNameOf = (id: string | null) => id ? (teachers.find((t: any) => (t.
 const shown = (filterClass ? slots.filter((s: any) => s.classId === filterClass) : slots)
   .slice()
   .sort((a: any, b: any) => a.dayOfWeek - b.dayOfWeek || String(a.startTime).localeCompare(String(b.startTime)));
+const __sel0_classId = [
+    ...classes.map((c: any) => ({ value: String(c.id), label: `${c.name}` })),
+  ];
+  const __sel1_subjectId = [
+    { value: '', label: STR.subjectOption },
+    ...subjects.map((s: any) => ({ value: String(s.id), label: `${s.code} - ${s.name}` })),
+  ];
+  const __sel2_teacherId = [
+    { value: '', label: STR.teacherOption },
+    ...teachers.map((t: any) => ({ value: String(t.id), label: `${t.fullName}` })),
+  ];
+  const __sel3_dayOfWeek = [
+    ...dayNames.map((d: any, i) => ({ value: String(i), label: `${d}` })),
+  ];
+  const __sel4_class = [
+    { value: '', label: STR.allClasses },
+    ...classes.map((c: any) => ({ value: String(c.id), label: `${c.name}` })),
+  ];
 ---
 
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/schedule" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
@@ -47,20 +66,10 @@ const shown = (filterClass ? slots.filter((s: any) => s.classId === filterClass)
     <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
       <h2 class="text-sm font-bold">{STR.createSlot}</h2>
       <form method="POST" action="/api/schedule/create" class="mt-3 grid gap-3 sm:grid-cols-2">
-        <select name="classId" required class="field-control">
-          {classes.map((c: any) => <option value={c.id}>{c.name}</option>)}
-        </select>
-        <select name="subjectId" class="field-control">
-          <option value="">{STR.subjectOption}</option>
-          {subjects.map((s: any) => <option value={s.id}>{s.code} - {s.name}</option>)}
-        </select>
-        <select name="teacherId" class="field-control">
-          <option value="">{STR.teacherOption}</option>
-          {teachers.map((t: any) => <option value={t.id}>{t.fullName}</option>)}
-        </select>
-        <select name="dayOfWeek" required class="field-control">
-          {dayNames.map((d, i) => <option value={i}>{d}</option>)}
-        </select>
+        <SelectMenu client:visible label="Kelas" options={__sel0_classId} name="classId" placeholder="Pilih kelas" />
+        <SelectMenu client:visible label={STR.subjectOption} options={__sel1_subjectId} name="subjectId" searchable placeholder={STR.subjectOption} />
+        <SelectMenu client:visible label={STR.teacherOption} options={__sel2_teacherId} name="teacherId" searchable placeholder={STR.teacherOption} />
+        <SelectMenu client:visible label="Hari" options={__sel3_dayOfWeek} value={'0'} name="dayOfWeek" placeholder="Pilih hari" />
         <DateTimePicker mode="time" name="startTime" placeholder="07:00" locale={locale} client:visible />
         <DateTimePicker mode="time" name="endTime" placeholder="08:30" locale={locale} client:visible />
         <input name="room" placeholder={STR.roomPlaceholder} class="field-control" />
@@ -73,10 +82,7 @@ const shown = (filterClass ? slots.filter((s: any) => s.classId === filterClass)
         <h2 class="text-sm font-bold">{STR.scheduleList} ({shown.length})</h2>
         <form method="GET" class="flex items-center gap-2">
           <label for="schedule-class-filter" class="text-sm text-neutral-600">{STR.filterClassLabel}</label>
-          <select id="schedule-class-filter" name="class" class="field-control-sm" onchange="this.form.submit()">
-            <option value="">{STR.allClasses}</option>
-            {classes.map((c: any) => <option value={c.id} selected={c.id === filterClass}>{c.name}</option>)}
-          </select>
+          <SelectMenu client:visible label={STR.filterClassLabel} options={__sel4_class} value={filterClass} name="class" submitOnChange size="sm" placeholder={STR.allClasses} />
         </form>
       </div>
       <div class="mt-3 overflow-x-auto rounded-lg border border-neutral-100">

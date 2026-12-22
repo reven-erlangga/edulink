@@ -16,11 +16,11 @@ const STR = pageStrings(locale, 'auth-activate-guardian');
     {err && <div role="alert" class="mt-3 rounded-md bg-danger-50 border border-danger-200 px-3 py-2 text-sm text-danger-600">{err}</div>}
     {ok && <p class="mt-3 rounded-md bg-emerald-50 border px-3 py-2 text-sm">{STR.activatedPrefix} <a class="underline" href="/auth/login">{STR.signInLink}</a>.</p>}
     <form method="POST" action="/api/auth/activate-code" class="mt-6 space-y-4">
-      <TextField label={STR.subdomainLabel} name="subdomain" required />
-      <TextField label={STR.codeLabel} name="code" required inputClass="uppercase" />
-      <TextField label={STR.emailLabel} name="email" type="email" autocomplete="email" required />
-      <TextField label={STR.fullNameLabel} name="fullName" type="text" autocomplete="name" />
-      <TextField label={STR.passwordLabel} name="password" type="password" autocomplete="new-password" required minlength={8} />
+      <TextField label={STR.subdomainLabel} name="subdomain" required placeholder="cth. sekolahku" />
+      <TextField label={STR.codeLabel} name="code" required inputClass="uppercase" placeholder="cth. ABC123" />
+      <TextField label={STR.emailLabel} name="email" type="email" autocomplete="email" required placeholder="cth. nama@sekolah.sch.id" />
+      <TextField label={STR.fullNameLabel} name="fullName" type="text" autocomplete="name" placeholder="cth. Budi Santoso" />
+      <TextField label={STR.passwordLabel} name="password" type="password" autocomplete="new-password" required minlength={8} placeholder="••••••••" />
       <label class="flex items-start gap-2 text-sm">
         <input type="checkbox" name="consent" value="parental_consent" required class="mt-1 size-4 shrink-0 accent-brand-600" />
         <span>{STR.consentBefore} <strong>{STR.consentWord}</strong> {STR.consentAfter}</span>

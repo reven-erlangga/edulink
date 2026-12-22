@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
@@ -18,6 +19,17 @@ if (!res.data?.schools && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED
   return Astro.redirect('/auth/login');
 }
 const schools = res.data?.schools ?? [];
+const __sel0_role = [
+    { value: 'teacher', label: STR.roleTeacher },
+    { value: 'staff', label: STR.roleStaff },
+    { value: 'finance', label: STR.roleFinance },
+    { value: 'librarian', label: STR.roleLibrarian },
+    { value: 'principal', label: STR.rolePrincipal },
+    { value: 'it', label: STR.roleIt },
+  ];
+  const __sel1_schoolId = [
+    ...schools.map((s: any) => ({ value: String(s.id), label: `${s.name}` })),
+  ];
 ---
 
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/users" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
@@ -26,32 +38,23 @@ const schools = res.data?.schools ?? [];
     <form method="POST" action="/api/users/invite" class="mt-5 space-y-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
       <div>
         <label class="block text-xs font-semibold">{STR.fullName}</label>
-        <input name="fullName" required class="mt-1 w-full field-control" />
+        <input name="fullName" required class="mt-1 w-full field-control" placeholder="cth. Budi Santoso" />
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.email}</label>
-        <input name="email" type="email" required class="mt-1 w-full field-control" />
+        <input name="email" type="email" required class="mt-1 w-full field-control" placeholder="cth. nama@sekolah.sch.id" />
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.phone}</label>
-        <input name="phone" class="mt-1 w-full field-control" />
+        <input name="phone" class="mt-1 w-full field-control" placeholder="0812…" />
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.role}</label>
-        <select name="role" class="mt-1 w-full field-control">
-          <option value="teacher">{STR.roleTeacher}</option>
-          <option value="staff">{STR.roleStaff}</option>
-          <option value="finance">{STR.roleFinance}</option>
-          <option value="librarian">{STR.roleLibrarian}</option>
-          <option value="principal">{STR.rolePrincipal}</option>
-          <option value="it">{STR.roleIt}</option>
-        </select>
+        <SelectMenu client:visible label={STR.role} options={__sel0_role} value={'teacher'} name="role" placeholder={STR.role} />
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.school}</label>
-        <select name="schoolId" class="mt-1 w-full field-control">
-          {schools.map((s: any) => <option value={s.id}>{s.name}</option>)}
-        </select>
+        <SelectMenu client:visible label={STR.school} options={__sel1_schoolId} name="schoolId" searchable placeholder={STR.school} />
       </div>
       <div class="flex justify-end gap-3">
         <a href="/users" class="rounded-lg border px-4 py-2 text-sm">{STR.cancel}</a>

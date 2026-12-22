@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
@@ -30,6 +31,11 @@ if (!bill) return new Response(STR.notFound, { status: 404 });
 const payments = res.data?.billPayments ?? [];
 const net = bill.amount - bill.discountAmount - bill.creditApplied;
 const fmtRp = (n: number) => `Rp ${Number(n || 0).toLocaleString('en-US')}`;
+const __sel0_method = [
+    { value: 'transfer', label: STR.methodTransfer },
+    { value: 'cash', label: STR.methodCash },
+    { value: 'va', label: STR.methodVa },
+  ];
 ---
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/finance" navSections={nav.sections} mobileNav={nav.mobile} user={USER}>
   <div class="mx-auto w-full max-w-4xl px-4 py-4 md:px-6 md:py-6">
@@ -75,9 +81,7 @@ const fmtRp = (n: number) => `Rp ${Number(n || 0).toLocaleString('en-US')}`;
         <form method="POST" action="/api/payments/record" class="mt-4 grid gap-3 sm:grid-cols-4">
           <input type="hidden" name="billId" value={bill.id} />
           <input name="amount" type="number" min="1" required placeholder={STR.amountPlaceholder} class="field-control" />
-          <select name="method" class="field-control">
-            <option value="transfer">{STR.methodTransfer}</option><option value="cash">{STR.methodCash}</option><option value="va">{STR.methodVa}</option>
-          </select>
+          <SelectMenu client:visible label="Metode pembayaran" options={__sel0_method} value={'transfer'} name="method" placeholder="Pilih metode pembayaran" />
           <input name="referenceNo" placeholder={STR.referencePlaceholder} class="field-control" />
           <button class="btn-primary">{STR.recordPending}</button>
         </form>

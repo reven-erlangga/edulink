@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
@@ -75,6 +76,17 @@ if (Astro.request.method === 'POST') {
   }
 }
 const err = Astro.url.searchParams.get('error') ?? '';
+const __sel0_schoolId = [
+    ...schools.map((s: any) => ({ value: String(s.id), label: `${s.name}` })),
+  ];
+  const __sel1_academicYearId = [
+    ...years.map((y: any) => ({ value: String(y.id), label: `${y.name}${y.isActive ? STR.activeSuffix : ''}` })),
+  ];
+  const __sel2_duplicateMode = [
+    { value: 'skip', label: STR.skipDefault },
+    { value: 'update', label: STR.updateProfile },
+    { value: 'fail', label: STR.failEverything },
+  ];
 ---
 <DashboardShell title={STR.shellTitle} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/students" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
@@ -90,15 +102,11 @@ const err = Astro.url.searchParams.get('error') ?? '';
       <div class="grid gap-3 sm:grid-cols-2">
         <div>
           <label class="block text-xs font-semibold">{STR.school}</label>
-          <select name="schoolId" required class="mt-1 w-full field-control">
-            {schools.map((s) => <option value={s.id} selected={s.id === posted.schoolId}>{s.name}</option>)}
-          </select>
+          <SelectMenu client:visible label={STR.school} options={__sel0_schoolId} value={posted.schoolId} name="schoolId" searchable placeholder={STR.school} />
         </div>
         <div>
           <label class="block text-xs font-semibold">{STR.academicYear}</label>
-          <select name="academicYearId" required class="mt-1 w-full field-control">
-            {years.map((y) => <option value={y.id} selected={y.id === posted.academicYearId}>{y.name}{y.isActive ? STR.activeSuffix : ''}</option>)}
-          </select>
+          <SelectMenu client:visible label={STR.academicYear} options={__sel1_academicYearId} value={posted.academicYearId} name="academicYearId" placeholder={STR.academicYear} />
         </div>
       </div>
       <div>
@@ -107,11 +115,7 @@ const err = Astro.url.searchParams.get('error') ?? '';
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.duplicateLabel}</label>
-        <select name="duplicateMode" class="mt-1 w-full field-control">
-          <option value="skip" selected={posted.duplicateMode === 'skip'}>{STR.skipDefault}</option>
-          <option value="update" selected={posted.duplicateMode === 'update'}>{STR.updateProfile}</option>
-          <option value="fail" selected={posted.duplicateMode === 'fail'}>{STR.failEverything}</option>
-        </select>
+        <SelectMenu client:visible label={STR.duplicateLabel} options={__sel2_duplicateMode} value={posted.duplicateMode || 'skip'} name="duplicateMode" placeholder={STR.duplicateLabel} />
       </div>
       <button type="submit" class="btn-primary">{STR.previewButton}</button>
     </form>

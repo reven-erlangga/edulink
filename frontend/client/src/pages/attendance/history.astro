@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
@@ -28,17 +29,18 @@ const res = await gql<{ attendanceRecap?: string[] }>(
 );
 const rows: Array<{ nis: string; name: string; hadir: number; terlambat: number; sakit: number; izin: number; alpa: number }> =
   (res.data?.attendanceRecap ?? []).map((s) => { try { return JSON.parse(s); } catch { return null; } }).filter(Boolean);
+const __sel0_class = [
+    { value: '', label: STR.allClasses },
+    ...classes.map((c: any) => ({ value: String(c.id), label: `${c.name}` })),
+  ];
 ---
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/attendance" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
     <PageHeader title={STR.title} crumbs={[{ label: STR.crumbAttendance, href: '/attendance' }, { label: STR.crumbRecap }]} />
     <form method="GET" class="mt-4 flex flex-wrap gap-2">
-      <select name="class" class="field-control">
-        <option value="">{STR.allClasses}</option>
-        {classes.map((c) => <option value={c.id} selected={c.id === classId}>{c.name}</option>)}
-      </select>
-      <input name="year" type="number" value={year} class="w-28 field-control" />
-      <input name="month" type="number" value={month} min="1" max="12" class="w-24 field-control" />
+      <SelectMenu client:visible label={STR.allClasses} options={__sel0_class} value={classId ?? undefined} name="class" placeholder={STR.allClasses} />
+      <input name="year" type="number" value={year} class="w-28 field-control" placeholder="100" />
+      <input name="month" type="number" value={month} min="1" max="12" class="w-24 field-control" placeholder="100" />
       <button class="rounded-lg border px-4 py-2 text-sm">{STR.show}</button>
       <a href={`/api/attendance/recap.csv?class=${classId ?? ''}&year=${year}&month=${month}`} class="rounded-lg border px-4 py-2 text-sm">{STR.exportCsv}</a>
     </form>

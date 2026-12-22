@@ -14,9 +14,9 @@ const orgName = tenant?.name ?? 'EduLink';
     <p class="mt-1 text-sm text-neutral-500">Create a password to activate your account.</p>
     <form method="POST" action="/api/users/activate" class="mt-6 space-y-4">
       <input type="hidden" name="token" value={token} />
-      <TextField label="Full name" name="fullName" type="text" autocomplete="name" />
-      <TextField label="Email" name="email" type="email" autocomplete="email" />
-      <TextField label="Password" name="password" type="password" autocomplete="new-password" required minlength={8} />
+      <TextField label="Full name" name="fullName" type="text" autocomplete="name" placeholder="cth. Budi Santoso" />
+      <TextField label="Email" name="email" type="email" autocomplete="email" placeholder="cth. nama@sekolah.sch.id" />
+      <TextField label="Password" name="password" type="password" autocomplete="new-password" required minlength={8} placeholder="••••••••" />
       <Button type="submit" fullWidth>Activate</Button>
     </form>
   </main>

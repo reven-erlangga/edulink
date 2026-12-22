@@ -1,5 +1,7 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import DateTimePicker from '@edulink/ui/molecules/datetime-picker/DateTimePicker.svelte';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
@@ -29,6 +31,17 @@ const ctx = await gql<{
 const classes = ctx.data?.classes ?? [];
 const subjects = ctx.data?.subjects ?? [];
 const items = ctx.data?.assignments ?? [];
+const __sel0_classId = [
+    ...classes.map((c: any) => ({ value: String(c.id), label: `${c.name}` })),
+  ];
+  const __sel1_subjectId = [
+    { value: '', label: STR.subjectOption },
+    ...subjects.map((s: any) => ({ value: String(s.id), label: `${s.code} — ${s.name}` })),
+  ];
+  const __sel2_class = [
+    { value: '', label: STR.allClasses },
+    ...classes.map((c: any) => ({ value: String(c.id), label: `${c.name}` })),
+  ];
 ---
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/assignments" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
@@ -38,16 +51,11 @@ const items = ctx.data?.assignments ?? [];
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
       <h2 class="text-sm font-bold">{STR.newAssignment}</h2>
       <form method="POST" action="/api/assignments/create" class="mt-3 grid gap-3 sm:grid-cols-3">
-        <select name="classId" required class="field-control">
-          {classes.map((c) => <option value={c.id} selected={c.id === classId}>{c.name}</option>)}
-        </select>
+        <SelectMenu client:visible label="Kelas" options={__sel0_classId} value={classId ?? undefined} name="classId" placeholder="Pilih kelas" />
         <input name="title" placeholder={STR.titlePlaceholder} required class="field-control" />
-        <select name="subjectId" class="field-control">
-          <option value="">{STR.subjectOption}</option>
-          {subjects.map((s) => <option value={s.id}>{s.code} — {s.name}</option>)}
-        </select>
-        <input name="dueAt" type="datetime-local" class="field-control" />
-        <input name="maxScore" type="number" value="100" min="1" max="1000" class="field-control" />
+        <SelectMenu client:visible label={STR.subjectOption} options={__sel1_subjectId} name="subjectId" searchable placeholder={STR.subjectOption} />
+        <DateTimePicker client:visible mode="datetime" label="Batas waktu" name="dueAt" placeholder="Pilih batas waktu" />
+        <input name="maxScore" type="number" value="100" min="1" max="1000" class="field-control" placeholder="100" />
         <input name="description" placeholder={STR.descriptionPlaceholder} class="rounded-lg border px-3 py-2 text-sm sm:col-span-2 bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
         <button class="btn-primary">{STR.publish}</button>
       </form>
@@ -57,10 +65,7 @@ const items = ctx.data?.assignments ?? [];
       <div class="flex items-center justify-between">
         <h2 class="text-sm font-bold">{STR.title} ({items.length})</h2>
         <form method="GET" class="flex gap-2">
-          <select name="class" class="field-control-sm" onchange="this.form.submit()">
-            <option value="">{STR.allClasses}</option>
-            {classes.map((c) => <option value={c.id} selected={c.id === classId}>{c.name}</option>)}
-          </select>
+          <SelectMenu client:visible label={STR.allClasses} options={__sel2_class} value={classId ?? undefined} name="class" submitOnChange size="sm" placeholder={STR.allClasses} />
         </form>
       </div>
       <ul class="mt-3 space-y-2">

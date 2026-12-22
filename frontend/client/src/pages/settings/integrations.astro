@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { fetchMe, shellDataFor } from '@/lib/me';
@@ -46,10 +47,7 @@ const webhookUrl = s ? `${apiBase}${s.webhookPath}` : '';
 
           <form method="POST" action="/api/settings/integrations" class="mt-5 grid gap-4 sm:grid-cols-2">
             <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">{STR.environment}
-              <select name="environment" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm">
-                <option value="sandbox" selected={s.environment === 'sandbox'}>Sandbox</option>
-                <option value="production" selected={s.environment === 'production'}>Production</option>
-              </select>
+              <SelectMenu client:visible label={STR.environment} options={[{ value: 'sandbox', label: 'Sandbox' }, { value: 'production', label: 'Production' }]} value={s.environment} name="environment" placeholder={STR.environment} />
             </label>
             <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">{STR.merchantIdOptional}
               <input name="merchantId" value={s.merchantId ?? ''} placeholder="G123456789" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm" />

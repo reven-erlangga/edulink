@@ -1,5 +1,7 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import DateTimePicker from '@edulink/ui/molecules/datetime-picker/DateTimePicker.svelte';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import DataTable from '@edulink/ui/organisms/data-table/DataTable.svelte';
@@ -81,6 +83,12 @@ if (Astro.request.method === 'POST') {
     else preview = r.data?.previewBulkBills ?? null;
   }
 }
+const __sel0_schoolId = [
+    ...schools.map((s: any) => ({ value: String(s.id), label: `${s.name}` })),
+  ];
+  const __sel1_billTypeId = [
+    ...billTypes.map((b: any) => ({ value: String(b.id), label: `${b.name} (${fmtRp(b.defaultAmount)})` })),
+  ];
 ---
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/finance" navSections={nav.sections} mobileNav={nav.mobile} user={USER}>
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
@@ -109,14 +117,10 @@ if (Astro.request.method === 'POST') {
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
       <h2 class="text-sm font-bold">{STR.generateTitle}</h2>
       <form method="POST" class="mt-3 grid gap-3 sm:grid-cols-3">
-        <select name="schoolId" required class="field-control">
-          {schools.map((s) => <option value={s.id} selected={s.id === posted.schoolId}>{s.name}</option>)}
-        </select>
-        <select name="billTypeId" required class="field-control">
-          {billTypes.map((b) => <option value={b.id} selected={b.id === posted.billTypeId}>{b.name} ({fmtRp(b.defaultAmount)})</option>)}
-        </select>
+        <SelectMenu client:visible label="Sekolah" options={__sel0_schoolId} value={posted.schoolId} name="schoolId" searchable placeholder="Pilih sekolah" />
+        <SelectMenu client:visible label="Jenis tagihan" options={__sel1_billTypeId} value={posted.billTypeId} name="billTypeId" placeholder="Pilih jenis tagihan" />
         <input name="title" value={posted.title} placeholder={STR.titlePlaceholder} required class="field-control" />
-        <input name="dueDate" type="date" value={posted.dueDate} required class="field-control" />
+        <DateTimePicker client:visible mode="date" label="Tanggal jatuh tempo" name="dueDate" value={posted.dueDate || undefined} placeholder="Pilih tanggal jatuh tempo" />
         <input name="periodMonth" value={posted.periodMonth} placeholder={STR.periodPlaceholder} pattern="\d{4}-\d{2}" class="field-control" />
         <button class="btn-primary">{STR.preview}</button>
       </form>

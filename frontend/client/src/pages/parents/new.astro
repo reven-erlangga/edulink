@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
@@ -18,6 +19,15 @@ const res = await gql<{ students: Array<{ id: string; nis: string; fullName: str
   `query { students(limit: 200) { id nis fullName } }`, undefined, accessToken,
 );
 const students = res.data?.students ?? [];
+const __sel0_relationship = [
+    { value: 'ayah', label: STR.father },
+    { value: 'ibu', label: STR.mother },
+    { value: 'wali', label: STR.guardianOpt },
+  ];
+  const __sel1_studentId = [
+    { value: '', label: `—` },
+    ...students.map((s: any) => ({ value: String(s.id), label: `${s.fullName} (${s.nis})` })),
+  ];
 ---
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/parents" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-2xl px-4 py-4 md:px-6 md:py-6">
@@ -26,20 +36,15 @@ const students = res.data?.students ?? [];
     <form method="POST" action="/api/guardians/create" class="mt-5 space-y-4 rounded-xl border bg-neutral-0 p-6">
       <div class="grid gap-3 sm:grid-cols-2">
         <div><label class="block text-xs font-semibold">{STR.fullName}</label>
-          <input name="fullName" required class="mt-1 w-full field-control" /></div>
+          <input name="fullName" required class="mt-1 w-full field-control" placeholder="cth. Budi Santoso" /></div>
         <div><label class="block text-xs font-semibold">{STR.relationship}</label>
-          <select name="relationship" class="mt-1 w-full field-control">
-            <option value="ayah">{STR.father}</option><option value="ibu">{STR.mother}</option><option value="wali">{STR.guardianOpt}</option>
-          </select></div>
+          <SelectMenu client:visible label={STR.relationship} options={__sel0_relationship} value={'ayah'} name="relationship" placeholder={STR.relationship} /></div>
         <div><label class="block text-xs font-semibold">{STR.phone}</label>
-          <input name="phone" class="mt-1 w-full field-control" /></div>
+          <input name="phone" class="mt-1 w-full field-control" placeholder="0812…" /></div>
         <div><label class="block text-xs font-semibold">{STR.occupation}</label>
-          <input name="occupation" class="mt-1 w-full field-control" /></div>
+          <input name="occupation" class="mt-1 w-full field-control" placeholder="Isi di sini…" /></div>
         <div class="sm:col-span-2"><label class="block text-xs font-semibold">{STR.linkStudent}</label>
-          <select name="studentId" class="mt-1 w-full field-control">
-            <option value="">—</option>
-            {students.map((s) => <option value={s.id}>{s.fullName} ({s.nis})</option>)}
-          </select></div>
+          <SelectMenu client:visible label={STR.linkStudent} options={__sel1_studentId} name="studentId" searchable placeholder="Pilih…" /></div>
       </div>
       <div class="flex justify-end gap-3">
         <a href="/parents" class="rounded-lg border px-4 py-2 text-sm">{STR.cancel}</a>

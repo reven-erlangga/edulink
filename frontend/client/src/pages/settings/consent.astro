@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { fetchMe, shellDataFor } from '@/lib/me';
@@ -53,6 +54,9 @@ const fmtDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString(locale === 'en' ? 'en-US' : 'id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
 const cell = 'px-3 py-2 text-sm text-neutral-700';
 const head = 'px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-neutral-500';
+const __sel0_schoolId = [
+    ...schools.map((s: any) => ({ value: String(s.id), label: `${s.name} (${s.code})` })),
+  ];
 ---
 
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath={Astro.url.pathname} navSections={shell.nav.sections} mobileNav={shell.nav.mobile} user={shell.user}>
@@ -65,9 +69,7 @@ const head = 'px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide 
       <form method="GET" action="/settings/consent" class="flex flex-wrap items-end gap-3">
         <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">
           {STR.school}
-          <select name="schoolId" required class="h-10 min-w-64 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm">
-            {schools.map((s) => <option value={s.id} selected={selectedSchoolId === s.id}>{s.name} ({s.code})</option>)}
-          </select>
+          <SelectMenu client:visible label="Sekolah" options={__sel0_schoolId} value={selectedSchoolId || undefined} name="schoolId" searchable placeholder="Pilih sekolah" />
         </label>
         <button type="submit" class="h-10 rounded-full border border-neutral-200 px-4 text-sm font-semibold text-brand-700">{STR.show}</button>
         {overview && <p class="text-xs text-neutral-500">{overview.totalRecords} {STR.total}</p>}

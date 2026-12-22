@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
@@ -18,6 +19,9 @@ const res = await gql<{ users: Array<{ id: string; fullName: string; email: stri
   `query { users(limit: 200) { id fullName email roles { role } } }`, undefined, accessToken,
 );
 const candidates = (res.data?.users ?? []).filter((u) => u.roles.some((r) => ['teacher', 'staff'].includes(r.role)));
+const __sel0_userId = [
+    ...candidates.map((u: any) => ({ value: String(u.id), label: `${u.fullName} · ${u.email}` })),
+  ];
 ---
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/teachers" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-xl px-4 py-4 md:px-6 md:py-6">
@@ -26,11 +30,9 @@ const candidates = (res.data?.users ?? []).filter((u) => u.roles.some((r) => ['t
     {err && <p role="alert" class="mt-3 text-sm text-danger-600">{err}</p>}
     <form method="POST" action="/api/teachers/create" class="mt-5 space-y-4 rounded-xl border bg-neutral-0 p-6">
       <div><label class="block text-xs font-semibold">{STR.user}</label>
-        <select name="userId" required class="mt-1 w-full field-control">
-          {candidates.map((u) => <option value={u.id}>{u.fullName} · {u.email}</option>)}
-        </select></div>
+        <SelectMenu client:visible label={STR.user} options={__sel0_userId} name="userId" searchable placeholder={STR.user} /></div>
       <div><label class="block text-xs font-semibold">{STR.nipLabel}</label>
-        <input name="nip" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-mono bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+        <input name="nip" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-mono bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" placeholder="Isi di sini…" /></div>
       <div class="flex justify-end gap-3">
         <a href="/teachers" class="rounded-lg border px-4 py-2 text-sm">{STR.cancel}</a>
         <button type="submit" class="btn-primary">{STR.save}</button>

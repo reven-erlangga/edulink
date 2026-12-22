@@ -1,5 +1,7 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import DateTimePicker from '@edulink/ui/molecules/datetime-picker/DateTimePicker.svelte';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import AttendanceOfflineQueue from '@edulink/ui/organisms/attendance-offline-queue/AttendanceOfflineQueue.svelte';
@@ -59,6 +61,13 @@ if (sessionId) {
 }
 const locked = session?.status === 'submitted';
 const today = new Date().toISOString().slice(0, 10);
+const __sel0_classId = [
+    ...classes.map((c: any) => ({ value: String(c.id), label: `${c.name}` })),
+  ];
+  const __sel1_subjectId = [
+    { value: '', label: STR.dailyOption },
+    ...subjects.map((s: any) => ({ value: String(s.id), label: `${s.code} — ${s.name}` })),
+  ];
 ---
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/attendance" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
@@ -70,14 +79,9 @@ const today = new Date().toISOString().slice(0, 10);
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
       <h2 class="text-sm font-bold">{STR.openSession}</h2>
       <form method="POST" action="/api/attendance/sessions/create" class="mt-3 grid gap-3 sm:grid-cols-4">
-        <select name="classId" required class="field-control">
-          {classes.map((c) => <option value={c.id}>{c.name}</option>)}
-        </select>
-        <select name="subjectId" class="field-control">
-          <option value="">{STR.dailyOption}</option>
-          {subjects.map((s) => <option value={s.id}>{s.code} — {s.name}</option>)}
-        </select>
-        <input name="sessionDate" type="date" value={today} required class="field-control" />
+        <SelectMenu client:visible label="Kelas" options={__sel0_classId} name="classId" placeholder="Pilih kelas" />
+        <SelectMenu client:visible label={STR.dailyOption} options={__sel1_subjectId} name="subjectId" searchable placeholder={STR.dailyOption} />
+        <DateTimePicker client:visible mode="date" label="Tanggal sesi" name="sessionDate" value={today} placeholder="Pilih tanggal sesi" />
         <button class="btn-primary">{STR.open}</button>
       </form>
       <p class="mt-2 text-xs text-neutral-500">{STR.sessionNote}</p>
@@ -94,11 +98,7 @@ const today = new Date().toISOString().slice(0, 10);
               <div class="grid grid-cols-[1fr_130px_1fr] items-center gap-2 rounded-lg border px-3 py-2">
                 <span class="text-sm"><strong class="font-mono">{st.nis}</strong> {st.fullName}</span>
                 <input type="hidden" name="studentId" value={st.id} />
-                <select name="status" class="rounded-lg border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
-                  {['hadir', 'terlambat', 'sakit', 'izin', 'alpa'].map((o) => (
-                    <option value={o} selected={(records[st.id]?.status ?? 'hadir') === o}>{statusLabel[o] ?? o}</option>
-                  ))}
-                </select>
+                <SelectMenu client:visible label={STR.statusWord} options={['hadir', 'terlambat', 'sakit', 'izin', 'alpa'].map((o) => ({ value: o, label: statusLabel[o] ?? o }))} value={records[st.id]?.status ?? 'hadir'} name="status" size="sm" placeholder={STR.statusWord} />
                 <input name="note" value={records[st.id]?.note ?? ''} placeholder={STR.notePlaceholder} class="rounded-lg border px-2 py-1.5 text-sm placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
               </div>
             ))}

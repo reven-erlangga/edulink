@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
@@ -27,6 +28,22 @@ const classes = res.data?.classes ?? [];
 const years = res.data?.academicYears ?? [];
 const schools = res.data?.schools ?? [];
 const activeAY = years.find((y) => y.isActive);
+const __sel0_academicYearId = [
+    ...years.map((y: any) => ({ value: String(y.id), label: `${y.name}` })),
+  ];
+  const __sel1_schoolId = [
+    ...schools.map((s: any) => ({ value: String(s.id), label: `${s.name}` })),
+  ];
+  const __sel2_fromAcademicYearId = [
+    ...years.map((y: any) => ({ value: String(y.id), label: `${STR.fromPrefix} ${y.name}` })),
+  ];
+  const __sel3_toAcademicYearId = [
+    ...years.map((y: any) => ({ value: String(y.id), label: `${STR.toPrefix} ${y.name}` })),
+  ];
+  const __sel4_ay = [
+    { value: '', label: STR.allYears },
+    ...years.map((y: any) => ({ value: String(y.id), label: `${y.name}` })),
+  ];
 ---
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/classes" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
@@ -51,10 +68,8 @@ const activeAY = years.find((y) => y.isActive);
       <h2 class="text-sm font-bold">{STR.createClass}</h2>
       <form method="POST" action="/api/classes/create" class="mt-3 grid gap-3 sm:grid-cols-2">
         <input name="name" placeholder={STR.classNamePlaceholder} required class="field-control" />
-        <select name="academicYearId" required class="field-control">
-          {years.map((y) => <option value={y.id} selected={y.id === (filterAY || activeAY?.id)}>{y.name}</option>)}
-        </select>
-        <input name="capacity" type="number" value="32" min="1" max="200" class="field-control" />
+        <SelectMenu client:visible label="Tahun ajaran" options={__sel0_academicYearId} value={filterAY || activeAY?.id} name="academicYearId" placeholder="Pilih tahun ajaran" />
+        <input name="capacity" type="number" value="32" min="1" max="200" class="field-control" placeholder="100" />
         <button class="btn-primary">{STR.create}</button>
       </form>
     </section>
@@ -62,15 +77,9 @@ const activeAY = years.find((y) => y.isActive);
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
       <h2 class="text-sm font-bold">{STR.copyStructure}</h2>
       <form method="POST" action="/api/classes/copy" class="mt-3 grid gap-3 sm:grid-cols-3">
-        <select name="schoolId" required class="field-control">
-          {schools.map((s) => <option value={s.id}>{s.name}</option>)}
-        </select>
-        <select name="fromAcademicYearId" required class="field-control">
-          {years.map((y) => <option value={y.id}>{STR.fromPrefix} {y.name}</option>)}
-        </select>
-        <select name="toAcademicYearId" required class="field-control">
-          {years.map((y) => <option value={y.id}>{STR.toPrefix} {y.name}</option>)}
-        </select>
+        <SelectMenu client:visible label="Sekolah" options={__sel1_schoolId} name="schoolId" searchable placeholder="Pilih sekolah" />
+        <SelectMenu client:visible label="Tahun ajaran asal" options={__sel2_fromAcademicYearId} name="fromAcademicYearId" placeholder="Pilih tahun ajaran asal" />
+        <SelectMenu client:visible label="Tahun ajaran tujuan" options={__sel3_toAcademicYearId} name="toAcademicYearId" placeholder="Pilih tahun ajaran tujuan" />
         <button class="rounded-lg border px-4 py-2 text-sm">{STR.copy}</button>
       </form>
     </section>
@@ -79,10 +88,7 @@ const activeAY = years.find((y) => y.isActive);
       <div class="flex items-center justify-between">
         <h2 class="text-sm font-bold">{STR.classList} ({classes.length})</h2>
         <form method="GET" class="flex gap-2">
-          <select name="ay" class="field-control-sm" onchange="this.form.submit()">
-            <option value="">{STR.allYears}</option>
-            {years.map((y) => <option value={y.id} selected={y.id === filterAY}>{y.name}</option>)}
-          </select>
+          <SelectMenu client:visible label={STR.allYears} options={__sel4_ay} value={filterAY} name="ay" submitOnChange size="sm" placeholder={STR.allYears} />
         </form>
       </div>
       <ul class="mt-3 space-y-2">

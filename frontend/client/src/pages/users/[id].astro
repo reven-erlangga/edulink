@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
@@ -26,6 +27,10 @@ const links = res.data?.guardianLinks ?? [];
 const audits: Array<{ action: string; at: string | null }> = (res.data?.auditLogs ?? []).map((s) => {
   try { return JSON.parse(s); } catch { return { action: s, at: null }; }
 });
+const __sel0_isPrimary = [
+    { value: 'false', label: STR.no },
+    { value: 'true', label: STR.yes },
+  ];
 ---
 
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/users" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
@@ -40,15 +45,15 @@ const audits: Array<{ action: string; at: string | null }> = (res.data?.auditLog
         <input type="hidden" name="userId" value={user.id} />
         <div>
           <label class="block text-xs font-semibold">{STR.fullName}</label>
-          <input name="fullName" value={user.fullName} class="mt-1 w-full field-control" />
+          <input name="fullName" value={user.fullName} class="mt-1 w-full field-control" placeholder="cth. Budi Santoso" />
         </div>
         <div>
           <label class="block text-xs font-semibold">{STR.email}</label>
-          <input name="email" value={user.email} class="mt-1 w-full field-control" />
+          <input name="email" value={user.email} class="mt-1 w-full field-control" placeholder="cth. nama@sekolah.sch.id" />
         </div>
         <div>
           <label class="block text-xs font-semibold">{STR.phone}</label>
-          <input name="phone" value={user.phone ?? ''} class="mt-1 w-full field-control" />
+          <input name="phone" value={user.phone ?? ''} class="mt-1 w-full field-control" placeholder="0812…" />
         </div>
         <button type="submit" class="btn-primary">{STR.save}</button>
       </form>
@@ -79,14 +84,11 @@ const audits: Array<{ action: string; at: string | null }> = (res.data?.auditLog
         <input type="hidden" name="guardianId" value={user.id} />
         <div>
           <label class="block text-xs font-semibold">{STR.studentId}</label>
-          <input name="studentId" required class="mt-1 w-full field-control" />
+          <input name="studentId" required class="mt-1 w-full field-control" placeholder="Isi di sini…" />
         </div>
         <div>
           <label class="block text-xs font-semibold">{STR.primary}</label>
-          <select name="isPrimary" class="mt-1 w-full field-control">
-            <option value="false">{STR.no}</option>
-            <option value="true">{STR.yes}</option>
-          </select>
+          <SelectMenu client:visible label={STR.primary} options={__sel0_isPrimary} value={'false'} name="isPrimary" placeholder={STR.primary} />
         </div>
         <button type="submit" class="btn-primary">{STR.link}</button>
       </form>

@@ -1,5 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
@@ -26,6 +27,15 @@ const students = ctx.data?.students ?? [];
 const years = ctx.data?.academicYears ?? [];
 const cards = ctx.data?.reportCards ?? [];
 const nameOf = (id: string) => students.find((s) => s.id === id)?.fullName ?? id.slice(0, 8);
+const __sel0_schoolId = [
+    ...schools.map((s: any) => ({ value: String(s.id), label: `${s.name}` })),
+  ];
+  const __sel1_studentId = [
+    ...students.map((s: any) => ({ value: String(s.id), label: `${s.fullName} (${s.nis})` })),
+  ];
+  const __sel2_academicYearId = [
+    ...years.map((y: any) => ({ value: String(y.id), label: `${y.name}` })),
+  ];
 ---
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/reports" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
@@ -36,15 +46,9 @@ const nameOf = (id: string) => students.find((s) => s.id === id)?.fullName ?? id
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
       <h2 class="text-sm font-bold">{STR.generateDraft}</h2>
       <form method="POST" action="/api/reports/generate" class="mt-3 grid gap-3 sm:grid-cols-4">
-        <select name="schoolId" required class="field-control">
-          {schools.map((s) => <option value={s.id}>{s.name}</option>)}
-        </select>
-        <select name="studentId" required class="field-control">
-          {students.map((s) => <option value={s.id}>{s.fullName} ({s.nis})</option>)}
-        </select>
-        <select name="academicYearId" required class="field-control">
-          {years.map((y) => <option value={y.id} selected={y.isActive}>{y.name}</option>)}
-        </select>
+        <SelectMenu client:visible label="Sekolah" options={__sel0_schoolId} name="schoolId" searchable placeholder="Pilih sekolah" />
+        <SelectMenu client:visible label="Siswa" options={__sel1_studentId} name="studentId" searchable placeholder="Pilih siswa" />
+        <SelectMenu client:visible label="Tahun ajaran" options={__sel2_academicYearId} value={years.find((y) => y.isActive)?.id} name="academicYearId" placeholder="Pilih tahun ajaran" />
         <button class="btn-primary">{STR.generate}</button>
       </form>
     </section>
