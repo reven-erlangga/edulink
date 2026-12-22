@@ -16,10 +16,10 @@
  * A11y: `role="img"` + label ringkas, tabel data opsional untuk screen reader.
  */
 
-export { default as BarChart } from './BarChart.svelte';
-export { default as DonutChart } from './DonutChart.svelte';
-export { default as LineChart } from './LineChart.svelte';
-export { default as Sparkline } from './Sparkline.svelte';
+export { default as BarChart } from './bar-chart/BarChart.svelte';
+export { default as DonutChart } from './donut-chart/DonutChart.svelte';
+export { default as LineChart } from './line-chart/LineChart.svelte';
+export { default as Sparkline } from './sparkline/Sparkline.svelte';
 
 export type { BarDatum, LinePoint, LineSeries, DonutSlice, ChartTone } from './chart.types';
 export { formatNumber } from './chart.types';

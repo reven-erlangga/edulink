@@ -7,6 +7,7 @@ memegang auth, guard permission, orkestrasi bisnis, batas transaksi
 """
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any
 
@@ -39,6 +40,47 @@ from app.features.people.api.types import (
 from app.features.people.infrastructure import repository as people_repo
 from app.shared.context import TenantContext
 from app.shared.graphql_ids import gid, gid_opt
+
+
+async def _build_students_csv(info: "strawberry.Info", school_id: strawberry.ID | None = None) -> str:
+    """Export siswa (CSV, header = template import) — round-trip: hasil export
+    bisa langsung di-preview/di-import kembali (plans/06 MVP #9)."""
+    import csv as _csv
+    import io as _io
+
+    ctx: TenantContext = info.context
+    access = await ctx.authenticate()
+    require_permission(access, Permission.STUDENT_READ)
+    sid: str | None = None
+    if school_id is not None:
+        try:
+            sid_uuid = uuid.UUID(str(school_id))
+        except ValueError as exc:
+            raise GraphQLError("school_id tidak valid", extensions={"code": "BAD_REQUEST"}) from exc
+        if sid_uuid not in access.accessible_schools:
+            raise GraphQLError("sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"})
+        sid = str(sid_uuid)
+    async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+        rows = await people_repo.fetch_students_for_export(
+            conn, str(access.organization_id), sid,
+            [str(s) for s in access.accessible_schools],
+        )
+    out = _io.StringIO()
+    w = _csv.writer(out, delimiter=";")
+    w.writerow(["NIS", "NISN", "Nama Lengkap", "L/P", "Tanggal Lahir", "Tempat Lahir",
+                "Alamat", "Agama", "Tahun Masuk", "Kelas", "Nama Wali", "HP Wali", "Hubungan"])
+    for r in rows:
+        bd = r.get("birth_date")
+        w.writerow([
+            r.get("nis") or "", r.get("nisn") or "", r.get("full_name") or "",
+            (r.get("gender") or "")[:1].upper(),
+            bd.strftime("%d/%m/%Y") if bd else "",
+            r.get("birth_place") or "", r.get("address") or "", r.get("religion") or "",
+            r.get("entry_year") or "", r.get("class_name") or "",
+            r.get("guardian_name") or "", r.get("guardian_phone") or "", r.get("guardian_relationship") or "",
+        ])
+    return out.getvalue()
+
 
 
 @strawberry.type
@@ -173,6 +215,37 @@ class PeopleQuery:
                 "2024001;;Ahmad Fauzi;L;12/01/2013;Bandung;Jl. Mawar 1;2024;VII A;Budi;081212345678;Ayah\n"
                 "2024002;;Siti Aisyah;P;03/05/2013;Jakarta;Jl. Melati 2;2024;VII A;Rina;081298765432;Ibu\n")
 
+
+    @strawberry.field
+    async def export_students_csv(
+        self, info: "strawberry.Info", school_id: strawberry.ID | None = None
+    ) -> str:
+        return await _build_students_csv(info, school_id)
+
+
+    @strawberry.field
+    async def export_students_zip(
+        self, info: "strawberry.Info", school_id: strawberry.ID | None = None
+    ) -> str:
+        """Export siswa sebagai ZIP base64 (siswa.csv + manifest.json) — paket
+        round-trip yang bisa langsung dipakai ulang oleh previewStudentImportFile."""
+        import base64 as _b64
+        import io as _io
+        import zipfile as _zip
+        from datetime import datetime, timezone
+
+        csv_text = await _build_students_csv(info, school_id)
+        manifest = {
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "school_id": str(school_id) if school_id else None,
+            "files": ["siswa.csv"],
+            "format": "edulink-students-export-v1",
+        }
+        buf = _io.BytesIO()
+        with _zip.ZipFile(buf, "w", _zip.ZIP_DEFLATED) as zf:
+            zf.writestr("siswa.csv", csv_text)
+            zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+        return _b64.b64encode(buf.getvalue()).decode()
 
     @strawberry.field
     async def student_import_jobs(self, info: "strawberry.Info", limit: int = 20) -> list[ImportJobType]:
@@ -640,8 +713,51 @@ class PeopleMutation:
             total=report.total, valid=report.valid,
             errors=[ImportPreviewRowType(row=e.row, ok=False, reasons=e.reasons) for e in report.errors],
             missing_columns=report.missing_columns, unmapped=report.unmapped,
+            valid_rows_json=json.dumps(report.valid_rows, ensure_ascii=False),
         )
 
+
+    @strawberry.mutation
+    async def preview_student_import_file(
+        self, info: "strawberry.Info", file_base64: str, filename: str = "",
+    ) -> ImportPreviewResult:
+        """Dry-run import dari file .xlsx (base64) — hasil sama dengan previewStudentImport CSV."""
+        from app.domains.tenant.services import import_engine as _ie
+
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.STUDENT_CREATE)
+        import base64 as _b64
+
+        try:
+            raw = _b64.b64decode(file_base64 or "", validate=True)
+        except Exception as exc:
+            raise GraphQLError("file tidak valid (base64 rusak)", extensions={"code": "BAD_REQUEST"}) from exc
+        if not raw or len(raw) > 5_000_000:
+            raise GraphQLError("file kosong atau terlalu besar (maks 5 MB)", extensions={"code": "BAD_REQUEST"})
+        if not (filename or "").lower().endswith((".xlsx", ".xlsm", ".zip")) and not raw.startswith(b"PK\x03\x04"):
+            raise GraphQLError("hanya file .xlsx/.zip yang didukung di jalur ini", extensions={"code": "BAD_REQUEST"})
+        try:
+            csv_text = (
+                _ie.zip_first_spreadsheet_csv(raw)
+                if (filename or "").lower().endswith(".zip")
+                else _ie.xlsx_to_csv_text(raw)
+            )
+        except Exception as exc:
+            raise GraphQLError("file Excel tidak dapat dibaca", extensions={"code": "BAD_REQUEST"}) from exc
+        if len(csv_text) > 2_000_000:
+            raise GraphQLError("file terlalu besar (maks ~2MB teks)", extensions={"code": "BAD_REQUEST"})
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            rows = await people_repo.fetch_existing_student_nis(conn, str(access.organization_id))
+            existing = {str(r["nis"]).upper() for r in rows}
+        report = _ie.dry_run(csv_text, existing_nis=existing)
+        return ImportPreviewResult(
+            total=report.total, valid=report.valid,
+            errors=[ImportPreviewRowType(row=e.row, ok=False, reasons=e.reasons) for e in report.errors],
+            missing_columns=report.missing_columns, unmapped=report.unmapped,
+            valid_rows_json=json.dumps(report.valid_rows, ensure_ascii=False),
+        )
 
     @strawberry.mutation
     async def confirm_student_import(

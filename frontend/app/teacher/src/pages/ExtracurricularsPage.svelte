@@ -7,6 +7,7 @@
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
   import { CONFIG } from '../lib/config';
   import { getMe, getSchools, type School } from '../lib/data';
+  import { t } from '../lib/i18n.svelte';
 
   interface Extra { id: string; schoolId: string | null; name: string; schedule: string | null; description: string | null; createdAt: string }
 
@@ -44,7 +45,7 @@
   async function create(): Promise<void> {
     msg = '';
     if (!name.trim()) {
-      msg = 'Nama ekstrakurikuler wajib diisi.';
+      msg = t('extra.err_name');
       msgKind = 'err';
       return;
     }
@@ -58,11 +59,11 @@
       name = '';
       schedule = '';
       description = '';
-      msg = 'Ekstrakurikuler berhasil ditambahkan.';
+      msg = t('extra.notice_ok');
       msgKind = 'ok';
       await load();
     } catch (e) {
-      msg = e instanceof Error ? e.message : 'Gagal menambahkan ekstrakurikuler.';
+      msg = e instanceof Error ? e.message : t('extra.err_save');
       msgKind = 'err';
     }
     busy = false;
@@ -72,11 +73,11 @@
 </script>
 
 <Page>
-  <PageHeader title="Ekstrakurikuler" subtitle="Kegiatan dan pembina sekolah" backHref="/" />
+  <PageHeader title={t('extra.title')} subtitle={t('extra.subtitle')} backHref="/" />
 
   <div style="padding-bottom:132px">
     {#if failed}
-      <LoadError message="Data ekstrakurikuler belum bisa dimuat." onRetry={load} />
+      <LoadError message={t('extra.err_load')} onRetry={load} />
     {/if}
     {#if msg}
       <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : 'edu-banner-ok'}" role="status">
@@ -85,25 +86,25 @@
     {/if}
 
     <div class="inline-form">
-      <label class="edu-field-label">Nama kegiatan
-        <input class="edu-field" type="text" bind:value={name} placeholder="Contoh: Pramuka, Futsal" />
+      <label class="edu-field-label">{t('extra.name')}
+        <input class="edu-field" type="text" bind:value={name} placeholder={t('extra.name_ph')} />
       </label>
-      <label class="edu-field-label">Jadwal
-        <input class="edu-field" type="text" bind:value={schedule} placeholder="Contoh: Jumat 15:00–17:00" />
+      <label class="edu-field-label">{t('extra.schedule')}
+        <input class="edu-field" type="text" bind:value={schedule} placeholder={t('extra.schedule_ph')} />
       </label>
-      <label class="edu-field-label">Deskripsi
-        <textarea class="edu-field" rows="2" bind:value={description} placeholder="Keterangan singkat"></textarea>
+      <label class="edu-field-label">{t('extra.description')}
+        <textarea class="edu-field" rows="2" bind:value={description} placeholder={t('extra.description_ph')}></textarea>
       </label>
       <div class="form-actions">
-        <button type="button" class="edu-btn-primary" disabled={busy} onclick={() => void create()}>{busy ? 'Menyimpan…' : 'Tambah ekstrakurikuler'}</button>
+        <button type="button" class="edu-btn-primary" disabled={busy} onclick={() => void create()}>{busy ? t('extra.saving') : t('extra.add')}</button>
       </div>
     </div>
 
-    <h2 class="page-section">Daftar Ekstrakurikuler</h2>
+    <h2 class="page-section">{t('extra.list')}</h2>
     {#if !loaded}
       <div class="list-gap"><div class="edu-skeleton" style="height:76px"></div></div>
     {:else if items.length === 0}
-      <div class="page-pad-x"><EmptyState title="Belum ada kegiatan" body="Tambahkan ekstrakurikuler yang ada di sekolah." icon="M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" /></div>
+      <div class="page-pad-x"><EmptyState title={t('extra.empty_title')} body={t('extra.empty_body')} icon="M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" /></div>
     {:else}
       <div class="list-gap">
         {#each items as e (e.id)}

@@ -13,10 +13,10 @@
 import '@edulink/ui/styles';
 import { ClientRouter } from 'astro:transitions';
 
-import Sidebar from '@edulink/ui/organisms/Sidebar.svelte';
-import Topbar from '@edulink/ui/organisms/Topbar.svelte';
-import MobileNav from '@edulink/ui/organisms/MobileNav.svelte';
-import Avatar from '@edulink/ui/atoms/Avatar.svelte';
+import Sidebar from '@edulink/ui/organisms/sidebar/Sidebar.svelte';
+import Topbar from '@edulink/ui/organisms/topbar/Topbar.svelte';
+import MobileNav from '@edulink/ui/organisms/mobile-nav/MobileNav.svelte';
+import Avatar from '@edulink/ui/atoms/avatar/Avatar.svelte';
 import Icon from '@edulink/ui/icons/Icon.svelte';
 import type { NavSection } from '@edulink/ui/organisms/nav.types';
 import type { ShellUser, TenantBranding } from './DashboardShell.astro';
@@ -73,7 +73,7 @@ const {
 
 const shortName = tenant?.shortName ?? tenantName;
 const homeLabel = 'Beranda ' + tenantName;
-const logo = logoUrl ?? tenant?.logoUrl;
+const logo = logoUrl ?? tenant?.logoUrl ?? tenant?.branding?.logoUrl;
 ---
 <!doctype html>
 <html lang={locale}>

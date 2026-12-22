@@ -28,3 +28,35 @@ def test_midtrans_signature_sha512():
     assert verify_midtrans_signature(order_id=order_id, status_code=status_code, gross_amount=gross, server_key=key, signature_key=sig)
     assert not verify_midtrans_signature(order_id=order_id, status_code="201", gross_amount=gross, server_key=key, signature_key=sig)
     assert not verify_midtrans_signature(order_id=order_id, status_code=status_code, gross_amount=gross, server_key="other-key", signature_key=sig)
+
+
+def test_decrypt_rejects_malformed_token():
+    from app.services.secrets import decrypt_secret
+
+    with pytest.raises(ValueError):
+        decrypt_secret("bukan-format", "org-1", "midtrans", "sandbox")
+    with pytest.raises(ValueError):
+        decrypt_secret("enc:v1:abc", "org-1", "midtrans", "sandbox")
+
+
+def test_decrypt_wrong_aad_fails():
+    from cryptography.exceptions import InvalidTag
+
+    from app.services.secrets import decrypt_secret, encrypt_secret
+
+    token = encrypt_secret("kunci-rahasia", "org-1", "midtrans", "sandbox")
+    with pytest.raises(InvalidTag):
+        decrypt_secret(token, "org-lain", "midtrans", "sandbox")
+
+
+def test_kek_invalid_base64_and_length(monkeypatch):
+    import types
+
+    import app.services.secrets as sec
+
+    monkeypatch.setattr(sec, "settings", lambda: types.SimpleNamespace(integration_kek="!!!bukan-base64!!!"))
+    with pytest.raises(RuntimeError, match="bukan base64 valid"):
+        sec._kek()
+    monkeypatch.setattr(sec, "settings", lambda: types.SimpleNamespace(integration_kek="aGVsbG8="))
+    with pytest.raises(RuntimeError, match="32 byte"):
+        sec._kek()

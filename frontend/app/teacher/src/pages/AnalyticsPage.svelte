@@ -7,6 +7,7 @@
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
   import { CONFIG } from '../lib/config';
   import { getClasses, getDefaultPassingGrade, type ClassItem } from '../lib/data';
+  import { t } from '../lib/i18n.svelte';
 
   interface Assessment { id: string; title: string; maxScore: number; category?: string | null }
 
@@ -135,16 +136,16 @@
 </script>
 
 <Page>
-  <PageHeader title="Analitik Pembelajaran" subtitle="Statistik nilai & kehadiran kelas" backHref="/" notifyHref="/notifications" />
+  <PageHeader title={t('analytics.title')} subtitle={t('analytics.subtitle')} backHref="/" notifyHref="/notifications" />
 
   <div style="padding-bottom:132px">
     {#if failed}
-      <LoadError message="Data analitik belum bisa dimuat." onRetry={init} />
+      <LoadError message={t('analytics.err_load')} onRetry={init} />
     {/if}
 
     <div class="edu-form-card">
-      <div class="edu-field-label"><span class="edu-field-label-text">Kelas</span>
-<select aria-label="Kelas" class="edu-field" bind:value={classId} onchange={() => void loadClass()}>
+      <div class="edu-field-label"><span class="edu-field-label-text">{t('analytics.class')}</span>
+<select aria-label={t('analytics.class')} class="edu-field" bind:value={classId} onchange={() => void loadClass()}>
           {#each classes as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
         </select></div>
     </div>
@@ -152,27 +153,27 @@
     {#if !loaded}
       <div class="list-gap" aria-busy="true"><div class="edu-skeleton" style="height:110px"></div><div class="edu-skeleton" style="height:140px"></div></div>
     {:else}
-      <h2 class="page-section">Ringkasan Nilai</h2>
+      <h2 class="page-section">{t('analytics.summary')}</h2>
       <div class="dash-stats" style="margin:0 16px">
         <div class="dash-stat">
-          <div class="dash-stat-top"><span class="dash-stat-label">Rata-rata</span></div>
+          <div class="dash-stat-top"><span class="dash-stat-label">{t('analytics.avg')}</span></div>
           <p class="dash-stat-value">{avg !== null ? avg.toFixed(1) : '—'}</p>
         </div>
         <div class="dash-stat">
-          <div class="dash-stat-top"><span class="dash-stat-label">Tuntas KKM</span></div>
+          <div class="dash-stat-top"><span class="dash-stat-label">{t('analytics.passing_kkm')}</span></div>
           <p class="dash-stat-value">{passingPct}<span>%</span></p>
         </div>
         <div class="dash-stat">
-          <div class="dash-stat-top"><span class="dash-stat-label">Nilai</span></div>
-          <p class="dash-stat-value">{scoresAll.length}<span>data</span></p>
+          <div class="dash-stat-top"><span class="dash-stat-label">{t('analytics.scores')}</span></div>
+          <p class="dash-stat-value">{scoresAll.length}<span>{t('analytics.data_unit')}</span></p>
         </div>
       </div>
-      <p class="muted-note">KKM aktif: {kkm} · {passing} dari {scoresAll.length} nilai tuntas.</p>
+      <p class="muted-note">{t('analytics.kkm_note', { kkm, passing, total: scoresAll.length })}</p>
 
-      <h2 class="page-section">Distribusi Nilai</h2>
+      <h2 class="page-section">{t('analytics.distribution')}</h2>
       <div class="list-gap">
         <div class="simple-card">
-          <div class="bar-row" role="img" aria-label="Distribusi nilai siswa">
+          <div class="bar-row" role="img" aria-label={t('analytics.distribution_label')}>
             {#each buckets as b (b.label)}
               <div class="bar-col">
                 <span>{b.count}</span>
@@ -184,9 +185,9 @@
         </div>
       </div>
 
-      <h2 class="page-section">Rata-rata per Penilaian</h2>
+      <h2 class="page-section">{t('analytics.per_assessment')}</h2>
       {#if assessments.length === 0}
-        <div class="page-pad-x"><EmptyState title="Belum ada penilaian" body="Belum ada data nilai untuk kelas ini." icon="M4 20V11M10 20V5M16 20v-7M21 20H3" /></div>
+        <div class="page-pad-x"><EmptyState title={t('analytics.empty_title')} body={t('analytics.empty_body')} icon="M4 20V11M10 20V5M16 20v-7M21 20H3" /></div>
       {:else}
         <div class="list-gap">
           {#each assessments as a (a.title)}
@@ -194,30 +195,30 @@
               <div class="dash-card-head">
                 <span class="dash-card-title" style="font-size:14px">{a.title}</span>
                 <span class={`dash-chip ${a.avg === null ? 'dash-chip-neutral' : a.avg >= kkm ? 'dash-chip-success' : 'dash-chip-warn'}`}>
-                  {a.avg !== null ? `Rata-rata ${a.avg.toFixed(1)}` : 'Belum ada nilai'}
+                  {a.avg !== null ? t('analytics.avg_chip', { avg: a.avg.toFixed(1) }) : t('analytics.no_scores')}
                 </span>
               </div>
-              <div class="dash-card-meta"><span class="dash-meta-item">{a.count} nilai terisi</span></div>
+              <div class="dash-card-meta"><span class="dash-meta-item">{t('analytics.filled', { count: a.count })}</span></div>
             </div>
           {/each}
         </div>
       {/if}
 
-      <h2 class="page-section">Kehadiran Bulan Ini</h2>
+      <h2 class="page-section">{t('analytics.attendance_month')}</h2>
       <div class="list-gap">
         <div class="recap-card">
           <div class="recap-counts" style="margin-top:0">
-            <div class="recap-count"><b>{attendance.hadir}</b><span>Hadir</span></div>
-            <div class="recap-count"><b>{attendance.terlambat}</b><span>Terlambat</span></div>
-            <div class="recap-count"><b>{attendance.sakit}</b><span>Sakit</span></div>
-            <div class="recap-count"><b>{attendance.izin}</b><span>Izin</span></div>
-            <div class="recap-count"><b>{attendance.alpa}</b><span>Alpa</span></div>
+            <div class="recap-count"><b>{attendance.hadir}</b><span>{t('student.att_hadir')}</span></div>
+            <div class="recap-count"><b>{attendance.terlambat}</b><span>{t('student.att_terlambat')}</span></div>
+            <div class="recap-count"><b>{attendance.sakit}</b><span>{t('student.att_sakit')}</span></div>
+            <div class="recap-count"><b>{attendance.izin}</b><span>{t('student.att_izin')}</span></div>
+            <div class="recap-count"><b>{attendance.alpa}</b><span>{t('student.att_alpa')}</span></div>
           </div>
         </div>
       </div>
 
       <div class="form-actions page-actions">
-        <button type="button" class="edu-btn-outline" onclick={exportCsv}>Ekspor CSV</button>
+        <button type="button" class="edu-btn-outline" onclick={exportCsv}>{t('analytics.export_csv')}</button>
       </div>
     {/if}
   </div>

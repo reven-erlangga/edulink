@@ -285,10 +285,12 @@ async def test_voice_endpoint_auth_scope_audio_consent_rate_limit_and_audit(monk
             owner_tok, {"s": str(ids["school"])},
         )
         assert status_q["data"]["attendanceVoiceConsent"]["consented"] is True
+        # Guru kelas ini kini boleh MEMBACA status consent (teacher app menampilkan statusnya).
         consent_teacher = await _gql(
             "query($s:ID!){ attendanceVoiceConsent(schoolId:$s){ consented } }", guru_tok, {"s": str(ids["school"])}
         )
-        assert consent_teacher["errors"][0]["extensions"]["code"] == "PERMISSION_DENIED"
+        assert "errors" not in consent_teacher, consent_teacher
+        assert consent_teacher["data"]["attendanceVoiceConsent"]["consented"] is True
 
         # Bad type / too big
         r_type = await _post_voice(guru_tok, str(ids["class"]), content_type="text/plain")

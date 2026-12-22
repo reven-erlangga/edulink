@@ -7,11 +7,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { fly, fade } from 'svelte/transition';
-  import SearchField from '../../molecules/SearchField.svelte';
+  import SearchField from '../../molecules/search-field/SearchField.svelte';
   import { chromeStrings } from '../../i18n';
-  import Pagination from '../../molecules/Pagination.svelte';
-  import DropdownPanel from '../../molecules/DropdownPanel.svelte';
-  import FilterPanelMenu from '../../molecules/FilterPanelMenu.svelte';
+  import Pagination from '../../molecules/pagination/Pagination.svelte';
+  import DropdownPanel from '../../molecules/dropdown-panel/DropdownPanel.svelte';
+  import FilterPanelMenu from '../../molecules/filter-panel-menu/FilterPanelMenu.svelte';
   import CalendarDays from 'svelte-heros-v2/CalendarDays.svelte';
   import ArrowsUpDown from 'svelte-heros-v2/ArrowsUpDown.svelte';
   import Squares2x2 from 'svelte-heros-v2/Squares2x2.svelte';

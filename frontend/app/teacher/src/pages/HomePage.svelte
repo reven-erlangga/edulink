@@ -269,7 +269,7 @@
     {/if}
 
     {#if loadError}
-      <LoadError message="Data beranda belum bisa dimuat." onRetry={loadDashboard} />
+      <LoadError message={t('home.err_load')} onRetry={loadDashboard} />
     {/if}
 
     {#if !reminderLoaded}
@@ -453,6 +453,10 @@
       <a class="prevent-router dash-menu-card" href="/materials" onclick={(e: Event) => tabLink(e, '/materials')}>
         <span class="dash-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5m-1.4-9.4a2 2 0 1 1 2.8 2.8L12 15l-4 1 1-4 8.6-8.4Z"/></svg></span>
         {t('home.menu.materials')}
+      </a>
+      <a class="prevent-router dash-menu-card" href="/master-data" onclick={(e: Event) => tabLink(e, '/master-data')}>
+        <span class="dash-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></span>
+        {t('home.menu.master')}
       </a>
     </nav>
   </div>

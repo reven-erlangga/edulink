@@ -81,6 +81,7 @@ class AcademicYear(Base, TimestampMixin):
     start_date: Mapped[date | None] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="false", nullable=False)
+    curriculum_code: Mapped[str | None] = mapped_column(String(30), index=True)
 
     __table_args__ = (
         Index("uq_ay_name", "school_id", "name", unique=True),

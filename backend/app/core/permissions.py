@@ -183,7 +183,9 @@ DEFAULT_ROLE_PERMISSIONS: Final[dict[str, frozenset[str]]] = {
     }),
     Role.TEACHER: frozenset({
         Permission.USER_READ, Permission.STUDENT_READ, Permission.TEACHER_READ,
-        Permission.CLASS_READ, Permission.SUBJECT_READ, Permission.ATTENDANCE_READ,
+        Permission.CLASS_READ, Permission.CLASS_MANAGE, Permission.SUBJECT_MANAGE,
+        Permission.STUDENT_CREATE, Permission.ENROLLMENT_MANAGE,
+        Permission.SUBJECT_READ, Permission.ATTENDANCE_READ,
         Permission.ATTENDANCE_WRITE, Permission.ASSESSMENT_READ, Permission.ASSESSMENT_WRITE,
         Permission.GRADE_READ, Permission.GRADE_WRITE, Permission.REPORT_CARD_READ,
         Permission.SCHOOL_READ, Permission.TEACHER_MANAGE, Permission.SETTING_READ,

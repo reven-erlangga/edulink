@@ -62,7 +62,7 @@ async def test_F2_create_student_muncul_di_students(student_fixture):
     )
     assert "errors" not in res, res
 
-    list_res = await gql("query { students { nis fullName } }", token=tok)
+    list_res = await gql('query($q: String) { students(search: $q) { nis fullName } }', token=tok, variables={"q": nis})
     assert list_res["data"]["students"], list_res
     nis_found = [s["nis"] for s in list_res["data"]["students"]]
     assert nis in nis_found
@@ -79,7 +79,7 @@ async def test_F2_nis_duplikat_conflict(student_fixture):
     assert res["errors"][0].get("extensions", {}).get("code") == "CONFLICT", res
 
 
-async def test_F2_teacer_tak_bisa_create_student():
+async def test_F2_teacher_bisa_create_student():
     """Demo org — ditambahkan guru user + role teacher; tak ada student.create."""
     owner = await login("demo", "owner@demo.sch.id")
     email = f"guru-{MARK}@demo.sch.id"
@@ -114,8 +114,12 @@ async def test_F2_teacer_tak_bisa_create_student():
             token=tok,
             variables={"a": {"nis": "X" + MARK, "fullName": "OTHER"}},
         )
-        assert "errors" in res
-        assert res["errors"][0].get("extensions", {}).get("code") == "PERMISSION_DENIED", res
+        # Kebijakan produk: teacher kini punya student.create (wali kelas dari mobile).
+        assert "errors" not in res, res
+        assert res["data"]["createStudent"]["id"]
+        created_id = res["data"]["createStudent"]["id"]
+        with pl.begin() as c:
+            c.execute(sa_text("DELETE FROM students WHERE id = :i"), {"i": created_id})
     finally:
         with pl.begin() as c:
             c.execute(sa_text("DELETE FROM user_roles WHERE user_id = :u"), {"u": uid})

@@ -108,6 +108,7 @@ export const SCHOOL_ADMIN_NAV: NavSection[] = [
     items: [
       { key: 'school-settings', label: 'School Settings', href: '/settings/config', icon: 'settings' },
       { key: 'payment-integrations', label: 'Payment Integrations', href: '/settings/integrations', icon: 'dollar' },
+      { key: 'consent-settings', label: 'Consent & Policies', href: '/settings/consent', icon: 'reports' },
       { key: 'profile-settings', label: 'My Profile', href: '/settings/profile', icon: 'profile' },
     ],
   },
@@ -288,7 +289,7 @@ export const FINANCE_NAV: NavSection[] = [
     key: 'reports',
     label: 'Reports',
     items: [
-      { key: 'financial-reports', label: 'Financial Reports', href: '/reports', icon: 'reports' },
+      { key: 'financial-reports', label: 'Financial Reports', href: '/reports/financial', icon: 'reports' },
       { key: 'arrears', label: 'Arrears', href: '/reports/arrears', icon: 'warning' },
       { key: 'students', label: 'Student Billing Roster', href: '/students', icon: 'students' },
     ],
@@ -434,8 +435,14 @@ function mergeNavSets(sets: NavSet[]): NavSet {
       if (!mobileByKey.has(item.key)) mobileByKey.set(item.key, item);
     }
   }
+  // Grup Pengaturan selalu terakhir (kontrak tampilan sidebar) — nav gabungan
+  // multi-role bisa menyelipkan section lain setelahnya dari set berikutnya.
+  const orderedKeys = [
+    ...sectionOrder.filter((k) => k !== 'settings'),
+    ...(sectionOrder.includes('settings') ? ['settings'] : []),
+  ];
   return {
-    sections: sectionOrder.map((k) => bySection.get(k)!),
+    sections: orderedKeys.map((k) => bySection.get(k)!),
     mobile: [...mobileByKey.values()],
   };
 }

@@ -6,7 +6,7 @@
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
   import { fmtDateTime, fmtFileSize, gql } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
-  import { getClasses, getMe, getMyChildren, getStudentDashboard, resolveEducationRole, type ChildItem } from '../lib/data';
+  import { getClasses, getMe, getMyEnrollments, getMyChildren, getStudentDashboard, resolveEducationRole, type ChildItem } from '../lib/data';
   import { t } from '../lib/i18n.svelte';
 
   interface Attachment { id: string; url: string; name: string; mime: string; sizeBytes: number }
@@ -45,10 +45,7 @@
         children = await getMyChildren().catch(() => []);
         if (!children.some((c) => c.id === selectedChildId)) selectedChildId = children[0]?.id ?? '';
       }
-      const enr = await gql<{ enrollments: Array<{ studentId: string; classId: string }> }>(
-        CONFIG as never,
-        'query { enrollments { studentId classId } }',
-      ).catch(() => ({ enrollments: [] as Array<{ studentId: string; classId: string }> }));
+      const enr = await getMyEnrollments().then((rows) => ({ enrollments: rows })).catch(() => ({ enrollments: [] as Array<{ studentId: string; classId: string; academicYearId: string }> }));
       let myEnr = isParent ? enr.enrollments.find((e) => e.studentId === selectedChildId) : undefined;
       if (!isParent && !myEnr) {
         const dash = await getStudentDashboard().catch(() => null);

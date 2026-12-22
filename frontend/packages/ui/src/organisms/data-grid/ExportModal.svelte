@@ -4,7 +4,7 @@
   rentang tanggal, dan pemilihan kolom agar data terarah dan tidak berlebihan.
 -->
 <script lang="ts">
-  import Modal from '../../atoms/Modal.svelte';
+  import Modal from '../../atoms/modal/Modal.svelte';
   import ArrowDownTray from 'svelte-heros-v2/ArrowDownTray.svelte';
   import DocumentText from 'svelte-heros-v2/DocumentText.svelte';
   import TableCells from 'svelte-heros-v2/TableCells.svelte';

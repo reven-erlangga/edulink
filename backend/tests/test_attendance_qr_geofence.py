@@ -245,8 +245,14 @@ async def test_qr_geofence_checkin_sync_and_negative_cases(monkeypatch):
         )
         assert "errors" not in cls_clear, cls_clear
         assert cls_clear["data"]["setClassGeofence"]["latitude"] is None
-        geo_denied = await _gql(
+        # Guru kelas ini kini boleh MEMBACA geofence (teacher app menampilkan titik kelas);
+        # guru sekolah lain tetap ditolak.
+        geo_guru = await _gql(
             "query($s:ID!){ attendanceGeofenceSettings(schoolId:$s){ schoolId } }", guru_tok, {"s": str(ids["school"])}
+        )
+        assert "errors" not in geo_guru, geo_guru
+        geo_denied = await _gql(
+            "query($s:ID!){ attendanceGeofenceSettings(schoolId:$s){ schoolId } }", guru2_tok, {"s": str(ids["school"])}
         )
         assert geo_denied["errors"][0]["extensions"]["code"] == "PERMISSION_DENIED"
 

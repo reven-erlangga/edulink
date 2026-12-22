@@ -4,9 +4,9 @@
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import { pageStrings } from '@/lib/i18n';
-import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import VideoPlayer from '@/components/VideoPlayer.svelte';
-import VideoEmbedBox from '@/components/VideoEmbedBox.svelte';
+import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
+import VideoPlayer from '@edulink/ui/organisms/video-player/VideoPlayer.svelte';
+import VideoEmbedBox from '@edulink/ui/organisms/video-embed-box/VideoEmbedBox.svelte';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 import { resolveNavForRequest } from '@/lib/nav-server';
 
@@ -88,7 +88,7 @@ const statusLabel: Record<string, string> = locale === 'en'
           src={v.status === 'ready' ? v.hlsUrl : null}
           poster={v.thumbnailUrl}
           title={v.title}
-          locale={locale}
+          strings={pageStrings(locale, 'comp-video-player')}
           client:load
         />
         <div class="grid grid-cols-2 gap-3 rounded-xl border border-neutral-200 bg-neutral-0 p-4 text-xs sm:grid-cols-4">
@@ -129,7 +129,7 @@ const statusLabel: Record<string, string> = locale === 'en'
       </div>
 
       <div class="space-y-4">
-        <VideoEmbedBox embedUrl={v.embedUrl} embedCode={v.embedCode} watchUrl={v.watchUrl} locale={locale} />
+        <VideoEmbedBox embedUrl={v.embedUrl} embedCode={v.embedCode} watchUrl={v.watchUrl} strings={pageStrings(locale, 'comp-video-embed-box')} />
         <div class="rounded-xl border border-neutral-200 bg-neutral-0 p-4 text-xs text-neutral-600">
           <h2 class="text-sm font-bold text-neutral-900">{STR.howStreaming}</h2>
           <ul class="mt-2 list-disc space-y-1 pl-4">

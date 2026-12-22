@@ -5,8 +5,10 @@
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
+  import VideoPlayer from '@edulink/mobile-core/ui/organisms/VideoPlayer.svelte';
   import { CONFIG } from '../lib/config';
   import { getClasses, type ClassItem } from '../lib/data';
+  import { t } from '../lib/i18n.svelte';
 
   interface VideoItem {
     id: string;
@@ -82,17 +84,17 @@
   async function upload(): Promise<void> {
     msg = '';
     if (!title.trim()) {
-      msg = 'Judul video wajib diisi.';
+      msg = t('videos.err_title');
       msgKind = 'err';
       return;
     }
     if (!classId) {
-      msg = 'Pilih kelas terlebih dahulu.';
+      msg = t('videos.err_class');
       msgKind = 'err';
       return;
     }
     if (!file) {
-      msg = 'Pilih file video terlebih dahulu.';
+      msg = t('videos.err_file');
       msgKind = 'err';
       return;
     }
@@ -117,11 +119,11 @@
       title = '';
       description = '';
       file = null;
-      msg = 'Video terunggah. Transcode HLS berjalan di latar belakang — tunggu status Siap.';
+      msg = t('videos.notice_uploaded');
       msgKind = 'ok';
       await load(true);
     } catch (e) {
-      msg = e instanceof Error ? e.message : 'Upload video gagal. Coba lagi.';
+      msg = e instanceof Error ? e.message : t('videos.err_upload');
       msgKind = 'err';
     }
     busy = false;
@@ -137,11 +139,11 @@
 </script>
 
 <Page>
-  <PageHeader title="Video Pembelajaran" subtitle="Unggah video kelas — dipecah menjadi part HLS" backHref="/" />
+  <PageHeader title={t('videos.title')} subtitle={t('videos.subtitle')} backHref="/" />
 
   <div style="padding-bottom:132px">
     {#if failed}
-      <LoadError message="Daftar video belum bisa dimuat." onRetry={() => void load()} />
+      <LoadError message={t('videos.err_load')} onRetry={() => void load()} />
     {/if}
     {#if msg}
       <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : 'edu-banner-ok'}" role="status">
@@ -150,17 +152,17 @@
     {/if}
 
     <div class="inline-form">
-      <label class="edu-field-label">Judul video
-        <input class="edu-field" type="text" bind:value={title} maxlength="200" placeholder="Contoh: Persamaan Linear Satu Variabel" />
+      <label class="edu-field-label">{t('videos.form_title')}
+        <input class="edu-field" type="text" bind:value={title} maxlength="200" placeholder={t('videos.form_title_ph')} />
       </label>
-      <div class="edu-field-label"><span class="edu-field-label-text">Kelas</span>
-        <select aria-label="Kelas" class="edu-field" bind:value={classId}>
+      <div class="edu-field-label"><span class="edu-field-label-text">{t('videos.class')}</span>
+        <select aria-label={t('videos.class')} class="edu-field" bind:value={classId}>
           {#each classes as c (c.id)}
             <option value={c.id}>{c.name}</option>
           {/each}
         </select>
       </div>
-      <label class="edu-field-label">File video (MP4, WebM, MOV, MKV)
+      <label class="edu-field-label">{t('videos.file')}
         <input
           class="edu-field"
           type="file"
@@ -171,49 +173,53 @@
       {#if file}
         <p class="muted-note">{file.name} · {(file.size / (1024 * 1024)).toFixed(1)} MB</p>
       {/if}
-      <label class="edu-field-label">Deskripsi (opsional)
-        <textarea class="edu-field" rows="2" bind:value={description} placeholder="Ringkasan isi video"></textarea>
+      <label class="edu-field-label">{t('videos.description')}
+        <textarea class="edu-field" rows="2" bind:value={description} placeholder={t('videos.description_ph')}></textarea>
       </label>
       <div class="form-actions">
         <button type="button" class="edu-btn-primary" disabled={busy} onclick={() => void upload()}>
-          {busy ? 'Mengunggah…' : 'Unggah & Proses Video'}
+          {busy ? t('videos.uploading') : t('videos.upload')}
         </button>
       </div>
     </div>
 
-    <h2 class="page-section">Daftar Video</h2>
+    <h2 class="page-section">{t('videos.list')}</h2>
     {#if !loaded}
       <div class="list-gap"><div class="edu-skeleton" style="height:180px"></div></div>
     {:else if items.length === 0}
-      <div class="page-pad-x"><EmptyState title="Belum ada video" body="Video pembelajaran yang diunggah akan tampil di sini." icon="M10 8.5v7l6-3.5-6-3.5ZM21 8H3v8h18V8Z" /></div>
+      <div class="page-pad-x"><EmptyState title={t('videos.empty_title')} body={t('videos.empty_body')} icon="M10 8.5v7l6-3.5-6-3.5ZM21 8H3v8h18V8Z" /></div>
     {:else}
       <div class="list-gap">
         {#each items as v (v.id)}
           <div class="dash-card dash-card-plain">
-            {#if v.thumbnailUrl}
+            {#if v.status === 'ready'}
+              <VideoPlayer
+                src={v.embedUrl}
+                title={v.title}
+                poster={v.thumbnailUrl}
+                labels={{ play: t('videos.play'), close: t('videos.close'), openExternal: t('videos.open_external') }}
+              />
+            {:else if v.thumbnailUrl}
               <img src={v.thumbnailUrl} alt={`Thumbnail ${v.title}`} style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px" loading="lazy" />
             {:else}
               <div style="width:100%;aspect-ratio:16/9;border-radius:12px;background:var(--edu-card-alt, #1c1c22);display:flex;align-items:center;justify-content:center;color:var(--edu-ink-soft, #9a9aa5);font-size:13px">
-                {v.status === 'processing' ? 'Sedang diproses…' : 'Belum ada thumbnail'}
+                {v.status === 'processing' ? t('videos.processing') : t('videos.no_thumbnail')}
               </div>
             {/if}
             <div class="dash-card-head" style="margin-top:10px">
               <span class="dash-card-title">{v.title}</span>
-              {#if v.status === 'ready'}<span class="dash-chip dash-chip-success">Siap</span>
-              {:else if v.status === 'processing'}<span class="dash-chip dash-chip-neutral">Transcode…</span>
-              {:else}<span class="dash-chip dash-chip-warn">Gagal</span>{/if}
+              {#if v.status === 'ready'}<span class="dash-chip dash-chip-success">{t('videos.status_ready')}</span>
+              {:else if v.status === 'processing'}<span class="dash-chip dash-chip-neutral">{t('videos.status_processing')}</span>
+              {:else}<span class="dash-chip dash-chip-warn">{t('videos.status_failed')}</span>{/if}
             </div>
             <p class="muted-note">
               {className(v.classId)} · {durationLabel(v.durationSeconds)} · {fmtFileSize(v.sizeBytes)}
-              {#if v.status === 'ready'} · {v.segmentsCount} part × {v.segmentSeconds} dtk · {v.renditions.length} resolusi{/if}
+              {#if v.status === 'ready'} · {t('videos.parts', { count: v.segmentsCount, seconds: v.segmentSeconds, renditions: v.renditions.length })}{/if}
             </p>
             {#if v.description}<p class="muted-note">{v.description}</p>{/if}
             {#if v.status === 'failed' && v.errorMessage}<p class="muted-note" role="alert">{v.errorMessage}</p>{/if}
             <div class="dash-card-meta">
               <span class="dash-meta-item">{fmtDateTime(v.createdAt, '')}</span>
-              {#if v.status === 'ready'}
-                <a class="dash-meta-item" href={v.embedUrl} target="_blank" rel="noopener noreferrer">Tonton</a>
-              {/if}
             </div>
           </div>
         {/each}

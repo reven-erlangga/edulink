@@ -39,6 +39,12 @@ async def login(sub: str, email: str, password: str = "demo-password") -> str:
 
 @pytest.mark.asyncio
 async def test_chat_membership_isolation_negative():
+    _pl = create_engine(settings().migration_url_platform)
+    with _pl.connect() as _c:
+        _has = _c.execute(s("SELECT 1 FROM tenants WHERE subdomain='yadika'")).scalar()
+    _pl.dispose()
+    if not _has:
+        pytest.skip("tenant yadika belum ter-provision di DB ini (dibuat manual via Laravel PC-1)")
     gtok = await login("yadika", "guru@yadika.sch.id")
     stok = await login("yadika", "siswa@yadika.sch.id")
     ptok = await login("yadika", "ortu@yadika.sch.id")

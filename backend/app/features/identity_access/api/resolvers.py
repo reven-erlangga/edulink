@@ -266,6 +266,18 @@ class IdentityMutation:
             )
         except AuthError as e:
             raise _auth_error(e) from e
+        try:
+            from app.services.product_events import emit as _emit_event
+
+            claims = auth_service.verify_access(pair.access_token)
+            await _emit_event(
+                "auth.login",
+                organization_id=claims.get("org") or claims.get("organization_id"),
+                user_id=claims.get("sub"),
+                properties={"subdomain": args.subdomain},
+            )
+        except Exception:  # noqa: BLE001 — metrik tidak boleh menggagalkan login
+            pass
         return AuthPayload(access_token=pair.access_token, refresh_token=pair.refresh_token)
 
     @strawberry.mutation

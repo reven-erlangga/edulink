@@ -59,6 +59,8 @@ class ImportPreviewResult:
     errors: list[ImportPreviewRowType]
     missing_columns: list[str]
     unmapped: list[str]
+    """Baris valid (JSON) — dipakai form confirm; kosong untuk preview CSV lama bila tak diisi."""
+    valid_rows_json: str = "[]"
 
 
 @strawberry.type

@@ -103,11 +103,14 @@ export async function resolveTenantFromHost(slug: string): Promise<TenantSummary
   try {
     const { gql } = await import('./gql/server');
     const res = await gql<{
-      tenantBySubdomain: { id: string; slug: string; name: string; status: string } | null;
-    }>(`query($s: String!) { tenantBySubdomain(subdomain: $s) { id slug name status } }`, { s: slug });
+      tenantBySubdomain: { id: string; slug: string; name: string; status: string; logoUrl?: string | null } | null;
+    }>(`query($s: String!) { tenantBySubdomain(subdomain: $s) { id slug name status logoUrl } }`, { s: slug });
     const t = res.data?.tenantBySubdomain;
     if (t && t.status === 'active') {
-      result = { id: t.id, slug: t.slug, name: t.name, status: 'active', branding: {} };
+      result = {
+        id: t.id, slug: t.slug, name: t.name, status: 'active',
+        branding: t.logoUrl ? { logoUrl: t.logoUrl } : {},
+      };
     }
   } catch {
     if (slug === DEMO_TENANT_SLUG) result = DEMO_FALLBACK;

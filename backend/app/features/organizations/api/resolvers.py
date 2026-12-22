@@ -70,15 +70,21 @@ class OrganizationsQuery:
         except Exception:
             return None
         name = slug
+        logo_url: str | None = None
         try:
             engine = router.acquire_by_row(row)
             async with pinned_session(engine, row.id, set()) as conn:
                 org_name = await org_repo.fetch_organization_name(conn, str(row.id))
                 if org_name:
                     name = org_name
+                branding = await org_repo.fetch_organization_branding(conn, str(row.id))
+                raw_logo = branding.get("logo_url")
+                logo_url = str(raw_logo) if raw_logo else None
         except Exception:
             pass
-        return TenantSummaryType(id=strawberry.ID(str(row.id)), slug=row.subdomain, name=name, status=row.status)
+        return TenantSummaryType(
+            id=strawberry.ID(str(row.id)), slug=row.subdomain, name=name, status=row.status, logo_url=logo_url
+        )
 
 
     @strawberry.field
@@ -96,6 +102,27 @@ class OrganizationsQuery:
 @strawberry.type
 class OrganizationsMutation:
     @strawberry.mutation
+    async def update_organization_branding(self, info: "strawberry.Info", logo_url: str) -> bool:
+        """Simpan logo yayasan (URL hasil /uploads/logo) ke branding organisasi."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.ORG_CONFIG_UPDATE)
+        url = (logo_url or "").strip()
+        if not url or len(url) > 2048 or not url.startswith(("http://", "https://")):
+            raise GraphQLError("logo_url harus URL http(s) yang valid", extensions={"code": "BAD_REQUEST"})
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            await org_repo.update_organization_logo(conn, str(access.organization_id), url)
+            await conn.commit()
+        from app.domains.tenant.services import audit as _audit
+
+        _audit.audit(
+            action="organization.branding.update", actor_user_id=access.user_id,
+            organization_id=access.organization_id, entity_type="organizations",
+            entity_id=access.organization_id, after={"logo_url": url},
+        )
+        return True
+
+    @strawberry.mutation
     async def create_school(self, info: "strawberry.Info", name: str, code: str) -> SchoolType:
         """Wizard B (inti) — guard `org.school.create` (org-level role)."""
         ctx: TenantContext = info.context
@@ -108,4 +135,12 @@ class OrganizationsMutation:
             )
         except ValueError as ve:
             raise GraphQLError(str(ve), extensions={"code": "CONFLICT"}) from ve
+        from app.services.product_events import emit as _emit_event
+
+        await _emit_event(
+            "school.created",
+            organization_id=access.organization_id,
+            user_id=access.user_id,
+            properties={"school_id": str(school_id)},
+        )
         return SchoolType(id=strawberry.ID(str(school_id)), name=name, code=code)

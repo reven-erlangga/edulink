@@ -8,6 +8,7 @@
   import { tabLink } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
   import { getClasses, type ClassItem } from '../lib/data';
+  import { t } from '../lib/i18n.svelte';
 
   interface Assessment { id: string; title: string; maxScore: number }
 
@@ -89,24 +90,24 @@
 </script>
 
 <Page>
-  <PageHeader title="Nilai" subtitle="Dashboard nilai tiap kelas" notifyHref="/notifications" />
+  <PageHeader title={t('grades.title')} subtitle={t('grades.subtitle')} notifyHref="/notifications" />
 
   <div style="padding-bottom:132px">
     <div class="form-actions page-actions">
-      <a class="prevent-router edu-btn-outline" href="/grades/new" onclick={(e: Event) => tabLink(e, '/grades/new')}>+ Buat penilaian</a>
-      <a class="prevent-router edu-btn-outline" href="/analytics" onclick={(e: Event) => tabLink(e, '/analytics')}>Analitik nilai</a>
+      <a class="prevent-router edu-btn-outline" href="/grades/new" onclick={(e: Event) => tabLink(e, '/grades/new')}>{t('grades.create')}</a>
+      <a class="prevent-router edu-btn-outline" href="/analytics" onclick={(e: Event) => tabLink(e, '/analytics')}>{t('grades.analytics')}</a>
     </div>
-    <h2 class="page-section">Pilih Kelas</h2>
+    <h2 class="page-section">{t('grades.pick_class')}</h2>
 
     {#if !loaded}
-      <div class="dash-list" style="margin:0 16px" aria-busy="true" aria-label="Memuat kelas">
+      <div class="dash-list" style="margin:0 16px" aria-busy="true" aria-label={t('grades.loading')}>
         <div class="edu-skeleton" style="height:92px"></div>
         <div class="edu-skeleton" style="height:92px"></div>
       </div>
     {:else if failed}
-      <LoadError message="Data nilai belum bisa dimuat. Periksa koneksi lalu coba lagi." onRetry={load} />
+      <LoadError message={t('grades.err_load')} onRetry={load} />
     {:else if summaries.length === 0}
-      <div class="page-pad-x"><EmptyState title="Belum ada kelas" body="Kelas yang Anda ajar akan tampil di sini." icon="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5" /></div>
+      <div class="page-pad-x"><EmptyState title={t('grades.empty_title')} body={t('grades.empty_body')} icon="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5" /></div>
     {:else}
       <div class="dash-list" style="margin:0 16px">
         {#each summaries as s (s.id)}
@@ -114,15 +115,15 @@
             <div class="dash-card-head">
               <span class="dash-card-title">{s.name}</span>
               <span class={`dash-chip ${s.avg === null ? 'dash-chip-warn' : 'dash-chip-success'}`}>
-                {s.avg === null ? 'Belum ada nilai' : `Rata-rata ${s.avg.toFixed(1)}`}
+                {s.avg === null ? t('grades.no_scores') : t('grades.avg', { avg: s.avg.toFixed(1) })}
               </span>
             </div>
             <div class="dash-card-meta">
-              <span class="dash-meta-item">{s.students} siswa</span>
-              <span class="dash-meta-item">{s.assessments} penilaian</span>
-              <span class="dash-meta-item">{s.filled} dari {s.total} nilai terisi</span>
+              <span class="dash-meta-item">{t('grades.students', { count: s.students })}</span>
+              <span class="dash-meta-item">{t('grades.assessments', { count: s.assessments })}</span>
+              <span class="dash-meta-item">{t('grades.filled', { filled: s.filled, total: s.total })}</span>
             </div>
-            <Progressbar progress={pct(s)} style="margin-top:10px" aria-label={`Progres nilai ${s.name}`} />
+            <Progressbar progress={pct(s)} style="margin-top:10px" aria-label={t('grades.progress_label', { name: s.name })} />
           </a>
         {/each}
       </div>

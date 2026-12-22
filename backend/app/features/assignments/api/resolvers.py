@@ -129,6 +129,7 @@ class AssignmentsQuery:
                 due_at=r[5].isoformat() if r[5] else None,
                 max_score=float(r[6]),
                 status=r[7],
+                attachment_url=r[8],
             )
             for r in rows
         ]
@@ -297,10 +298,13 @@ class AssignmentsMutation:
         subject_id: strawberry.ID | None = None,
         due_at: str | None = None,
         max_score: float = 100.0,
+        attachment_url: str | None = None,
     ) -> AssignmentGql:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.GRADE_WRITE)
+        if attachment_url and (".." in attachment_url or "/materials/" not in attachment_url):
+            raise GraphQLError("Lampiran tugas tidak valid", extensions={"code": "BAD_REQUEST"})
         aid = uuid.uuid4()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             cls = await repo.fetch_class_school_id(conn, str(class_id))
@@ -314,6 +318,7 @@ class AssignmentsMutation:
                 str(subject_id) if subject_id else None, str(access.user_id),
                 title, description,
                 datetime.fromisoformat(due_at) if due_at else None, max_score,
+                attachment_url,
             )
             # Notifikasi nyata ke siswa kelas yang punya akun.
             push_subs: list[dict[str, Any]] = []
@@ -337,6 +342,7 @@ class AssignmentsMutation:
             due_at=due_at,
             max_score=max_score,
             status="published",
+            attachment_url=attachment_url,
         )
     @strawberry.mutation
     async def submit_assignment(

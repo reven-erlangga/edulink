@@ -6,6 +6,9 @@
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
   import {
     ApiError,
+    canRetry,
+    examAnswerQueue,
+    retryBackoffMs,
     exitExamFullscreen,
     getExamAttempt,
     getExamAttemptStatus,
@@ -48,7 +51,7 @@
   let showSubmitConfirm = $state(false);
   let currentIndex = $state(0);
   let selected = $state<Record<string, string | null>>({});
-  let saveState = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  let saveState = $state<'idle' | 'saving' | 'saved' | 'error' | 'queued'>('idle');
   let saveError = $state('');
   let remaining = $state(0);
   let serverOffsetMs = $state(0);
@@ -368,14 +371,47 @@
       saveState = 'saved';
     } catch (e) {
       if (disposed) return;
-      saveState = 'error';
-      saveError = examError(e);
+      // Offline/gagal jaringan: jawaban tetap tersimpan di perangkat (antrean),
+      // dikirim ulang otomatis saat online — tidak hilang.
+      try {
+        await examAnswerQueue.putForQuestion({
+          id: crypto.randomUUID(), kind: 'exam_answer',
+          attemptId: attempt.id, questionId: qid, optionId,
+          submittedAt: Date.now(), attempts: 0,
+        });
+        saveState = 'queued';
+        saveError = t('exam.answer_queued');
+      } catch {
+        saveState = 'error';
+        saveError = examError(e);
+      }
     }
+  }
+
+  /** Kirim jawaban antrean offline attempt ini (best-effort; dipanggil saat online & sebelum submit). */
+  async function flushQueuedAnswers(attemptId: string): Promise<number> {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return 0;
+    const items = (await examAnswerQueue.list().catch(() => [])).filter((i) => i.attemptId === attemptId);
+    let synced = 0;
+    for (const item of items) {
+      if (!canRetry(item)) continue;
+      try {
+        const res = await saveExamAnswer(item.attemptId, item.questionId, item.optionId);
+        await examAnswerQueue.remove(item.id);
+        synced++;
+        if (res.status !== 'in_progress' || res.autoSubmitted) { finishWithStatus(res); break; }
+      } catch {
+        const attempts = item.attempts + 1;
+        await examAnswerQueue.add({ ...item, attempts, lastError: 'Gagal terkirim', nextAttemptAt: Date.now() + retryBackoffMs(attempts) }).catch(() => {});
+      }
+    }
+    return synced;
   }
 
   async function syncStatus(): Promise<void> {
     if (!attempt || phase !== 'taking' || syncBusy || submitting) return;
     syncBusy = true;
+    await flushQueuedAnswers(attempt.id).catch(() => 0);
     try {
       const st = await getExamAttemptStatus(attempt.id);
       if (disposed) return;
@@ -400,6 +436,7 @@
     submitting = true;
     errorMsg = '';
     try {
+      await flushQueuedAnswers(attempt.id).catch(() => 0);
       const st = await submitExamAttempt(attempt.id);
       if (disposed) return;
       finishWithStatus(st);
@@ -428,8 +465,17 @@
     return q?.options.find((o) => o.id === optionId)?.label ?? '—';
   }
 
-  onMount(() => void load());
+  function onOnlineEvent(): void {
+    if (attempt && phase === 'taking') {
+      void flushQueuedAnswers(attempt.id).then(() => void syncStatus());
+    }
+  }
+  onMount(() => {
+    window.addEventListener('online', onOnlineEvent);
+    void load();
+  });
   onDestroy(() => {
+    window.removeEventListener('online', onOnlineEvent);
     disposed = true;
     clearTimers();
     stopProctor();
@@ -469,6 +515,8 @@
       {/if}
       {#if saveState === 'error' && saveError}
         <div class="edu-banner edu-banner-error exam-inline-banner" role="alert"><span class="edu-banner-dot" aria-hidden="true"></span><span>{saveError}</span></div>
+      {:else if saveState === 'queued'}
+        <div class="edu-banner exam-inline-banner" role="status"><span class="edu-banner-dot" aria-hidden="true"></span><span>{t('exam.answer_queued')}</span></div>
       {/if}
 
       <div class="exam-progress" aria-hidden="true"><span style={`width:${progressPct}%`}></span></div>

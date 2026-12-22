@@ -8,6 +8,7 @@
   import { tabLink } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
   import { getClasses, getDefaultPassingGrade, getRoster, type RosterItem } from '../lib/data';
+  import { t } from '../lib/i18n.svelte';
 
   interface Props { classId?: string }
   let { classId = '' }: Props = $props();
@@ -16,7 +17,7 @@
 
   const PAGE_SIZE = 3;
 
-  let className = $state('Nilai Kelas');
+  let className = $state(t('gradeclass.title_fallback'));
   let assessments = $state<Assessment[]>([]);
   let assessmentId = $state('');
   let roster = $state<RosterItem[]>([]);
@@ -68,7 +69,7 @@
         getDefaultPassingGrade(kkm),
       ]);
       kkm = passing;
-      className = classes.find((c) => c.id === classId)?.name ?? 'Nilai Kelas';
+      className = classes.find((c) => c.id === classId)?.name ?? t('gradeclass.title_fallback');
       await loadAssessments();
       assessmentId = assessments[0]?.id ?? '';
       roster = await getRoster(classId);
@@ -112,7 +113,7 @@
     try {
       await loadGrades();
     } catch {
-      msg = 'Nilai penilaian ini belum bisa dimuat.';
+      msg = t('gradeclass.err_grades');
       msgKind = 'err';
     }
   }
@@ -132,10 +133,10 @@
       assessmentId = res.createRemedial.id;
       visibleCount = PAGE_SIZE;
       await loadGrades();
-      msg = `Remedial "${res.createRemedial.title ?? ''}" dibuat. Isi nilai remedial di bawah.`;
+      msg = t('gradeclass.notice_remedial', { title: res.createRemedial.title ?? '' });
       msgKind = 'ok';
     } catch (e) {
-      msg = e instanceof Error ? e.message : 'Gagal membuat remedial (mungkin kuota mapel sudah penuh).';
+      msg = e instanceof Error ? e.message : t('gradeclass.err_remedial');
       msgKind = 'err';
     }
     creatingRemedial = false;
@@ -143,11 +144,11 @@
 </script>
 
 <Page>
-  <PageHeader title={className} subtitle="Status penilaian siswa" backHref="/grades" />
+  <PageHeader title={className} subtitle={t('gradeclass.subtitle')} backHref="/grades" />
 
   <div style="padding-bottom:132px">
     {#if failed}
-      <LoadError message="Data kelas belum bisa dimuat. Periksa koneksi lalu coba lagi." onRetry={load} />
+      <LoadError message={t('gradeclass.err_load')} onRetry={load} />
     {/if}
 
     {#if msg}
@@ -157,15 +158,15 @@
     {/if}
 
     {#if !loaded}
-      <div class="dash-list" style="margin:16px" aria-busy="true" aria-label="Memuat siswa">
+      <div class="dash-list" style="margin:16px" aria-busy="true" aria-label={t('gradeclass.loading')}>
         <div class="edu-skeleton" style="height:92px"></div>
         <div class="edu-skeleton" style="height:76px"></div>
         <div class="edu-skeleton" style="height:76px"></div>
       </div>
     {:else if !failed && assessments.length === 0}
       <div class="page-pad-x">
-        <EmptyState title="Belum ada penilaian" body="Buat penilaian dulu untuk melihat status nilai siswa di kelas ini." icon="M4 20V11M10 20V5M16 20v-7M21 20H3" />
-        <a class="prevent-router edu-btn-outline" style="margin-top:8px" href={`/grades/new`} onclick={(e: Event) => tabLink(e, '/grades/new')}>+ Buat penilaian</a>
+        <EmptyState title={t('gradeclass.empty_title')} body={t('gradeclass.empty_body')} icon="M4 20V11M10 20V5M16 20v-7M21 20H3" />
+        <a class="prevent-router edu-btn-outline" style="margin-top:8px" href={`/grades/new`} onclick={(e: Event) => tabLink(e, '/grades/new')}>{t('gradeclass.create')}</a>
       </div>
     {:else if assessments.length > 0}
       {#if assessments.length > 1}
@@ -182,32 +183,32 @@
         </div>
       {/if}
 
-      <section class="grade-summary" aria-label="Progres penilaian">
+      <section class="grade-summary" aria-label={t('gradeclass.progress_label')}>
         <div class="grade-summary-head">
-          <span>{current?.title ?? 'Penilaian'}</span>
-          <strong>{gradedCount}/{roster.length} siswa</strong>
+          <span>{current?.title ?? t('gradeclass.assessment_fallback')}</span>
+          <strong>{t('gradeclass.of_students', { graded: gradedCount, total: roster.length })}</strong>
         </div>
         <Progressbar progress={roster.length ? Math.round((gradedCount / roster.length) * 100) : 0} />
         <p class="grade-summary-sub">
-          KKM {kkm} · Skor maks {maxScore} · {gradedCount} sudah dinilai, {roster.length - gradedCount} belum
+          {t('gradeclass.summary_sub', { kkm, max: maxScore, graded: gradedCount, pending: roster.length - gradedCount })}
         </p>
         <div class="form-actions">
           <a
             class="prevent-router edu-btn-outline"
             href={`/grades/input?classId=${classId}&assessment=${assessmentId}`}
             onclick={(e: Event) => tabLink(e, `/grades/input?classId=${classId}&assessment=${assessmentId}`)}
-          >Isi / ubah nilai</a>
+          >{t('gradeclass.enter_scores')}</a>
           {#if current?.category !== 'remedial' && remedialCount > 0 && gradedCount > 0}
             <button type="button" class="edu-btn-outline" disabled={creatingRemedial} onclick={() => void buatRemedial()}>
-              {creatingRemedial ? 'Membuat…' : `Buat remedial (${remedialCount})`}
+              {creatingRemedial ? t('gradeclass.creating_remedial') : t('gradeclass.create_remedial', { count: remedialCount })}
             </button>
           {/if}
         </div>
       </section>
 
-      <h2 class="page-section">Daftar Siswa</h2>
+      <h2 class="page-section">{t('gradeclass.list')}</h2>
       {#if roster.length === 0}
-        <div class="page-pad-x"><EmptyState title="Roster kosong" body="Belum ada siswa aktif di kelas ini." icon="M16 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm-8 0a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-2.7 0-8 1.3-8 4v3h8v-3c0-1.2.6-2.2 1.6-3-.5-.1-1.1-.1-1.6-.1zm8 0c-2.7 0-8 1.3-8 4v3h16v-3c0-2.7-5.3-4-8-4z" /></div>
+        <div class="page-pad-x"><EmptyState title={t('gradeclass.roster_empty_title')} body={t('gradeclass.roster_empty_body')} icon="M16 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm-8 0a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-2.7 0-8 1.3-8 4v3h8v-3c0-1.2.6-2.2 1.6-3-.5-.1-1.1-.1-1.6-.1zm8 0c-2.7 0-8 1.3-8 4v3h16v-3c0-2.7-5.3-4-8-4z" /></div>
       {:else}
         <div class="grade-student-list">
           {#each visibleRoster as s (s.id)}
@@ -220,23 +221,23 @@
               {#if scores[s.id] !== undefined}
                 <span class="grade-status" data-state={(scores[s.id] as number) < kkm ? 'remedial' : 'graded'}>
                   <strong>{scores[s.id]}<small>/{maxScore}</small></strong>
-                  <small>{(scores[s.id] as number) < kkm ? 'Remedial' : 'Tuntas'}</small>
+                  <small>{(scores[s.id] as number) < kkm ? t('gradeclass.remedial') : t('gradeclass.passed')}</small>
                 </span>
               {:else}
                 <span class="grade-status" data-state="pending">
                   <strong>—</strong>
-                  <small>Belum dinilai</small>
+                  <small>{t('gradeclass.ungraded')}</small>
                 </span>
               {/if}
             </a>
           {/each}
           <div bind:this={sentinel} class="grade-sentinel" aria-live="polite">
             {#if loadingMore}
-              Memuat lebih banyak…
+              {t('gradeclass.loading_more')}
             {:else if visibleCount < roster.length}
-              Gulir untuk memuat siswa berikutnya
+              {t('gradeclass.scroll_more')}
             {:else}
-              Semua siswa sudah ditampilkan ({roster.length})
+              {t('gradeclass.all_shown', { count: roster.length })}
             {/if}
           </div>
         </div>

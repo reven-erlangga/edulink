@@ -36,10 +36,10 @@
     msg = '';
     try {
       await gql(CONFIG as never, `mutation($id: ID!) { revokeSession(sessionId: $id) }`, { id });
-      msg = 'Sesi berhasil dikeluarkan.';
+      msg = t('settings.session_revoked');
       msgKind = 'ok';
     } catch (e) {
-      msg = e instanceof Error ? e.message : 'Gagal mengeluarkan sesi.';
+      msg = e instanceof Error ? e.message : t('settings.err_revoke');
       msgKind = 'err';
     }
     busyId = '';
@@ -51,10 +51,10 @@
     msg = '';
     try {
       await gql(CONFIG as never, `mutation { revokeAllSessions }`);
-      msg = 'Semua sesi berhasil dikeluarkan.';
+      msg = t('settings.all_revoked');
       msgKind = 'ok';
     } catch (e) {
-      msg = e instanceof Error ? e.message : 'Gagal mengeluarkan semua sesi.';
+      msg = e instanceof Error ? e.message : t('settings.err_revoke_all');
       msgKind = 'err';
     }
     busyId = '';
@@ -81,7 +81,7 @@
         <div class="edu-skeleton" style="height:76px"></div>
       </div>
     {:else if sessions.length === 0}
-      <div class="page-pad-x"><EmptyState title={t('settings.no_sessions')} body="Sesi yang masih masuk akan tampil di sini." icon="M6 2h12v20H6zM11 18h2" /></div>
+      <div class="page-pad-x"><EmptyState title={t('settings.no_sessions')} body={t('settings.no_sessions_body')} icon="M6 2h12v20H6zM11 18h2" /></div>
     {:else}
       <div class="list-gap">
         {#each sessions as s (s.id)}

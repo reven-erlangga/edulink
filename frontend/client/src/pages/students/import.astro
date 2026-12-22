@@ -1,7 +1,7 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import { pageStrings } from '@/lib/i18n';
-import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
@@ -31,10 +31,30 @@ if (Astro.request.method === 'POST') {
   posted.academicYearId = String(form.get('academicYearId') || '');
   posted.duplicateMode = String(form.get('duplicateMode') || 'skip');
   const file = form.get('file');
-  const csvText = file instanceof File ? await file.text() : '';
+  const isXlsx = file instanceof File && /\.(xlsx|zip)$/i.test(file.name);
+  const csvText = file instanceof File && !isXlsx ? await file.text() : '';
   posted.filename = file instanceof File ? file.name : '';
   if (!posted.schoolId || !posted.academicYearId) {
     previewErr = STR.errSchoolYear;
+  } else if (isXlsx) {
+    const bytes = new Uint8Array(await (file as File).arrayBuffer());
+    if (bytes.byteLength > 5_000_000) {
+      previewErr = STR.errTooLarge;
+    } else {
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const res = await gql<{ previewStudentImportFile: { total: number; valid: number; errors: PreviewRow[]; missingColumns: string[]; unmapped: string[]; validRowsJson: string } }>(
+        `mutation($f: String!, $n: String) { previewStudentImportFile(fileBase64: $f, filename: $n) { total valid errors { row ok reasons } missingColumns unmapped validRowsJson } }`,
+        { f: btoa(bin), n: posted.filename }, accessToken,
+      );
+      if (res.errors?.length) {
+        previewErr = res.errors[0]?.extensions?.code ?? STR.previewFailed;
+      } else if (res.data?.previewStudentImportFile) {
+        const p = res.data.previewStudentImportFile;
+        preview = { total: p.total, valid: p.valid, errors: p.errors, missing: p.missingColumns, unmapped: p.unmapped };
+        validPayload = p.validRowsJson;
+      }
+    }
   } else if (!csvText.trim()) {
     previewErr = STR.errEmptyCsv;
   } else if (csvText.length > 2_000_000) {
@@ -83,7 +103,7 @@ const err = Astro.url.searchParams.get('error') ?? '';
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.csvFile}</label>
-        <input type="file" name="file" accept=".csv,text/csv" required class="mt-1 w-full text-sm focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <input type="file" name="file" accept=".csv,.xlsx,.zip,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip" required class="mt-1 w-full text-sm focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.duplicateLabel}</label>

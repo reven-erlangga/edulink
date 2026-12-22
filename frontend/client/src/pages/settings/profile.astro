@@ -6,8 +6,8 @@
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import { pageStrings } from '@/lib/i18n';
-import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import ProfileTabs from '@/components/ProfileTabs.svelte';
+import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
+import ProfileTabs from '@edulink/ui/organisms/profile-tabs/ProfileTabs.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE, SD_COOKIE } from '@/lib/gql/server';
 
@@ -181,7 +181,7 @@ const initialTab = availableTabs.includes(tabParam) ? tabParam : 'account';
       permissionCount={me.permissions.length}
       schools={canSchool ? schools : null}
       students={canStudents ? students : null}
-      locale={locale}
+      strings={pageStrings(locale, 'comp-profile-tabs')}
       client:visible
     />
   </div>

@@ -1,8 +1,8 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import { pageStrings } from '@/lib/i18n';
-import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import AttendanceOfflineQueue from '@/components/AttendanceOfflineQueue.svelte';
+import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
+import AttendanceOfflineQueue from '@edulink/ui/organisms/attendance-offline-queue/AttendanceOfflineQueue.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
@@ -106,7 +106,7 @@ const today = new Date().toISOString().slice(0, 10);
           </div>
           {students.length > 0 && <button class="mt-3 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.submitAttendance}</button>}
         </form>
-        {sessionSchoolId && <AttendanceOfflineQueue sessionId={session.id} schoolId={sessionSchoolId} locale={locale} client:idle />}
+        {sessionSchoolId && <AttendanceOfflineQueue sessionId={session.id} schoolId={sessionSchoolId} strings={pageStrings(locale, 'comp-attendance-offline-queue')} client:idle />}
       </section>
     )}
 

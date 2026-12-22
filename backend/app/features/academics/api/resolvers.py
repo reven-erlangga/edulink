@@ -19,14 +19,35 @@ from app.features.academics.api.types import (
     AcademicYearType,
     ClassDetailType,
     ClassType,
+    CurriculumType,
     EnrollmentType,
     SemesterType,
     SubjectType,
     TimetableSlotType,
 )
 from app.features.academics.infrastructure import repository as academics_repo
+from app.features.academics.period_service import CURRICULUM_SEED, semester_bounds, shifted_periods
 from app.shared.context import TenantContext
 from app.shared.graphql_ids import gid, gid_opt
+
+
+def _d(v: Any) -> str | None:
+    return v.isoformat() if v is not None else None
+
+
+def _ay_type(r: dict[str, Any]) -> AcademicYearType:
+    return AcademicYearType(id=gid(r["id"]), name=r["name"], is_active=bool(r["is_active"]),
+                            start_date=_d(r.get("start_date")), end_date=_d(r.get("end_date")),
+                            curriculum_code=r.get("curriculum_code"))
+
+
+def _parse_date(s: str, field: str) -> Any:
+    from datetime import date as _date
+
+    try:
+        return _date.fromisoformat(s.strip())
+    except ValueError:
+        raise GraphQLError(f"{field} harus format YYYY-MM-DD", extensions={"code": "BAD_REQUEST"}) from None
 
 
 @strawberry.type
@@ -74,7 +95,7 @@ class AcademicsQuery:
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await academics_repo.fetch_semesters(conn, str(academic_year_id))
-        return [SemesterType(id=gid(r["id"]), academic_year_id=gid(r["academic_year_id"]), name=r["name"], is_active=bool(r["is_active"])) for r in rows]
+        return [SemesterType(id=gid(r["id"]), academic_year_id=gid(r["academic_year_id"]), name=r["name"], is_active=bool(r["is_active"]), start_date=_d(r.get("start_date")), end_date=_d(r.get("end_date"))) for r in rows]
 
 
     @strawberry.field
@@ -117,7 +138,21 @@ class AcademicsQuery:
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await academics_repo.fetch_academic_years(conn)
-        return [AcademicYearType(id=gid(r["id"]), name=r["name"], is_active=bool(r["is_active"])) for r in rows]
+        return [_ay_type(r) for r in rows]
+
+
+    @strawberry.field
+    async def curricula(self, info: "strawberry.Info") -> list[CurriculumType]:
+        """Katalog kurikulum (K13/Merdeka per jenjang) — owner seed idempoten bila kosong."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.CLASS_READ)
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            await academics_repo.seed_curricula(conn, [dict(r) for r in CURRICULUM_SEED])
+            await conn.commit()
+            rows = await academics_repo.fetch_curricula(conn)
+        return [CurriculumType(code=r["code"], name=r["name"], description=r.get("description"), is_active=bool(r["is_active"])) for r in rows]
 
 
     @strawberry.field
@@ -293,8 +328,135 @@ class AcademicsMutation:
 
 
     @strawberry.mutation
-    async def set_active_academic_year(self, info: "strawberry.Info", academic_year_id: strawberry.ID) -> bool:
-        """Aktifkan 1 tahun ajaran per sekolah (yang lain otomatis nonaktif)."""
+    async def create_academic_year_period(
+        self, info: "strawberry.Info", start_date: str, end_date: str, curriculum_code: str,
+        school_id: strawberry.ID | None = None, auto_years: int = 1, make_active: bool = False,
+    ) -> list[AcademicYearType]:
+        """Buat periode (mis. 2025-07-01 → 2026-06-30) + semester Ganjil/Genap otomatis.
+
+        `auto_years` membuat tahun-tahun berikutnya dengan pola tanggal sama (+1 tahun).
+        Abnormal: rentang tak normal, kurikulum tak dikenal/nonaktif, nama duplikat,
+        atau periode tumpang-tindih dengan tahun ajaran lain di sekolah yang sama →
+        seluruhnya ditolak (transaksi, tidak ada yang setengah jadi).
+        """
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.CLASS_MANAGE)
+        start, end = _parse_date(start_date, "start_date"), _parse_date(end_date, "end_date")
+        try:
+            periods = shifted_periods(start, end, auto_years)
+        except ValueError as exc:
+            raise GraphQLError(str(exc), extensions={"code": "BAD_REQUEST"}) from exc
+        engine = ctx.db
+        created: list[AcademicYearType] = []
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            await academics_repo.seed_curricula(conn, [dict(r) for r in CURRICULUM_SEED])
+            if not await academics_repo.fetch_curriculum_active(conn, curriculum_code):
+                raise GraphQLError(f"kurikulum '{curriculum_code}' tidak ditemukan/nonaktif", extensions={"code": "BAD_REQUEST"})
+            school = str(school_id) if school_id else (str(sorted(access.accessible_schools)[0]) if access.accessible_schools else None)
+            if school is None or uuid.UUID(school) not in access.accessible_schools:
+                raise GraphQLError("sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"})
+            for i, (name, s, end_d) in enumerate(periods):
+                if await academics_repo.fetch_ay_name_exists(conn, school, name):
+                    raise GraphQLError(f"tahun ajaran '{name}' sudah ada di sekolah ini", extensions={"code": "CONFLICT"})
+                clash = await academics_repo.fetch_overlapping_ay_name(conn, school, s, end_d)
+                if clash:
+                    raise GraphQLError(f"periode {name} tumpang-tindih dengan '{clash}'", extensions={"code": "CONFLICT"})
+                ay_id = uuid.uuid4()
+                active = bool(make_active and i == 0)
+                if active:
+                    await academics_repo.deactivate_academic_years_for_school(conn, school)
+                await academics_repo.insert_academic_year_period(conn, ay_id, school, name, s, end_d, curriculum_code, active)
+                for j, (sname, ss, se) in enumerate(semester_bounds(s, end_d)):
+                    await academics_repo.insert_semester_period(conn, uuid.uuid4(), str(ay_id), sname, ss, se, active and j == 0)
+                created.append(AcademicYearType(id=gid(ay_id), name=name, is_active=active,
+                                                start_date=s.isoformat(), end_date=end_d.isoformat(), curriculum_code=curriculum_code))
+            await conn.commit()
+        from app.domains.tenant.services import audit as tenant_audit
+
+        tenant_audit.audit(action="academic_year.period.create", actor_user_id=access.user_id,
+                           organization_id=access.organization_id, entity_type="academic_years",
+                           entity_id=uuid.UUID(created[0].id) if created else None,
+                           after={"curriculum": curriculum_code, "auto_years": auto_years, "years": [c.name for c in created]})
+        return created
+
+
+    @strawberry.mutation
+    async def update_academic_year_period(
+        self, info: "strawberry.Info", academic_year_id: strawberry.ID, start_date: str, end_date: str,
+        curriculum_code: str | None = None, force: bool = False,
+    ) -> AcademicYearType:
+        """Ubah periode/kurikulum tahun ajaran — kondisi abnormal dijaga di sini.
+
+        Ganti periode di tengah jalan mengganggu: enrollment aktif, kelas, absensi &
+        nilai mengikat ke tahun ini. Maka bila tahun ini AKTIF, atau berisi enrollment/
+        kelas, atau hari ini berada di dalamnya → ditolak kecuali `force=true`
+        (konfirmasi sadar di UI). Dengan force: batas semester Ganjil/Genap ikut
+        dihitung ulang dari rentang baru, nama tahun TIDAK berubah (riwayat aman),
+        dan aksi tercatat di audit. Tumpang-tindih dengan tahun lain selalu ditolak.
+        """
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.CLASS_MANAGE)
+        start, end = _parse_date(start_date, "start_date"), _parse_date(end_date, "end_date")
+        try:
+            shifted_periods(start, end, 1)
+        except ValueError as exc:
+            raise GraphQLError(str(exc), extensions={"code": "BAD_REQUEST"}) from exc
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            row = await academics_repo.fetch_academic_year_row(conn, str(academic_year_id))
+            if row is None or uuid.UUID(str(row["school_id"])) not in access.accessible_schools:
+                raise GraphQLError("tahun ajaran tidak ditemukan/out-of-scope", extensions={"code": "NOT_FOUND"})
+            if curriculum_code and not await academics_repo.fetch_curriculum_active(conn, curriculum_code):
+                raise GraphQLError(f"kurikulum '{curriculum_code}' tidak ditemukan/nonaktif", extensions={"code": "BAD_REQUEST"})
+            clash = await academics_repo.fetch_overlapping_ay_name(conn, str(row["school_id"]), start, end, exclude_id=str(academic_year_id))
+            if clash:
+                raise GraphQLError(f"periode baru tumpang-tindih dengan '{clash}'", extensions={"code": "CONFLICT"})
+            impact = await academics_repo.fetch_period_impact(conn, str(academic_year_id))
+            from datetime import date as _date
+
+            today = _date.today()
+            in_period = bool(row.get("start_date") and row.get("end_date") and row["start_date"] <= today <= row["end_date"])
+            disruptive = bool(row["is_active"] or impact["enrollments"] or impact["classes"] or in_period)
+            if disruptive and not force:
+                raise GraphQLError(
+                    f"ganti periode berisiko: tahun '{row['name']}' "
+                    f"{'aktif, ' if row['is_active'] else ''}berisi {impact['enrollments']} enrollment & {impact['classes']} kelas"
+                    f"{', dan hari ini di dalam periodenya' if in_period else ''} — centang konfirmasi paksa bila memang disengaja",
+                    extensions={"code": "PRECONDITION_FAILED"})
+            await academics_repo.update_academic_year_period(conn, str(academic_year_id), start, end, curriculum_code)
+            for sname, ss, se in semester_bounds(start, end):
+                await academics_repo.update_semester_bounds(conn, str(academic_year_id), sname, ss, se)
+            if force and disruptive:
+                recipients = await academics_repo.fetch_period_recipient_user_ids(conn, [str(academic_year_id)])
+                await academics_repo.insert_period_notifications(
+                    conn, recipients, str(access.organization_id), str(row["school_id"]),
+                    "Periode pembelajaran berubah",
+                    f"Periode tahun ajaran {row['name']} diubah menjadi {start.isoformat()} – {end.isoformat()} "
+                    "oleh sekolah. Jadwal dan semester terkait ikut menyesuaikan.")
+            await conn.commit()
+            result = AcademicYearType(id=gid(row["id"]), name=row["name"], is_active=bool(row["is_active"]),
+                                      start_date=start.isoformat(), end_date=end.isoformat(),
+                                      curriculum_code=curriculum_code or row.get("curriculum_code"))
+        from app.domains.tenant.services import audit as tenant_audit
+
+        tenant_audit.audit(action="academic_year.period.update", actor_user_id=access.user_id,
+                           organization_id=access.organization_id, entity_type="academic_years",
+                           entity_id=uuid.UUID(str(academic_year_id)),
+                           after={"start": start.isoformat(), "end": end.isoformat(), "force": force, "impact": impact})
+        return result
+
+
+    @strawberry.mutation
+    async def set_active_academic_year(
+        self, info: "strawberry.Info", academic_year_id: strawberry.ID, force: bool = False,
+    ) -> bool:
+        """Aktifkan 1 tahun ajaran per sekolah (yang lain otomatis nonaktif).
+
+        Abnormal: mengaktifkan tahun lain saat tahun aktif masih berisi enrollment
+        (265 siswa bisa tiba-tiba kehilangan konteks) → ditolak kecuali `force=true`.
+        """
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_MANAGE)
@@ -305,8 +467,25 @@ class AcademicsMutation:
                 raise GraphQLError("tahun ajaran tidak ditemukan", extensions={"code": "NOT_FOUND"})
             if uuid.UUID(str(school_id)) not in access.accessible_schools:
                 raise GraphQLError("di luar scope", extensions={"code": "PERMISSION_DENIED"})
+            current = await academics_repo.fetch_active_ay_for_school(conn, str(school_id))
+            if current and str(current["id"]) != str(academic_year_id) and not force:
+                impact = await academics_repo.fetch_period_impact(conn, str(current["id"]))
+                if impact["enrollments"]:
+                    raise GraphQLError(
+                        f"tahun aktif '{current['name']}' masih berisi {impact['enrollments']} enrollment aktif — "
+                        "aktifkan tahun baru hanya bila transisi memang disengaja (centang konfirmasi paksa)",
+                        extensions={"code": "PRECONDITION_FAILED"})
             await academics_repo.deactivate_academic_years_for_school(conn, str(school_id))
             await academics_repo.activate_academic_year(conn, str(academic_year_id))
+            if force and current and str(current["id"]) != str(academic_year_id):
+                recipients = await academics_repo.fetch_period_recipient_user_ids(
+                    conn, [str(current["id"]), str(academic_year_id)])
+                target = await academics_repo.fetch_academic_year_row(conn, str(academic_year_id))
+                await academics_repo.insert_period_notifications(
+                    conn, recipients, str(access.organization_id), str(school_id),
+                    "Tahun ajaran aktif berubah",
+                    f"Sekolah mengaktifkan tahun ajaran {target['name'] if target else ''} "
+                    f"(sebelumnya {current['name']}). Pastikan kelas dan jadwal Anda sudah sesuai tahun ini.")
             await conn.commit()
         return True
 

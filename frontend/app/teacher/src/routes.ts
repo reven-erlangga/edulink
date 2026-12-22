@@ -30,6 +30,7 @@ import ChatRoomPage from './pages/ChatRoomPage.svelte';
 import TasksPage from './pages/TasksPage.svelte';
 import VideosPage from './pages/VideosPage.svelte';
 import MaterialsPage from './pages/MaterialsPage.svelte';
+import MasterDataPage from './pages/MasterDataPage.svelte';
 
 export const routes: Router.RouteParameters[] = [
   { path: '/', component: HomePage },
@@ -41,6 +42,7 @@ export const routes: Router.RouteParameters[] = [
   { path: '/grades/input', component: GradeInputPage },
   { path: '/grades/:classId', component: GradeClassPage },
   { path: '/classes', component: ClassesPage },
+  { path: '/master-data', component: MasterDataPage },
   { path: '/students/:id', component: StudentPage },
   { path: '/schedule', component: SchedulePage },
   { path: '/schedule/:id', component: ScheduleDetailPage },

@@ -4,7 +4,7 @@
  */
 import '@edulink/ui/styles';
 import { pageStrings } from '@/lib/i18n';
-import VideoPlayer from '@/components/VideoPlayer.svelte';
+import VideoPlayer from '@edulink/ui/organisms/video-player/VideoPlayer.svelte';
 import { BACKEND_ORIGIN } from '@/lib/gql/server';
 
 const id = Astro.params.id ?? '';
@@ -55,7 +55,7 @@ const statusLabel: string =
             poster={meta.thumbnail_url}
             title={meta.title}
             autoplay={false}
-            locale={locale}
+            strings={pageStrings(locale, 'comp-video-player')}
             client:load
           />
         </div>

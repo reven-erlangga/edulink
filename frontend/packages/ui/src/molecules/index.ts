@@ -10,22 +10,24 @@
  * - TIDAK boleh mengandung aturan bisnis.
  */
 
-export { default as TextField } from './TextField.svelte';
-export { default as SearchField } from './SearchField.svelte';
-export { default as SelectMenu } from './SelectMenu.svelte';
-export { default as TabBar } from './TabBar.svelte';
+export { default as TextField } from './text-field/TextField.svelte';
+export { default as SearchField } from './search-field/SearchField.svelte';
+export { default as SelectMenu } from './select-menu/SelectMenu.svelte';
+export { default as TabBar } from './tab-bar/TabBar.svelte';
+export { default as ImageUpload } from './image-upload/ImageUpload.svelte';
+export * from './image-upload/image-upload.types';
 
-export { default as Card } from './Card.svelte';
-export { default as CardHeader } from './CardHeader.svelte';
-export { default as StatCard } from './StatCard.svelte';
-export { default as AlertBanner } from './AlertBanner.svelte';
-export { default as ListRow } from './ListRow.svelte';
-export { default as ProgressRow } from './ProgressRow.svelte';
-export { default as ActionTile } from './ActionTile.svelte';
-export { default as NavItem } from './NavItem.svelte';
-export { default as NavGroup } from './NavGroup.svelte';
-export { default as ScrollArea } from './ScrollArea.svelte';
-export { default as Pagination } from './Pagination.svelte';
+export { default as Card } from './card/Card.svelte';
+export { default as CardHeader } from './card-header/CardHeader.svelte';
+export { default as StatCard } from './stat-card/StatCard.svelte';
+export { default as AlertBanner } from './alert-banner/AlertBanner.svelte';
+export { default as ListRow } from './list-row/ListRow.svelte';
+export { default as ProgressRow } from './progress-row/ProgressRow.svelte';
+export { default as ActionTile } from './action-tile/ActionTile.svelte';
+export { default as NavItem } from './nav-item/NavItem.svelte';
+export { default as NavGroup } from './nav-group/NavGroup.svelte';
+export { default as ScrollArea } from './scroll-area/ScrollArea.svelte';
+export { default as Pagination } from './pagination/Pagination.svelte';
 export { default as Breadcrumb } from './breadcrumb/Breadcrumb.svelte';
 export { default as NavCard } from './nav-card/NavCard.svelte';
 export { default as FilterBar } from './filter-bar/FilterBar.svelte';
@@ -45,6 +47,6 @@ export type {
   AlertTone,
   TileTone,
 } from './card.types';
-export type { SelectOption } from './SelectMenu.svelte';
-export type { TabItem } from './TabBar.svelte';
+export type { SelectOption } from './select-menu/SelectMenu.svelte';
+export type { TabItem } from './tab-bar/TabBar.svelte';
 export type { PaginationProps } from './pagination.types';

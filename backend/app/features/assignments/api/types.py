@@ -13,6 +13,7 @@ class AssignmentGql:
     due_at: str | None
     max_score: float
     status: str
+    attachment_url: str | None = None
 
 
 @strawberry.type

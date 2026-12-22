@@ -8,6 +8,7 @@
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
   import { CONFIG } from '../lib/config';
   import { getClasses, type ClassItem } from '../lib/data';
+  import { t } from '../lib/i18n.svelte';
 
   interface RecapRow { nis: string; name: string; hadir: number; terlambat: number; sakit: number; izin: number; alpa: number }
 
@@ -85,46 +86,46 @@
 </script>
 
 <Page>
-  <PageHeader title="Rekap Presensi" subtitle="Rekap bulanan per siswa" backHref="/attendance" />
+  <PageHeader title={t('recap.title')} subtitle={t('recap.subtitle')} backHref="/attendance" />
 
   <div style="padding-bottom:132px">
     {#if failed}
-      <LoadError message="Data rekap belum bisa dimuat." onRetry={init} />
+      <LoadError message={t('recap.err_load')} onRetry={init} />
     {/if}
 
     <div class="edu-form-card">
-      <div class="edu-field-label"><span class="edu-field-label-text">Kelas</span>
-<select aria-label="Kelas" class="edu-field" bind:value={classId} onchange={() => void loadRecap()}>
+      <div class="edu-field-label"><span class="edu-field-label-text">{t('recap.class')}</span>
+<select aria-label={t('recap.class')} class="edu-field" bind:value={classId} onchange={() => void loadRecap()}>
           {#each classes as c (c.id)}
             <option value={c.id}>{c.name}</option>
           {/each}
         </select></div>
-      <label class="edu-field-label">Bulan
+      <label class="edu-field-label">{t('recap.month')}
         <input class="edu-field" type="month" bind:value={monthValue} onchange={() => void loadRecap()} />
       </label>
     </div>
 
     {#if loaded && rows.length > 0}
       <p class="recap-total">
-        Total kelas — Hadir {total('hadir')} · Terlambat {total('terlambat')} · Sakit {total('sakit')} · Izin {total('izin')} · Alpa {total('alpa')}
+        {t('recap.total_line', { hadir: total('hadir'), terlambat: total('terlambat'), sakit: total('sakit'), izin: total('izin'), alpa: total('alpa') })}
       </p>
       <div class="form-actions page-actions">
-        <button type="button" class="edu-btn-outline" onclick={exportCsv}>Ekspor CSV</button>
+        <button type="button" class="edu-btn-outline" onclick={exportCsv}>{t('recap.export_csv')}</button>
       </div>
     {/if}
 
     {#if !loaded}
-      <div class="list-gap" aria-busy="true" aria-label="Memuat rekap">
+      <div class="list-gap" aria-busy="true" aria-label={t('recap.loading')}>
         <div class="edu-skeleton" style="height:96px"></div>
         <div class="edu-skeleton" style="height:96px"></div>
       </div>
     {:else if !failed && rows.length === 0}
-      <div class="page-pad-x"><EmptyState title="Belum ada data presensi" body="Belum ada presensi tercatat untuk kelas dan bulan ini." icon="M4 6h16M4 12h16M4 18h10" /></div>
+      <div class="page-pad-x"><EmptyState title={t('recap.empty_title')} body={t('recap.empty_body')} icon="M4 6h16M4 12h16M4 18h10" /></div>
     {:else if rows.length > 0}
       <div class="edu-summary-chips">
-        <span class="edu-summary-chip"><strong>{rows.length}</strong> siswa</span>
-        <span class="edu-summary-chip"><strong>{presencePct()}%</strong> kehadiran</span>
-        <span class="edu-summary-chip"><strong>{total('alpa')}</strong> alpa</span>
+        <span class="edu-summary-chip">{t('recap.students_chip', { count: rows.length })}</span>
+        <span class="edu-summary-chip">{t('recap.attendance_chip', { pct: presencePct() })}</span>
+        <span class="edu-summary-chip">{t('recap.absent_chip', { count: total('alpa') })}</span>
       </div>
       <div class="recap-list" style="margin-top:10px">
         {#each rows as r (r.nis)}
@@ -137,13 +138,13 @@
               </span>
               <span class={`dash-chip ${rowPct(r) >= 80 ? 'dash-chip-success' : rowPct(r) >= 60 ? 'dash-chip-warn' : 'dash-chip-neutral'}`}>{rowPct(r)}%</span>
             </div>
-            <div class="recap-progress" role="img" aria-label={`Kehadiran ${rowPct(r)} persen`}><span class="recap-bar" style={`width:${rowPct(r)}%`}></span></div>
+            <div class="recap-progress" role="img" aria-label={t('recap.presence_label', { pct: rowPct(r) })}><span class="recap-bar" style={`width:${rowPct(r)}%`}></span></div>
             <div class="recap-counts">
-              <div class="recap-count"><b>{r.hadir}</b><span>Hadir</span></div>
-              <div class="recap-count"><b>{r.terlambat}</b><span>Terlambat</span></div>
-              <div class="recap-count"><b>{r.sakit}</b><span>Sakit</span></div>
-              <div class="recap-count"><b>{r.izin}</b><span>Izin</span></div>
-              <div class="recap-count"><b>{r.alpa}</b><span>Alpa</span></div>
+              <div class="recap-count"><b>{r.hadir}</b><span>{t('student.att_hadir')}</span></div>
+              <div class="recap-count"><b>{r.terlambat}</b><span>{t('student.att_terlambat')}</span></div>
+              <div class="recap-count"><b>{r.sakit}</b><span>{t('student.att_sakit')}</span></div>
+              <div class="recap-count"><b>{r.izin}</b><span>{t('student.att_izin')}</span></div>
+              <div class="recap-count"><b>{r.alpa}</b><span>{t('student.att_alpa')}</span></div>
             </div>
           </div>
         {/each}

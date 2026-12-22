@@ -444,5 +444,10 @@
   "grades.report_title": "Report Card",
   "grades.report_published_on": "Published {date}",
   "grades.final_average": "Final average",
-  "grades.report_empty": "Report card not published by the teacher yet."
+  "grades.current_year": "Current year",
+  "grades.report_empty": "Report card not published by the teacher yet.",
+  "assignments.offline_queued": "Offline — your submission is saved on this device and will be sent automatically.",
+  "assignments.offline_pending": "{count} submission(s) waiting to send on this device",
+  "assignments.offline_synced": "{count} offline submission(s) sent.",
+  "exam.answer_queued": "Offline — answer saved on this device, waiting to send."
 }

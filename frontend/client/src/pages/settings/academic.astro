@@ -1,9 +1,9 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import { pageStrings } from '@/lib/i18n';
-import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import Button from '@edulink/ui/atoms/Button.svelte';
-import TextField from '@edulink/ui/molecules/TextField.svelte';
+import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
+import Button from '@edulink/ui/atoms/button/Button.svelte';
+import TextField from '@edulink/ui/molecules/text-field/TextField.svelte';
 import { fetchMe, shellDataFor } from '@/lib/me';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
@@ -17,15 +17,17 @@ const ok = Astro.url.searchParams.get('ok') ?? '';
 const shell = shellDataFor(await fetchMe(accessToken));
 
 const res = await gql<{
-  academicYears: Array<{ id: string; name: string; isActive: boolean }>;
-}>(`query { academicYears { id name isActive } }`, undefined, accessToken);
+  academicYears: Array<{ id: string; name: string; isActive: boolean; startDate: string | null; endDate: string | null; curriculumCode: string | null }>;
+  curricula: Array<{ code: string; name: string; isActive: boolean }>;
+}>(`query { academicYears { id name isActive startDate endDate curriculumCode } curricula { code name isActive } }`, undefined, accessToken);
 const years = res.data?.academicYears ?? [];
+const curricula = (res.data?.curricula ?? []).filter((c) => c.isActive);
 
-let semesters: Array<{ id: string; name: string; isActive: boolean }> = [];
+let semesters: Array<{ id: string; name: string; isActive: boolean; startDate: string | null; endDate: string | null }> = [];
 const focusAY = Astro.url.searchParams.get('ay') ?? years.find((y) => y.isActive)?.id ?? '';
 if (focusAY) {
-  const s = await gql<{ semesters: Array<{ id: string; name: string; isActive: boolean }> }>(
-    `query($a: ID!) { semesters(academicYearId: $a) { id name isActive } }`, { a: focusAY }, accessToken,
+  const s = await gql<{ semesters: Array<{ id: string; name: string; isActive: boolean; startDate: string | null; endDate: string | null }> }>(
+    `query($a: ID!) { semesters(academicYearId: $a) { id name isActive startDate endDate } }`, { a: focusAY }, accessToken,
   );
   semesters = s.data?.semesters ?? [];
 }
@@ -40,16 +42,51 @@ if (focusAY) {
       <ul class="mt-2 space-y-1 text-sm">
         {years.map((y) => (
           <li class="flex items-center justify-between rounded-lg border border-neutral-200 px-3 py-2 text-neutral-700">
-            <span>{y.name} {y.isActive ? STR.activeSuffix : ''} — <a class="text-brand-600 underline dark:text-brand-400" href={`/settings/academic?ay=${y.id}`}>{STR.semestersLink}</a></span>
+            <span>{y.name} {y.isActive ? STR.activeSuffix : ''}{y.curriculumCode ? ` · ${y.curriculumCode}` : ''}{y.startDate ? ` · ${y.startDate} → ${y.endDate ?? ''}` : ''} — <a class="text-brand-600 underline dark:text-brand-400" href={`/settings/academic?ay=${y.id}`}>{STR.semestersLink}</a></span>
             {!y.isActive && (
-              <form method="POST" action="/api/academic/set-active-ay">
+              <form method="POST" action="/api/academic/set-active-ay" class="flex items-center gap-2">
                 <input type="hidden" name="academicYearId" value={y.id} />
+                <label class="flex items-center gap-1 text-xs text-neutral-500"><input type="checkbox" name="force" /> {STR.forceLabel}</label>
                 <Button type="submit" variant="ghost" size="sm">{STR.makeActive}</Button>
               </form>
             )}
           </li>
         ))}
       </ul>
+      <form method="POST" action="/api/academic/period" class="mt-4 border-t border-neutral-200 pt-4">
+        <h3 class="text-sm font-semibold text-neutral-900">{STR.periodTitle}</h3>
+        <p class="mt-1 text-xs text-neutral-500">{STR.periodHint}</p>
+        <div class="mt-3 flex flex-wrap items-end gap-2">
+          <TextField label={STR.startLabel} name="startDate" type="date" required value="2025-07-01" />
+          <TextField label={STR.endLabel} name="endDate" type="date" required value="2026-06-30" />
+          <label class="text-sm text-neutral-700">{STR.curriculumLabel}
+            <select name="curriculumCode" required class="mt-1 block min-w-52 rounded-lg border border-neutral-300 px-3 py-2 text-sm">
+              {curricula.map((c) => <option value={c.code}>{c.name} ({c.code})</option>)}
+            </select>
+          </label>
+          <TextField label={STR.autoYearsLabel} name="autoYears" type="number" value="1" />
+          <label class="flex items-center gap-1 text-sm text-neutral-700"><input type="checkbox" name="makeActive" /> {STR.makeActiveLabel}</label>
+          <Button type="submit">{STR.createPeriod}</Button>
+        </div>
+      </form>
+      {focusAY && (
+        <form method="POST" action="/api/academic/update-period" class="mt-4 border-t border-neutral-200 pt-4">
+          <input type="hidden" name="academicYearId" value={focusAY} />
+          <h3 class="text-sm font-semibold text-neutral-900">{STR.updatePeriod}</h3>
+          <div class="mt-3 flex flex-wrap items-end gap-2">
+            <TextField label={STR.startLabel} name="startDate" type="date" required />
+            <TextField label={STR.endLabel} name="endDate" type="date" required />
+            <label class="text-sm text-neutral-700">{STR.curriculumLabel}
+              <select name="curriculumCode" class="mt-1 block min-w-52 rounded-lg border border-neutral-300 px-3 py-2 text-sm">
+                <option value="">{STR.colCurriculum}: —</option>
+                {curricula.map((c) => <option value={c.code}>{c.name} ({c.code})</option>)}
+              </select>
+            </label>
+            <label class="flex items-center gap-1 text-xs text-neutral-600"><input type="checkbox" name="force" /> {STR.forceLabel}</label>
+            <Button type="submit" variant="ghost">{STR.updatePeriod}</Button>
+          </div>
+        </form>
+      )}
       <details class="mt-3">
         <summary class="cursor-pointer text-sm text-brand-600 dark:text-brand-400">{STR.importHistory}</summary>
         <p class="mt-1 text-xs text-neutral-500">{STR.importDesc1} <a class="underline" href="/students/import">{STR.importPageLink}</a> {STR.importDesc2} <code>student.import</code>.</p>
@@ -60,7 +97,7 @@ if (focusAY) {
       {focusAY && (
         <>
           <ul class="mt-2 space-y-1 text-sm">
-            {semesters.map((s) => <li class="rounded-lg border border-neutral-200 px-3 py-2 text-neutral-700">{s.name} {s.isActive ? STR.activeSuffix : ''}</li>)}
+            {semesters.map((s) => <li class="rounded-lg border border-neutral-200 px-3 py-2 text-neutral-700">{s.name} {s.isActive ? STR.activeSuffix : ''}{s.startDate ? ` · ${s.startDate} → ${s.endDate ?? ''}` : ''}</li>)}
             {semesters.length === 0 && <li class="text-neutral-500">{STR.noSemesters}</li>}
           </ul>
           <form method="POST" action="/api/academic/semester" class="mt-3 flex flex-wrap items-end gap-2">

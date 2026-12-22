@@ -1,7 +1,7 @@
 ---
 import TenantShell from '@edulink/ui/templates/TenantShell.astro';
-import Button from '@edulink/ui/atoms/Button.svelte';
-import TextField from '@edulink/ui/molecules/TextField.svelte';
+import Button from '@edulink/ui/atoms/button/Button.svelte';
+import TextField from '@edulink/ui/molecules/text-field/TextField.svelte';
 import '@edulink/ui/styles';
 const token = Astro.url.searchParams.get('token') ?? '';
 const tenant = Astro.locals.tenant;

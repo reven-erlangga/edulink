@@ -24,7 +24,7 @@
  * 5. Tanpa aturan bisnis — itu domain (plans/07) & config (plans/17).
  *
  * Import yang disarankan di app:
- *   import Button from '@edulink/ui/atoms/Button.svelte';   // eksplisit, jelas layer
+ *   import Button from '@edulink/ui/atoms/button/Button.svelte';   // eksplisit, jelas layer
  *   import { Button } from '@edulink/ui/atoms';              // juga boleh
  *
  * Hindari root barrel `@edulink/ui` untuk production code — batas layer

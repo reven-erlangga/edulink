@@ -98,7 +98,7 @@
 
   <div class="prof">
     {#if me}
-      <section class="prof-head" aria-label="Profil">
+      <section class="prof-head" aria-label={t('profile.section_label')}>
         <span class="prof-avatar-ring">
           {#if me.photoUrl}
             <img src={me.photoUrl} alt="Foto profil" class="prof-avatar" />
@@ -110,8 +110,8 @@
             class="prof-avatar-edit"
             onclick={pickPhoto}
             disabled={uploading}
-            aria-label="Ganti gambar profil"
-            title="Ganti gambar profil"
+            aria-label={t('profile.change_photo')}
+            title={t('profile.change_photo')}
           >
             {#if uploading}
               <span class="prof-avatar-spin" aria-hidden="true"></span>
@@ -127,7 +127,7 @@
             type="file"
             accept="image/png,image/jpeg,image/webp"
             onchange={onFileChange}
-            aria-label="Pilih gambar profil baru"
+            aria-label={t('profile.pick_photo')}
             style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"
           />
         </span>
@@ -181,8 +181,8 @@
       </button>
     {:else if loadFailed}
       <div class="prof-fallback" role="alert">
-        <strong>Profil belum bisa dimuat</strong>
-        <span>Periksa koneksi lalu muat ulang halaman ini.</span>
+        <strong>{t('profile.load_failed_title')}</strong>
+        <span>{t('profile.load_failed_body')}</span>
       </div>
     {:else}
       <div aria-busy="true" aria-label={t('common.loading')}>

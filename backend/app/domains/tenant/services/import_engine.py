@@ -246,6 +246,37 @@ def validate_row(
     return reasons
 
 
+def zip_first_spreadsheet_csv(data: bytes) -> str:
+    """ZIP hasil export (berisi siswa.csv / .xlsx) → teks CSV untuk dry-run yang sama."""
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        names = [n for n in zf.namelist() if n.lower().endswith((".csv", ".xlsx"))]
+        if not names:
+            raise ValueError("zip tidak berisi file .csv/.xlsx")
+        name = sorted(names)[0]
+        raw = zf.read(name)
+    if name.lower().endswith(".xlsx"):
+        return xlsx_to_csv_text(raw)
+    return raw.decode("utf-8-sig")
+
+
+def xlsx_to_csv_text(data: bytes) -> str:
+    """Workbook .xlsx (sheet pertama) → teks CSV `;` agar jalur dry-run sama persis."""
+    import openpyxl
+
+    wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    try:
+        ws = wb.worksheets[0]
+        out = io.StringIO()
+        writer = csv.writer(out, delimiter=";")
+        for row in ws.iter_rows(values_only=True):
+            writer.writerow(["" if c is None else str(c) for c in row])
+        return out.getvalue()
+    finally:
+        wb.close()
+
+
 def dry_run(
     text: str,
     delimiter: str | None = None,

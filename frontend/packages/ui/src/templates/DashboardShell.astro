@@ -47,9 +47,9 @@
 import '@edulink/ui/styles';
 import { ClientRouter } from 'astro:transitions';
 
-import Sidebar from '@edulink/ui/organisms/Sidebar.svelte';
-import Topbar from '@edulink/ui/organisms/Topbar.svelte';
-import Avatar from '@edulink/ui/atoms/Avatar.svelte';
+import Sidebar from '@edulink/ui/organisms/sidebar/Sidebar.svelte';
+import Topbar from '@edulink/ui/organisms/topbar/Topbar.svelte';
+import Avatar from '@edulink/ui/atoms/avatar/Avatar.svelte';
 import Icon from '@edulink/ui/icons/Icon.svelte';
 import type { NavSection } from '@edulink/ui/organisms/nav.types';
 import { chromeStrings } from '../i18n';
@@ -59,6 +59,8 @@ export interface TenantBranding {
   name: string;
   slug?: string;
   logoUrl?: string;
+  /** Bentuk bersarang dari TenantSummary client (branding.logoUrl). */
+  branding?: { logoUrl?: string; primaryColor?: string };
   primaryColor?: string;
   shortName?: string;
 }
@@ -126,8 +128,9 @@ const locale = ((Astro.locals.locale as string | undefined) ?? (localeProp?.star
 const chrome = chromeStrings(locale);
 const descriptionText = description ?? chrome.defaultDescription;
 const shortName = tenant?.shortName ?? tenantName;
+const activePeriodLabel = (Astro.locals.activePeriodLabel as string | null | undefined) ?? undefined;
 const homeLabel = "Beranda " + tenantName;
-const logo = logoUrl ?? tenant?.logoUrl;
+const logo = logoUrl ?? tenant?.logoUrl ?? tenant?.branding?.logoUrl;
 ---
 
 <!doctype html>
@@ -201,10 +204,11 @@ const logo = logoUrl ?? tenant?.logoUrl;
                   <Icon name="school" size="md" />
                 </span>
               )}
-              <span
-                class="text-neutral-900 min-w-0 truncate text-sm font-bold group-data-[collapsed=true]/sidebar:hidden"
-              >
-                {shortName}
+              <span class="min-w-0 group-data-[collapsed=true]/sidebar:hidden">
+                <span class="text-neutral-900 block truncate text-sm font-bold">{shortName}</span>
+                {activePeriodLabel && (
+                  <span class="text-neutral-500 block truncate text-2xs">{activePeriodLabel}</span>
+                )}
               </span>
             </a>
           </Fragment>
@@ -281,7 +285,12 @@ const logo = logoUrl ?? tenant?.logoUrl;
               <span class="bg-brand-600 flex size-8 shrink-0 items-center justify-center rounded-md text-white" aria-hidden="true">
                 <Icon name="school" size="md" />
               </span>
-              <span class="text-neutral-900 min-w-0 truncate text-sm font-bold">{shortName}</span>
+              <span class="min-w-0">
+                <span class="text-neutral-900 block truncate text-sm font-bold">{shortName}</span>
+                {activePeriodLabel && (
+                  <span class="text-neutral-500 block truncate text-2xs">{activePeriodLabel}</span>
+                )}
+              </span>
             </a>
           </Fragment>
 

@@ -7,6 +7,7 @@
   import { goTab } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
   import { getClasses, getSubjects, type ClassItem, type Subject } from '../lib/data';
+  import { t } from '../lib/i18n.svelte';
 
 
   let classes = $state<ClassItem[]>([]);
@@ -23,9 +24,9 @@
   let msg = $state('');
 
   const CATEGORIES = [
-    { value: 'daily', label: 'Ulangan harian' },
-    { value: 'midterm', label: 'Tengah semester' },
-    { value: 'final', label: 'Akhir semester' },
+    { value: 'daily', labelKey: 'gradenew.cat_daily' },
+    { value: 'midterm', labelKey: 'gradenew.cat_midterm' },
+    { value: 'final', labelKey: 'gradenew.cat_final' },
   ];
 
   async function init(): Promise<void> {
@@ -49,16 +50,16 @@
   async function save(): Promise<void> {
     msg = '';
     if (!classId) {
-      msg = 'Pilih kelas terlebih dahulu.';
+      msg = t('gradenew.err_class');
       return;
     }
     if (!title.trim()) {
-      msg = 'Judul penilaian wajib diisi.';
+      msg = t('gradenew.err_title');
       return;
     }
     const ms = Number(maxScore);
     if (!Number.isFinite(ms) || ms <= 0 || ms > 1000) {
-      msg = 'Skor maksimal harus antara 1–1000.';
+      msg = t('gradenew.err_max');
       return;
     }
     saving = true;
@@ -80,18 +81,18 @@
       if (!res.createAssessment) throw new Error('gagal membuat penilaian');
       goTab(`/grades/input?classId=${classId}&assessment=${res.createAssessment.id}`);
     } catch (e) {
-      msg = e instanceof Error ? e.message : 'Gagal membuat penilaian. Periksa koneksi lalu coba lagi.';
+      msg = e instanceof Error ? e.message : t('gradenew.err_save');
     }
     saving = false;
   }
 </script>
 
 <Page>
-  <PageHeader title="Buat Penilaian" subtitle="Tambahkan asesmen baru untuk kelas" backHref="/grades" />
+  <PageHeader title={t('gradenew.title')} subtitle={t('gradenew.subtitle')} backHref="/grades" />
 
   <div style="padding-bottom:132px">
     {#if loadFailed}
-      <LoadError message="Data kelas/subjek belum bisa dimuat." onRetry={init} />
+      <LoadError message={t('gradenew.err_load')} onRetry={init} />
     {/if}
 
     {#if msg}
@@ -101,7 +102,7 @@
     {/if}
 
     {#if !loaded}
-      <div class="inline-form" aria-busy="true" aria-label="Memuat form penilaian">
+      <div class="inline-form" aria-busy="true" aria-label={t('gradenew.loading')}>
         {#each Array(4) as _, i}
           <div class="edu-skeleton" style="width:36%;height:13px;border-radius:999px"></div>
           <div class="edu-skeleton" style="height:46px;border-radius:12px"></div>
@@ -110,39 +111,39 @@
       </div>
     {:else}
     <div class="inline-form">
-      <div class="edu-field-label"><span class="edu-field-label-text">Kelas</span>
-<select aria-label="Kelas" class="edu-field" bind:value={classId}>
+      <div class="edu-field-label"><span class="edu-field-label-text">{t('gradenew.class')}</span>
+<select aria-label={t('gradenew.class')} class="edu-field" bind:value={classId}>
           {#each classes as c (c.id)}
             <option value={c.id}>{c.name}</option>
           {/each}
         </select></div>
-      <div class="edu-field-label"><span class="edu-field-label-text">Mata pelajaran (opsional)</span>
-<select aria-label="Mata pelajaran (opsional)" class="edu-field" bind:value={subjectId}>
-          <option value="">— Semua / tidak spesifik —</option>
+      <div class="edu-field-label"><span class="edu-field-label-text">{t('gradenew.subject_optional')}</span>
+<select aria-label={t('gradenew.subject_optional')} class="edu-field" bind:value={subjectId}>
+          <option value="">{t('gradenew.subject_any')}</option>
           {#each subjects as s (s.id)}
             <option value={s.id}>{s.name}</option>
           {/each}
         </select></div>
-      <label class="edu-field-label">Judul penilaian
-        <input class="edu-field" type="text" bind:value={title} placeholder="Contoh: Ulangan Harian Bab 2" />
+      <label class="edu-field-label">{t('gradenew.title_label')}
+        <input class="edu-field" type="text" bind:value={title} placeholder={t('gradenew.title_ph')} />
       </label>
       <div class="inline-form-row">
-        <div class="edu-field-label"><span class="edu-field-label-text">Kategori</span>
-<select aria-label="Kategori" class="edu-field" bind:value={category}>
+        <div class="edu-field-label"><span class="edu-field-label-text">{t('gradenew.category')}</span>
+<select aria-label={t('gradenew.category')} class="edu-field" bind:value={category}>
             {#each CATEGORIES as c (c.value)}
-              <option value={c.value}>{c.label}</option>
+              <option value={c.value}>{t(c.labelKey)}</option>
             {/each}
           </select></div>
-        <label class="edu-field-label">Tanggal
+        <label class="edu-field-label">{t('gradenew.date')}
           <input class="edu-field" type="date" bind:value={assessmentDate} />
         </label>
-        <label class="edu-field-label">Skor maksimal
+        <label class="edu-field-label">{t('gradenew.max_score')}
           <input class="edu-field" type="number" min="1" max="1000" bind:value={maxScore} />
         </label>
       </div>
       <div class="form-actions">
         <button type="button" class="edu-btn-primary" disabled={saving} onclick={() => void save()}>
-          {saving ? 'Menyimpan…' : 'Buat & isi nilai'}
+          {saving ? t('gradenew.saving') : t('gradenew.submit')}
         </button>
       </div>
     </div>

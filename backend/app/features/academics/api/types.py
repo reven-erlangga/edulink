@@ -10,6 +10,16 @@ class SemesterType:
     academic_year_id: strawberry.ID
     name: str
     is_active: bool
+    start_date: str | None = None
+    end_date: str | None = None
+
+
+@strawberry.type
+class CurriculumType:
+    code: str
+    name: str
+    description: str | None
+    is_active: bool
 
 
 @strawberry.type
@@ -57,6 +67,9 @@ class AcademicYearType:
     id: strawberry.ID
     name: str
     is_active: bool
+    start_date: str | None = None
+    end_date: str | None = None
+    curriculum_code: str | None = None
 
 
 @strawberry.type

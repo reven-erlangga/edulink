@@ -8,7 +8,6 @@
 """
 from __future__ import annotations
 
-import asyncio
 import mimetypes
 import re
 import shutil
@@ -25,7 +24,8 @@ from starlette.datastructures import UploadFile
 
 from app.core.config import settings
 from app.core.permissions import Permission
-from app.db.tenant_router import TenantInactiveError, TenantNotFoundError, router as tenant_router
+from app.db.tenant_router import TenantInactiveError, TenantNotFoundError
+from app.db.tenant_router import router as tenant_router
 from app.domains.tenant.services.scope import pinned_session
 from app.domains.tenant.services.videos import (
     VIDEO_COLUMNS,
@@ -43,7 +43,7 @@ router = APIRouter()
 
 _SAFE_ASSET = re.compile(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")
 _SAFE_KEY = re.compile(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")
-_PUBLIC_KEY_PREFIXES = ("avatars/", "chat/", "materials/")
+_PUBLIC_KEY_PREFIXES = ("avatars/", "chat/", "materials/", "logos/")
 
 _MATERIAL_TYPES: dict[str, tuple[str, str]] = {
     "pdf": ("pdf", "application/pdf"),

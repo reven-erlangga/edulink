@@ -16,6 +16,10 @@ from app.features.school_settings.api.types import (  # noqa: F401
     AttendanceGeofenceGql,
     AttendanceVoiceConsentGql,
     ConfigSettingType,
+    ConsentActivePolicyGql,
+    ConsentOverviewGql,
+    ConsentRecordGql,
+    ConsentSchoolStatusGql,
     GeofenceClassGql,
 )
 from app.features.school_settings.infrastructure import repository as repo
@@ -93,7 +97,6 @@ class SchoolSettingsQuery:
         """Titik geofence sekolah + override kelas untuk panel admin (plans/31 §11.4)."""
         ctx = info.context
         access = await ctx.authenticate()
-        require_permission(access, Permission.SCHOOL_CONFIG_UPDATE)
         try:
             sid = uuid.UUID(str(school_id))
         except ValueError as exc:
@@ -101,15 +104,19 @@ class SchoolSettingsQuery:
         if sid not in access.accessible_schools:
             raise GraphQLError("sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"})
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            # Admin boleh semua; guru hanya bila mengampu kelas di sekolah ini.
+            if Permission.SCHOOL_CONFIG_UPDATE not in access.permissions:
+                assigned = await repo.fetch_teacher_school_assignment(conn, str(sid), str(access.user_id))
+                if assigned is None:
+                    raise GraphQLError("Hanya admin atau guru sekolah ini yang dapat melihat geofence", extensions={"code": "PERMISSION_DENIED"})
             return await _fetch_geofence_payload(conn, str(sid))
     @strawberry.field
     async def attendance_voice_consent(
         self, info: strawberry.Info, school_id: strawberry.ID
     ) -> AttendanceVoiceConsentGql:
-        """Status persetujuan kebijakan suara sekolah (plans/31 Fase 4)."""
+        """Status persetujuan kebijakan suara sekolah (plans/31 Fase 4). Baca: admin atau guru sekolah ini."""
         ctx = info.context
         access = await ctx.authenticate()
-        require_permission(access, Permission.SCHOOL_CONFIG_UPDATE)
         try:
             sid = uuid.UUID(str(school_id))
         except ValueError as exc:
@@ -117,12 +124,78 @@ class SchoolSettingsQuery:
         if sid not in access.accessible_schools:
             raise GraphQLError("sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"})
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            if Permission.SCHOOL_CONFIG_UPDATE not in access.permissions:
+                assigned = await repo.fetch_teacher_school_assignment(conn, str(sid), str(access.user_id))
+                if assigned is None:
+                    raise GraphQLError("Hanya admin atau guru sekolah ini yang dapat melihat status consent", extensions={"code": "PERMISSION_DENIED"})
             row = await repo.fetch_latest_voice_consent(conn, access.organization_id, sid)
         return AttendanceVoiceConsentGql(
             school_id=gid(sid), consented=row is not None,
             policy_version=row["policy_version"] if row else None,
             accepted_at=row["accepted_at"].isoformat() if row and row["accepted_at"] else None,
         )
+    @strawberry.field
+    async def consent_overview(
+        self, info: strawberry.Info, school_id: strawberry.ID | None = None
+    ) -> ConsentOverviewGql:
+        """Versi kebijakan aktif + status per sekolah + riwayat consent (Fase E / 1A §11)."""
+        ctx = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.SCHOOL_CONFIG_UPDATE)
+        sid: uuid.UUID | None = None
+        if school_id is not None:
+            try:
+                sid = uuid.UUID(str(school_id))
+            except ValueError as exc:
+                raise GraphQLError("school_id tidak valid", extensions={"code": "BAD_REQUEST"}) from exc
+            if sid not in access.accessible_schools:
+                raise GraphQLError("sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"})
+        async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            schools = await repo.fetch_accessible_schools(
+                conn, access.organization_id, [sid] if sid else list(access.accessible_schools)
+            )
+            rows = await repo.fetch_consent_records(
+                conn, access.organization_id, sid, list(access.accessible_schools)
+            )
+        records = [
+            ConsentRecordGql(
+                id=gid(r["id"]),
+                school_id=gid(r["resolved_school_id"]) if r["resolved_school_id"] else None,
+                school_name=r["school_name"],
+                user_id=gid(r["user_id"]), user_name=r["user_name"],
+                student_id=gid(r["student_id"]) if r["student_id"] else None,
+                student_name=r["student_name"],
+                consent_type=r["consent_type"], policy_version=r["policy_version"],
+                accepted_at=r["accepted_at"].isoformat() if r["accepted_at"] else "",
+            )
+            for r in rows
+        ]
+        by_type: dict[str, dict[str, Any]] = {}
+        for r in rows:  # rows sudah DESC per accepted_at
+            entry = by_type.setdefault(r["consent_type"], {
+                "policy_version": r["policy_version"], "count": 0,
+                "latest": r["accepted_at"].isoformat() if r["accepted_at"] else None,
+            })
+            entry["count"] += 1
+        active = [
+            ConsentActivePolicyGql(
+                consent_type=t, policy_version=e["policy_version"],
+                record_count=e["count"], latest_accepted_at=e["latest"],
+            )
+            for t, e in sorted(by_type.items())
+        ]
+        statuses: list[ConsentSchoolStatusGql] = []
+        for sch in schools:
+            mine = [r for r in rows if str(r["resolved_school_id"]) == str(sch["id"])]
+            voice = next((r for r in mine if r["consent_type"] == "attendance_voice_policy"), None)
+            statuses.append(ConsentSchoolStatusGql(
+                school_id=gid(sch["id"]), school_name=sch["name"],
+                consented=voice is not None,
+                policy_version=voice["policy_version"] if voice else None,
+                accepted_at=voice["accepted_at"].isoformat() if voice and voice["accepted_at"] else None,
+                record_count=len(mine),
+            ))
+        return ConsentOverviewGql(records=records, active_policies=active, schools=statuses, total_records=len(rows))
 
 
 @strawberry.type
@@ -284,7 +357,12 @@ class SchoolSettingsMutation:
     ) -> GeofenceClassGql:
         ctx = info.context
         access = await ctx.authenticate()
-        require_permission(access, Permission.SCHOOL_CONFIG_UPDATE)
+        # Admin sekolah boleh semua kelas; guru hanya kelas yang diampu/di-wali.
+        if Permission.SCHOOL_CONFIG_UPDATE not in access.permissions:
+            async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as _conn:
+                assigned = await repo.fetch_teacher_class_assignment(_conn, str(class_id), str(access.user_id))
+            if assigned is None:
+                raise GraphQLError("Hanya admin atau guru kelas ini yang dapat mengatur geofence", extensions={"code": "PERMISSION_DENIED"})
         from app.domains.tenant.services.geo import valid_coordinates
 
         try:
@@ -326,13 +404,18 @@ class SchoolSettingsMutation:
         """Catat persetujuan kebijakan privasi suara tingkat sekolah (admin sekolah)."""
         ctx = info.context
         access = await ctx.authenticate()
-        require_permission(access, Permission.SCHOOL_CONFIG_UPDATE)
         try:
             sid = uuid.UUID(str(school_id))
         except ValueError as exc:
             raise GraphQLError("school_id tidak valid", extensions={"code": "BAD_REQUEST"}) from exc
         if sid not in access.accessible_schools:
             raise GraphQLError("sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"})
+        # Admin sekolah, atau guru yang mengampu kelas di sekolah ini (dari teacher app).
+        if Permission.SCHOOL_CONFIG_UPDATE not in access.permissions:
+            async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as _conn:
+                assigned = await repo.fetch_teacher_school_assignment(_conn, str(sid), str(access.user_id))
+            if assigned is None:
+                raise GraphQLError("Hanya admin atau guru sekolah ini yang dapat mencatat consent", extensions={"code": "PERMISSION_DENIED"})
         pv = (policy_version or "").strip()[:30]
         if not pv:
             raise GraphQLError("policy_version wajib diisi", extensions={"code": "BAD_REQUEST"})

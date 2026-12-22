@@ -182,7 +182,7 @@
           </button>
         </div>
         {#if nextSlot}
-          <div class="tt-next-chip" title="Pelajaran berikutnya">
+          <div class="tt-next-chip" title={t('schedule.next_lesson_title')}>
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg>
             <span>
               {whenLabel(nextSlot.offset, Number(nextSlot.slot.dayOfWeek))} {nextSlot.slot.startTime ?? ''} · {nextSlot.slot.className}{nextSlot.slot.subjectName ? ` · ${nextSlot.slot.subjectName}` : ''}

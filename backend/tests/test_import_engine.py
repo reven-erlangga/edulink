@@ -216,3 +216,35 @@ def test_dry_run_existing_nis_from_db():
     rep = eng.dry_run(GOOD_CSV, existing_nis={"1001"}, today=date(2024, 1, 1))
     assert rep.valid == 1
     assert len(rep.errors) == 1 and rep.errors[0].row == 2
+
+
+def test_validate_row_gender_variants():
+    seen: set[str] = set()
+    for g, ok in [("L", True), ("laki-laki", True), ("Male", False), ("P", True), ("perempuan", True), ("X", False)]:
+        reasons = eng.validate_row({"nis": f"G{g}", "full_name": "Anak", "gender": g}, seen)
+        assert (not reasons) == ok, (g, reasons)
+        seen.add(f"G{g}".upper())
+
+
+def test_validate_row_bad_birth_date_and_future():
+    reasons = eng.validate_row({"nis": "B1", "full_name": "Anak", "birth_date": "32/13/2013"}, set())
+    assert reasons
+    reasons2 = eng.validate_row({"nis": "B2", "full_name": "Anak", "birth_date": "01/01/2999"}, set(), today=date(2024, 1, 1))
+    assert reasons2
+
+
+def test_validate_row_missing_required():
+    reasons = eng.validate_row({"nis": "", "full_name": ""}, set())
+    assert len(reasons) >= 2
+
+
+def test_normalize_gender_aliases():
+    assert eng.normalize_gender("laki-laki") == "L"
+    assert eng.normalize_gender("Perempuan") == "P"
+
+
+def test_split_rows_delimiter_detection():
+    rows = eng.split_rows("NIS;Nama\n1;Budi\n")
+    assert rows[0] == ["NIS", "Nama"]
+    rows2 = eng.split_rows("NIS,Nama\n1,Budi\n")
+    assert rows2[0] == ["NIS", "Nama"]

@@ -4,12 +4,12 @@
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
-  import { fmtDateTime, getAccessToken, gql, refreshTokens } from '@edulink/mobile-core';
+  import { canRetry, fmtDateTime, getAccessToken, gql, refreshTokens, retryBackoffMs, submissionQueue, type SubmissionQueueItem } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
-  import { getMe, getMyChildren, getStudentDashboard, resolveEducationRole, type ChildItem } from '../lib/data';
+  import { getMe, getMyChildren, getMyEnrollments, getStudentDashboard, resolveEducationRole, type ChildItem } from '../lib/data';
   import { t } from '../lib/i18n.svelte';
 
-  interface Assignment { id: string; classId: string; title: string; description: string | null; dueAt: string | null; maxScore: number }
+  interface Assignment { id: string; classId: string; title: string; description: string | null; dueAt: string | null; maxScore: number; attachmentUrl?: string | null }
   interface Submission {
     id: string; studentId: string; studentName: string; content: string | null;
     attachmentUrl: string | null; score: number | null; feedback: string | null;
@@ -36,6 +36,7 @@
   let msgKind = $state<'ok' | 'err'>('ok');
   let content = $state('');
   let file = $state<File | null>(null);
+  let pendingSubs = $state(0);
 
   async function load(): Promise<void> {
     failed = false;
@@ -48,10 +49,7 @@
         const fromQuery = f7route?.query?.child ?? '';
         selectedChildId = children.some((c) => c.id === fromQuery) ? fromQuery : (children[0]?.id ?? '');
       }
-      const enr = await gql<{ enrollments: Array<{ studentId: string; classId: string }> }>(
-        CONFIG as never,
-        'query { enrollments { studentId classId } }',
-      ).catch(() => ({ enrollments: [] as Array<{ studentId: string; classId: string }> }));
+      const enr = await getMyEnrollments().then((rows) => ({ enrollments: rows })).catch(() => ({ enrollments: [] as Array<{ studentId: string; classId: string; academicYearId: string }> }));
       let myEnr = isParent ? enr.enrollments.find((e) => e.studentId === selectedChildId) : undefined;
       if (!isParent && !myEnr) {
         const dash = await getStudentDashboard().catch(() => null);
@@ -60,7 +58,7 @@
       }
       const list = await gql<{ assignments: Assignment[] }>(
         CONFIG as never,
-        'query($cid: ID) { assignments(classId: $cid) { id classId title description dueAt maxScore } }',
+        'query($cid: ID) { assignments(classId: $cid) { id classId title description dueAt maxScore attachmentUrl } }',
         { cid: myEnr?.classId ?? null },
       );
       assignment = (list.assignments ?? []).find((a) => a.id === aid) ?? null;
@@ -96,6 +94,59 @@
     return fetch(`${origin}${path}`, { method: 'POST', headers, body: form });
   }
 
+  async function uploadFile(f: File): Promise<string> {
+    const form = new FormData();
+    form.set('file', f, f.name);
+    let token = await getAccessToken(CONFIG);
+    let res = await postMultipart('/uploads/material', form, token);
+    if (res.status === 401) {
+      token = (await refreshTokens(CONFIG)).accessToken;
+      res = await postMultipart('/uploads/material', form, token);
+    }
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(body?.detail || t('assignments.err_submit_failed'));
+    return String(body.url);
+  }
+
+  async function postSubmission(item: SubmissionQueueItem): Promise<void> {
+    let attachmentUrl = item.attachmentUrl;
+    if (!attachmentUrl && item.file) {
+      attachmentUrl = await uploadFile(new File([item.file], item.fileName ?? 'lampiran', { type: item.file.type }));
+    }
+    await gql(
+      CONFIG as never,
+      `mutation($id: ID!, $c: String, $u: String) { submitAssignment(assignmentId: $id, content: $c, attachmentUrl: $u) { id } }`,
+      { id: item.assignmentId, c: item.content, u: attachmentUrl },
+    );
+  }
+
+  async function refreshPendingSubs(): Promise<void> {
+    pendingSubs = await submissionQueue.list().then((l) => l.filter((i) => i.assignmentId === aid).length).catch(() => 0);
+  }
+
+  async function syncSubmissionQueue(): Promise<void> {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) { await refreshPendingSubs(); return; }
+    const items = (await submissionQueue.list().catch(() => [])).filter((i) => i.assignmentId === aid);
+    let synced = 0;
+    for (const item of items) {
+      if (!canRetry(item)) continue;
+      try {
+        await postSubmission(item);
+        await submissionQueue.remove(item.id);
+        synced++;
+      } catch {
+        const attempts = item.attempts + 1;
+        await submissionQueue.add({ ...item, attempts, lastError: 'Gagal terkirim', nextAttemptAt: Date.now() + retryBackoffMs(attempts) }).catch(() => {});
+      }
+    }
+    await refreshPendingSubs();
+    if (synced > 0) {
+      msg = t('assignments.offline_synced', { count: synced });
+      msgKind = 'ok';
+      await load();
+    }
+  }
+
   async function submit(): Promise<void> {
     msg = '';
     if (!content.trim() && !file) {
@@ -104,34 +155,38 @@
       return;
     }
     busy = true;
+    const item: SubmissionQueueItem = {
+      id: crypto.randomUUID(), kind: 'assignment_submit', assignmentId: aid,
+      content: content.trim() || null, attachmentUrl: null,
+      file: file ?? undefined, fileName: file?.name,
+      submittedAt: Date.now(), attempts: 0,
+    };
     try {
-      let attachmentUrl: string | null = null;
-      if (file) {
-        const form = new FormData();
-        form.set('file', file, file.name);
-        let token = await getAccessToken(CONFIG);
-        let res = await postMultipart('/uploads/material', form, token);
-        if (res.status === 401) {
-          token = (await refreshTokens(CONFIG)).accessToken;
-          res = await postMultipart('/uploads/material', form, token);
-        }
-        const body = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(body?.detail || t('assignments.err_submit_failed'));
-        attachmentUrl = body.url;
+      if (navigator.onLine) {
+        await postSubmission(item);
+        content = '';
+        file = null;
+        msg = t('assignments.notice_submitted');
+        msgKind = 'ok';
+        await load();
+      } else {
+        throw new Error('offline');
       }
-      await gql(
-        CONFIG as never,
-        `mutation($id: ID!, $c: String, $u: String) { submitAssignment(assignmentId: $id, content: $c, attachmentUrl: $u) { id } }`,
-        { id: aid, c: content.trim() || null, u: attachmentUrl },
-      );
-      content = '';
-      file = null;
-      msg = t('assignments.notice_submitted');
-      msgKind = 'ok';
-      await load();
     } catch (e) {
-      msg = e instanceof Error ? e.message : t('assignments.err_submit_failed');
-      msgKind = 'err';
+      if (!navigator.onLine || (e instanceof Error && e.message === 'offline')) {
+        await submissionQueue.add(item).catch(() => {});
+        await refreshPendingSubs();
+        content = '';
+        file = null;
+        msg = t('assignments.offline_queued');
+        msgKind = 'ok';
+      } else {
+        // Gagal lain (server menolak): tetap antrekan agar tidak hilang, pesan jujur.
+        await submissionQueue.add(item).catch(() => {});
+        await refreshPendingSubs();
+        msg = e instanceof Error ? e.message : t('assignments.err_submit_failed');
+        msgKind = 'err';
+      }
     }
     busy = false;
   }
@@ -141,7 +196,13 @@
     await load();
   }
 
-  onMount(() => void load());
+  onMount(() => {
+    void load();
+    void refreshPendingSubs().then(() => void syncSubmissionQueue());
+    const onOnline = () => void syncSubmissionQueue();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  });
 </script>
 
 <Page>
@@ -167,6 +228,7 @@
         </div>
         {#if assignment.description}<p class="muted-note" style="margin-top:8px">{assignment.description}</p>{/if}
         <p class="muted-note">{t('assignments.max_score')}: {assignment.maxScore}</p>
+        {#if assignment.attachmentUrl}<p class="muted-note"><a href={assignment.attachmentUrl} target="_blank" rel="noopener noreferrer">{t('materials.open_link')}</a></p>{/if}
       </div>
 
       {#if isParent}
@@ -221,6 +283,7 @@
             <input class="edu-field" type="file" onchange={(e) => (file = (e.currentTarget as HTMLInputElement).files?.[0] ?? null)} />
           </label>
           {#if file}<p class="muted-note">{file.name}</p>{/if}
+          {#if pendingSubs > 0}<p class="muted-note" role="status">{t('assignments.offline_pending', { count: pendingSubs })}</p>{/if}
           <div class="form-actions">
             <button type="button" class="edu-btn-primary" disabled={busy} onclick={() => void submit()}>
               {busy ? t('assignments.submitting') : t('assignments.submit_button')}

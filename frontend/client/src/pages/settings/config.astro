@@ -1,7 +1,9 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import { pageStrings } from '@/lib/i18n';
-import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
+import TabBar from '@edulink/ui/molecules/tab-bar/TabBar.svelte';
+import ImageUpload from '@edulink/ui/molecules/image-upload/ImageUpload.svelte';
 import { fetchMe, shellDataFor } from '@/lib/me';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
@@ -11,7 +13,10 @@ const locale = Astro.locals.locale ?? 'id';
 const STR = pageStrings(locale, 'settings-config');
 if (!accessToken) return Astro.redirect('/auth/login');
 
-const shell = shellDataFor(await fetchMe(accessToken));
+const me = await fetchMe(accessToken);
+const shell = shellDataFor(me);
+const canOrgBranding = (me?.permissions ?? []).includes('org.config.update');
+const activeTab = Astro.url.searchParams.get('tab') === 'others' ? 'others' : 'attendance';
 const err = Astro.url.searchParams.get('error') ?? '';
 const ok = Astro.url.searchParams.get('ok') ?? '';
 const wantedSchoolId = Astro.url.searchParams.get('schoolId') ?? '';
@@ -87,6 +92,17 @@ const editableScope = selectedSchoolId ? 'school' : 'organization';
 function parseJson(text: string): any {
   try { return JSON.parse(text); } catch { return text; }
 }
+function scopeLabel(scope: string): string {
+  if (scope === 'organization') return STR.foundation;
+  if (scope === 'school') return STR.selectedSchool;
+  return scope;
+}
+const tabQs = selectedSchoolId ? `&schoolId=${selectedSchoolId}` : '';
+const tabItems = [
+  { value: 'attendance', label: STR.tabAttendance, href: `/settings/config?tab=attendance${tabQs}` },
+  { value: 'others', label: STR.tabOthers, href: `/settings/config?tab=others${tabQs}` },
+];
+
 function displayValue(s: Setting): string {
   const v = parseJson(s.valueJson);
   if (s.valueType === 'bool') return v ? STR.active : STR.inactive;
@@ -119,6 +135,33 @@ function displayValue(s: Setting): string {
       </form>
     </section>
 
+    {canOrgBranding && (
+      <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5 md:p-6">
+        <h2 class="text-base font-semibold text-neutral-900">{STR.logoTitle}</h2>
+        <p class="mt-1 text-xs text-neutral-500">{STR.logoDesc}</p>
+        <ImageUpload
+          name="logoUrl"
+          value={tenant?.branding?.logoUrl ?? null}
+          uploadUrl="/api/settings/logo"
+          label={STR.logoTitle}
+          strings={{
+            change: STR.logoChange,
+            hint: STR.logoHint,
+            uploading: STR.logoUploading,
+            invalid: STR.logoInvalid,
+            tooBig: STR.logoTooBig,
+            failed: STR.logoFailed,
+          }}
+          client:load
+        />
+      </section>
+    )}
+
+    <div class="mt-4">
+      <TabBar items={tabItems} value={activeTab} label={STR.title} client:visible />
+    </div>
+
+    {activeTab === 'attendance' && (<>
     <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5 md:p-6">
       <h2 class="text-base font-semibold text-neutral-900">{STR.geofenceTitle}</h2>
       <p class="mt-1 text-xs text-neutral-500">
@@ -261,7 +304,7 @@ function displayValue(s: Setting): string {
                   {s.description && <span class="mt-1 block text-xs text-neutral-500">{s.description}</span>}
                 </label>
                 <span class="rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-600">
-                  {STR.effectivePrefix} {displayValue(s)} · {s.scope}
+                  {STR.effectivePrefix} {displayValue(s)} · {scopeLabel(s.scope)}
                 </span>
               </div>
               <form method="POST" action="/api/settings/config" class="mt-3 flex flex-wrap items-center gap-2">
@@ -312,7 +355,9 @@ function displayValue(s: Setting): string {
         {attendance.length === 0 && <p class="text-sm text-neutral-500">{STR.noAttendanceKeys}</p>}
       </div>
     </section>
+    </>)}
 
+    {activeTab === 'others' && (
     <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
       <h2 class="text-base font-semibold text-neutral-900">{STR.othersTitle}</h2>
       <div class="mt-3 divide-y divide-neutral-100">
@@ -324,13 +369,14 @@ function displayValue(s: Setting): string {
             </div>
             <div class="flex items-center gap-2">
               <code class="rounded bg-neutral-100 px-2 py-1 font-mono text-xs text-neutral-800">{displayValue(s)}</code>
-              <span class="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-900/40 dark:text-brand-200">{s.scope}</span>
+              <span class="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-900/40 dark:text-brand-200">{scopeLabel(s.scope)}</span>
             </div>
           </div>
         ))}
         {others.length === 0 && <p class="mt-3 text-sm text-neutral-500">{STR.noOtherKeys}</p>}
       </div>
     </section>
+    )}
   </div>
 </DashboardShell>
 

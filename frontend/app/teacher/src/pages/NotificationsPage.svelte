@@ -8,6 +8,7 @@
   import EduCard from '@edulink/mobile-core/ui/molecules/EduCard.svelte';
   import { goTab } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
+  import { t } from '../lib/i18n.svelte';
 
   interface NotifItem {
     id: string;
@@ -83,9 +84,9 @@
       await gql(CONFIG as never, `mutation { markAllNotificationsRead }`);
       items = items.map((x) => ({ ...x, isRead: true }));
       window.dispatchEvent(new CustomEvent('edulink:notifications-changed'));
-      msg = 'Semua notifikasi ditandai sudah dibaca.';
+      msg = t('notif.notice_marked');
     } catch {
-      msg = 'Gagal menandai notifikasi. Coba lagi.';
+      msg = t('notif.err_mark');
     }
     busy = false;
   }
@@ -94,38 +95,38 @@
 </script>
 
 <Page>
-  <PageHeader title="Notifikasi" subtitle="Pemberitahuan terbaru untuk Anda" backHref="/" />
+  <PageHeader title={t('notif.title')} subtitle={t('notif.subtitle')} backHref="/" />
 
   <div style="padding-bottom:132px">
     {#if failed}
-      <LoadError message="Notifikasi belum bisa dimuat." onRetry={load} />
+      <LoadError message={t('notif.err_load')} onRetry={load} />
     {/if}
 
     {#if msg}
       <div class="edu-banner edu-banner-ok" role="status"><span class="edu-banner-dot" aria-hidden="true"></span><span>{msg}</span></div>
     {/if}
 
-    <div class="tab-pill-row" role="tablist" aria-label="Filter notifikasi">
-      <button type="button" class="tab-pill" class:active={filter === 'all'} aria-pressed={filter === 'all'} onclick={() => (filter = 'all')}>Semua ({items.length})</button>
-      <button type="button" class="tab-pill" class:active={filter === 'unread'} aria-pressed={filter === 'unread'} onclick={() => (filter = 'unread')}>Belum dibaca ({unreadCount})</button>
+    <div class="tab-pill-row" role="tablist" aria-label={t('notif.filter_label')}>
+      <button type="button" class="tab-pill" class:active={filter === 'all'} aria-pressed={filter === 'all'} onclick={() => (filter = 'all')}>{t('notif.all', { count: items.length })}</button>
+      <button type="button" class="tab-pill" class:active={filter === 'unread'} aria-pressed={filter === 'unread'} onclick={() => (filter = 'unread')}>{t('notif.unread', { count: unreadCount })}</button>
     </div>
 
     {#if unreadCount > 0}
       <div class="form-actions page-actions">
         <button type="button" class="edu-btn-outline" disabled={busy} onclick={() => void markAll()}>
-          {busy ? 'Memproses…' : 'Tandai semua dibaca'}
+          {busy ? t('notif.processing') : t('notif.mark_all')}
         </button>
       </div>
     {/if}
 
-    <h2 class="page-section">Hari ini</h2>
+    <h2 class="page-section">{t('notif.today')}</h2>
     {#if !loaded}
-      <div class="dash-list" style="margin:0 16px" aria-busy="true" aria-label="Memuat notifikasi">
+      <div class="dash-list" style="margin:0 16px" aria-busy="true" aria-label={t('notif.loading')}>
         <div class="edu-skeleton" style="height:86px"></div>
         <div class="edu-skeleton" style="height:86px"></div>
       </div>
     {:else if !failed && visible.length === 0}
-      <div class="page-pad-x"><EmptyState title={filter === 'unread' ? 'Semua sudah dibaca' : 'Belum ada notifikasi'} body={filter === 'unread' ? 'Tidak ada notifikasi baru.' : 'Pemberitahuan tugas, pengumuman, dan nilai akan muncul di sini.'} icon="M4 6h16M4 12h16M4 18h10" /></div>
+      <div class="page-pad-x"><EmptyState title={filter === 'unread' ? t('notif.empty_unread_title') : t('notif.empty_all_title')} body={filter === 'unread' ? t('notif.empty_unread_body') : t('notif.empty_all_body')} icon="M4 6h16M4 12h16M4 18h10" /></div>
     {:else if visible.length > 0}
       <div class="dash-list" style="margin:0 16px">
         {#each visible as n (n.id)}
@@ -134,7 +135,7 @@
             <span class="edu-card-text">{n.body}</span>
             <span class="edu-card-meta">
               <span class="edu-meta-item">{fmtShortDateTime(n.createdAt, '')}</span>
-              {#if !n.isRead}<span class="dash-chip">Baru</span>{/if}
+              {#if !n.isRead}<span class="dash-chip">{t('notif.new_badge')}</span>{/if}
             </span>
           </EduCard>
         {/each}

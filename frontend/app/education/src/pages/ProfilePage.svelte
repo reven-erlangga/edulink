@@ -3,6 +3,7 @@
   import { Page } from 'framework7-svelte';
   import { getAccessToken, gql, logout } from '@edulink/mobile-core';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
+  import PeriodChip from '../components/PeriodChip.svelte';
   import ThemeToggle from '@edulink/mobile-core/ui/atoms/ThemeToggle.svelte';
   import LangToggle from '@edulink/mobile-core/ui/atoms/LangToggle.svelte';
   import { tabLink } from '@edulink/mobile-core';
@@ -104,6 +105,7 @@
 
 <Page class="edu-profile-page">
   <PageHeader title={t('profile.title')} subtitle={t('profile.subtitle')} notifyHref="/notifications" />
+  <PeriodChip />
 
   <div class="prof">
     {#if me}

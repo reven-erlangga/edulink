@@ -239,9 +239,9 @@ async def fetch_existing_records_for_sync(conn: AsyncConnection, session_id: str
 async def insert_synced_attendance_record(conn: AsyncConnection, *, record_id: str | UUID, session_id: str | UUID, student_id: str | UUID, status: str, notes: str | None) -> None:
     await conn.execute(
         sa_text(
-            "INSERT INTO attendance_records (id, session_id, student_id, status, notes) "
+            "INSERT INTO attendance_records (id, session_id, student_id, status, note) "
             "VALUES (:id, :sid, :st, :status, :notes) "
-            "ON CONFLICT (session_id, student_id) DO UPDATE SET status = EXCLUDED.status, notes = EXCLUDED.notes"
+            "ON CONFLICT (session_id, student_id) DO UPDATE SET status = EXCLUDED.status, note = EXCLUDED.note"
         ),
         {
             "id": str(record_id),

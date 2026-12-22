@@ -23,11 +23,11 @@
   } from '../lib/data';
 
   const STATUSES = [
-    { value: 'hadir', label: 'Hadir' },
-    { value: 'terlambat', label: 'Terlambat' },
-    { value: 'sakit', label: 'Sakit' },
-    { value: 'izin', label: 'Izin' },
-    { value: 'alpa', label: 'Alpa' },
+    { value: 'hadir', labelKey: 'att.status_hadir' },
+    { value: 'terlambat', labelKey: 'att.status_terlambat' },
+    { value: 'sakit', labelKey: 'att.status_sakit' },
+    { value: 'izin', labelKey: 'att.status_izin' },
+    { value: 'alpa', labelKey: 'att.status_alpa' },
   ] as const;
   const STATUS_VALUES = new Set<string>(STATUSES.map((s) => s.value));
   /** Retry antrean offline berkala saat aplikasi terbuka (selain event online/focus/visibility). */
@@ -79,19 +79,19 @@
       const v = marks[s.id] ?? defaultStatus;
       counts.set(v, (counts.get(v) ?? 0) + 1);
     }
-    return STATUSES.map((st) => ({ label: st.label, count: counts.get(st.value) ?? 0 })).filter((x) => x.count > 0);
+    return STATUSES.map((st) => ({ label: t(st.labelKey), count: counts.get(st.value) ?? 0 })).filter((x) => x.count > 0);
   });
   const canResetToPresent = $derived(roster.some((s) => (marks[s.id] ?? defaultStatus) !== 'hadir'));
   const syncLabel = $derived.by(() => {
-    if (syncing || syncState === 'syncing') return 'Mengirim antrean…';
+    if (syncing || syncState === 'syncing') return t('att.sync_sending');
     if (pending > 0) {
-      if (!online) return `Offline — ${pending} item menunggu kirim`;
-      if (syncState === 'error') return `${pending} item gagal terkirim — coba Sync`;
-      return `${pending} item menunggu kirim di perangkat ini`;
+      if (!online) return t('att.sync_pending_offline', { count: pending });
+      if (syncState === 'error') return t('att.sync_pending_error', { count: pending });
+      return t('att.sync_pending', { count: pending });
     }
-    if (!online) return 'Offline — presensi baru akan masuk antrean';
-    if (syncState === 'synced' || lastSyncAt) return 'Semua presensi tersinkron';
-    return 'Sinkron otomatis aktif';
+    if (!online) return t('att.sync_offline_new');
+    if (syncState === 'synced' || lastSyncAt) return t('att.sync_all_done');
+    return t('att.sync_auto');
   });
 
   async function ensureSession(): Promise<string | null> {
@@ -138,7 +138,7 @@
       await refreshPending();
       if (online) syncState = 'synced';
       if (manual) {
-        msg = 'Tidak ada antrean presensi untuk dikirim.';
+        msg = t('att.msg_none_queued');
         msgKind = 'info';
       }
       return;
@@ -147,7 +147,7 @@
       await refreshPending();
       syncState = 'offline';
       if (manual) {
-        msg = 'Offline — antrean akan terkirim otomatis saat internet tersedia.';
+        msg = t('att.msg_offline_auto');
         msgKind = 'info';
       }
       return;
@@ -176,21 +176,21 @@
     syncing = false;
     if (synced > 0) {
       lastSyncAt = Date.now();
-      msg = `${synced} presensi offline terkirim.`;
+      msg = t('att.msg_synced_count', { count: synced });
       msgKind = 'ok';
     }
     if (pending === 0) {
       syncState = 'synced';
       if (manual && synced === 0) {
-        msg = 'Antrean presensi sudah terkirim semua.';
+        msg = t('att.msg_all_sent');
         msgKind = 'ok';
       }
     } else {
       syncState = failed > 0 ? 'error' : 'pending';
       if (manual && synced === 0) {
         msg = failed > 0
-          ? `Masih ada ${pending} item menunggu — coba Sync lagi beberapa saat.`
-          : `Masih ada ${pending} item menunggu jadwal coba lagi.`;
+          ? t('att.msg_still_pending', { count: pending })
+          : t('att.msg_still_wait_backoff', { count: pending });
         msgKind = failed > 0 ? 'err' : 'info';
       }
     }
@@ -406,7 +406,7 @@
       (s) => (marks[s.id] === 'izin' || marks[s.id] === 'alpa') && !(notes[s.id] ?? '').trim(),
     );
     if (missing) {
-      msg = `Keterangan wajib untuk ${missing.fullName} (${marks[missing.id]}).`;
+      msg = t('att.msg_note_required', { name: missing.fullName, status: t(`att.status_${marks[missing.id]}`) });
       msgKind = 'err';
       return;
     }
@@ -431,16 +431,14 @@
     if (navigator.onLine && (await postAttendance(item))) {
       lastSyncAt = Date.now();
       syncState = 'synced';
-      msg = 'Presensi tersimpan.';
+      msg = t('att.msg_saved');
       msgKind = 'ok';
       void refreshPending();
     } else {
       await attendanceQueue.add(item);
       await refreshPending();
       syncState = navigator.onLine ? 'error' : 'offline';
-      msg = navigator.onLine
-        ? 'Server menolak. Tersimpan di antrean perangkat.'
-        : 'Offline — tersimpan di perangkat, menunggu kirim.';
+      msg = navigator.onLine ? t('att.msg_server_rejected') : t('att.msg_offline_saved');
       msgKind = navigator.onLine ? 'err' : 'info';
     }
     busy = false;
@@ -496,7 +494,7 @@
       if (autoSlot) {
         const start = autoSlot.start ? autoSlot.start.slice(0, 5) : '';
         const end = autoSlot.end ? autoSlot.end.slice(0, 5) : '';
-        scheduleNote = `Kelas sekarang sesuai jadwal: ${autoSlot.class}${start && end ? ` (${start}–${end})` : ''}. Siswa default ${defaultStatus === 'hadir' ? 'hadir' : defaultStatus}.`;
+        scheduleNote = start && end ? t('att.schedule_note', { class: autoSlot.class, time: `${start}–${end}`, status: t(`att.status_${defaultStatus}`) }) : t('att.schedule_note_notime', { class: autoSlot.class, status: t(`att.status_${defaultStatus}`) });
       }
       await loadBoard();
       if (disposed) return;
@@ -550,16 +548,16 @@
 
 <Page>
   <PageHeader
-    title="Presensi"
-    subtitle={hasDetailContext ? 'Detail presensi kelas' : 'Catat kehadiran kelas hari ini'}
+    title={t('att.title')}
+    subtitle={hasDetailContext ? t('att.subtitle_detail') : t('att.subtitle_today')}
     backHref={hasDetailContext ? '/' : undefined}
   />
 
   {#if loadFailed}
-    <LoadError message="Daftar siswa kelas belum bisa dimuat." onRetry={() => void loadBoard()} />
+    <LoadError message={t('att.err_students')} onRetry={() => void loadBoard()} />
   {/if}
   <div class="form-actions page-actions">
-    <a class="prevent-router edu-btn-outline" href="/attendance/recap" onclick={(e: Event) => tabLink(e, '/attendance/recap')}>Rekap bulanan</a>
+    <a class="prevent-router edu-btn-outline" href="/attendance/recap" onclick={(e: Event) => tabLink(e, '/attendance/recap')}>{t('att.monthly_recap')}</a>
     <button
       type="button"
       class="edu-btn-outline"
@@ -578,14 +576,14 @@
 
   <div style="padding-bottom:220px">
     <Block strong inset class="edu-form-card">
-      <div class="edu-field-label"><span class="edu-field-label-text">Kelas</span>
-        <select aria-label="Kelas" class="edu-field" value={classId} onchange={(e: Event) => void onClassChange((e.target as HTMLSelectElement).value)}>
+      <div class="edu-field-label"><span class="edu-field-label-text">{t('att.class')}</span>
+        <select aria-label={t('att.class')} class="edu-field" value={classId} onchange={(e: Event) => void onClassChange((e.target as HTMLSelectElement).value)}>
           {#each classes as c (c.id)}
             <option value={c.id} selected={c.id === classId}>{c.name}</option>
           {/each}
         </select>
       </div>
-      <label class="edu-field-label">Tanggal
+      <label class="edu-field-label">{t('att.date')}
         <input class="edu-field" type="date" value={date} onchange={(e: Event) => void onDateChange((e.target as HTMLInputElement).value)} />
       </label>
       {#if scheduleNote}
@@ -600,7 +598,7 @@
     {/if}
 
     {#if boardLoading}
-      <div class="att-list" aria-busy="true" aria-label="Memuat siswa">
+      <div class="att-list" aria-busy="true" aria-label={t('att.loading_students')}>
         {#each Array(3) as _, i}
           <div class="att-card">
             <div class="edu-skeleton" style="width:48%;height:16px;border-radius:8px"></div>
@@ -617,10 +615,10 @@
           class="edu-btn-outline edu-sync-btn"
           disabled={syncing || !online || pending === 0}
           onclick={() => void syncQueue(true)}
-        >{syncing ? 'Mengirim…' : 'Sync'}</button>
+        >{syncing ? t('att.syncing_short') : t('att.sync_button')}</button>
       </div>
 
-      <div class="edu-summary-chips" aria-label="Ringkasan presensi">
+      <div class="edu-summary-chips" aria-label={t('att.summary_label')}>
         {#each summary as x (x.label)}
           <span class="edu-summary-chip">{x.label} <strong>{x.count}</strong></span>
         {/each}
@@ -628,9 +626,9 @@
           type="button"
           class="edu-quick-btn"
           disabled={!canResetToPresent}
-          aria-label="Tandai semua siswa hadir"
+          aria-label={t('att.all_present_label')}
           onclick={markAllPresent}
-        >Semua Hadir</button>
+        >{t('att.all_present')}</button>
       </div>
 
       <div class="att-list">
@@ -645,7 +643,7 @@
               </span>
               <span class="att-nis">NIS {student.nis}</span>
             </div>
-            <div class="att-status" role="group" aria-label={`Status presensi ${student.fullName}`}>
+            <div class="att-status" role="group" aria-label={t('att.status_label', { name: student.fullName })}>
               {#each STATUSES as st (st.value)}
                 <button
                   type="button"
@@ -653,14 +651,14 @@
                   class:active={marks[student.id] === st.value}
                   aria-pressed={marks[student.id] === st.value}
                   onclick={() => setStatus(student.id, st.value)}
-                >{st.label}</button>
+                >{t(st.labelKey)}</button>
               {/each}
             </div>
             {#if marks[student.id] === 'izin' || marks[student.id] === 'alpa'}
               <input
                 type="text"
-                placeholder="Keterangan (wajib)"
-                aria-label={`Keterangan ${student.fullName}`}
+                placeholder={t('att.note_required_ph')}
+                aria-label={t('att.note_label', { name: student.fullName })}
                 bind:value={notes[student.id]}
                 oninput={() => clearVoiceSource(student.id)}
                 class="edu-field att-note"
@@ -670,16 +668,16 @@
         {/each}
       </div>
     {:else if loaded}
-      <Block strong inset class="edu-empty"><strong>Tidak ada siswa</strong><span>Tidak ada siswa pada kelas ini.</span></Block>
+      <Block strong inset class="edu-empty"><strong>{t('att.no_students_title')}</strong><span>{t('att.no_students_body')}</span></Block>
     {/if}
 
     <div class="edu-statusbar">
       <p>
-        {roster.length > 0 ? `${roster.length} siswa di kelas ini` : 'Belum ada siswa'}
-        {#if pending > 0}<span>{pending} item menunggu kirim di perangkat ini</span>{:else if lastSyncAt}<span>Tersinkron otomatis</span>{/if}
+        {roster.length > 0 ? t('att.statusbar_count', { count: roster.length }) : t('att.statusbar_none')}
+        {#if pending > 0}<span>{t('att.statusbar_pending', { count: pending })}</span>{:else if lastSyncAt}<span>{t('att.statusbar_synced')}</span>{/if}
       </p>
       <Button fill large disabled={busy || roster.length === 0} onclick={submit}>
-        {busy ? 'Mengirim…' : 'Kirim presensi'}
+        {busy ? t('att.sending') : t('att.submit')}
       </Button>
     </div>
   </div>

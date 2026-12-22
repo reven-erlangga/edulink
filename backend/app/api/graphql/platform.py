@@ -12,8 +12,6 @@ from fastapi import Request
 from strawberry.fastapi import BaseContext, GraphQLRouter
 
 from app.domains.platform.services import auth as plat_auth
-from app.domains.platform.services.auth import AuthError as PAuthError
-from app.domains.tenant.services import audit as tenant_audit
 from app.domains.tenant.services.auth import AuthError
 from app.domains.tenant.services.onboarding import create_organization
 
@@ -109,6 +107,15 @@ class PlatformMutation:
             raise strawberry.exceptions.GraphQLError(
                 str(ve), extensions={"code": "CONFLICT"}
             ) from ve
+        from app.services.product_events import emit as _emit_event
+
+        await _emit_event(
+            "organization.created",
+            organization_id=org_id,
+            user_id=owner_id,
+            actor_role="superadmin",
+            properties={"subdomain": args.subdomain.lower().strip(), "plan_code": args.plan_code},
+        )
         return OrgCreated(
             organization_id=str(org_id),
             subdomain=args.subdomain.lower().strip(),
@@ -129,7 +136,80 @@ class PlatformMutation:
 
 
 @strawberry.type
+class FunnelStage:
+    stage: str
+    organizations: int
+    events: int
+
+
+def _platform_sync_engine():
+    from sqlalchemy import create_engine
+
+    from app.core.config import settings
+
+    return create_engine(settings().migration_url_platform)
+
+
+# Event "aksi inti" untuk Weekly Active School (plans/15 §15.5) — prefix attendance.* + login.
+_CORE_EVENT_PREFIXES = ("attendance.",)
+_CORE_EVENTS_EXACT = ("auth.login",)
+
+
+@strawberry.type
 class PlatformQuery:
+    @strawberry.field
+    async def weekly_active_schools(self, info: "strawberry.Info", days: int = 7) -> int:
+        """North Star: jumlah organization dengan ≥1 aksi inti dalam N hari terakhir."""
+        ctx: PlatformContext = info.context
+        ctx.protect("platform.stats.read")
+        from sqlalchemy import text as sa_text
+
+        engine = _platform_sync_engine()
+        try:
+            with engine.connect() as conn:
+                n = conn.execute(
+                    sa_text(
+                        "SELECT count(DISTINCT organization_id) FROM product_events "
+                        "WHERE organization_id IS NOT NULL "
+                        "AND occurred_at >= now() - (:d || ' days')::interval "
+                        "AND (event LIKE 'attendance.%' OR event = 'auth.login')"
+                    ),
+                    {"d": max(1, min(days, 90))},
+                ).scalar()
+            return int(n or 0)
+        finally:
+            engine.dispose()
+
+    @strawberry.field
+    async def onboarding_funnel(self, info: "strawberry.Info") -> list[FunnelStage]:
+        """Funnel onboarding per tahap (organization distinct) — kita tahu di mana org berhenti."""
+        ctx: PlatformContext = info.context
+        ctx.protect("platform.stats.read")
+        from sqlalchemy import text as sa_text
+
+        stages = ["organization.created", "school.created", "auth.login", "attendance.submit"]
+        engine = _platform_sync_engine()
+        try:
+            with engine.connect() as conn:
+                rows = conn.execute(
+                    sa_text(
+                        "SELECT event, count(*) AS events, count(DISTINCT organization_id) AS orgs "
+                        "FROM product_events WHERE event = ANY(:stages) GROUP BY event"
+                    ),
+                    {"stages": stages},
+                ).mappings().all()
+            by_stage = {r["event"]: r for r in rows}
+            return [
+                FunnelStage(
+                    stage=s,
+                    organizations=int(by_stage[s]["orgs"]) if s in by_stage else 0,
+                    events=int(by_stage[s]["events"]) if s in by_stage else 0,
+                )
+                for s in stages
+            ]
+        finally:
+            engine.dispose()
+
     @strawberry.field
     async def me(self, info: "strawberry.Info") -> PlatformMe:
         claims = info.context.authenticate()

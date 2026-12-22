@@ -4,9 +4,9 @@
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import { pageStrings } from '@/lib/i18n';
-import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import Icon from '@edulink/ui/icons/Icon.svelte';
-import MaterialManager from '@/components/MaterialManager.svelte';
+import MaterialManager from '@edulink/ui/organisms/material-manager/MaterialManager.svelte';
 
 import { MOCK_LEARNING_MATERIALS, MOCK_COURSE_SYLLABUS } from '@/lib/mock/academic-lms';
 import { navForRole } from '@/lib/nav';
@@ -60,7 +60,7 @@ const materials = MOCK_LEARNING_MATERIALS;
         courseName={syllabus.courseName}
         materials={materials}
         isTeacher={true}
-        locale={locale}
+        strings={pageStrings(locale, 'comp-material-manager')}
         client:load
       />
     </div>

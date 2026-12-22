@@ -45,6 +45,33 @@ async def fetch_students(
     return [dict(r) for r in rows]
 
 
+async def fetch_students_for_export(
+    conn: AsyncConnection, organization_id: str, school_id: str | None, school_ids: list[str]
+) -> list[dict[str, Any]]:
+    """Semua kolom yang bisa di-import kembali (round-trip export→import, plans/06 #9)."""
+    if school_id:
+        where = "s.current_school_id = CAST(:sc AS uuid)"
+        params: dict[str, Any] = {"org": organization_id, "sc": school_id}
+    else:
+        where = "s.current_school_id = ANY(CAST(:sids AS uuid[]))"
+        params = {"org": organization_id, "sids": school_ids or ["00000000-0000-0000-0000-0000-0000-000000000000"]}
+    rows = (await conn.execute(
+        sa_text(
+            "SELECT s.nis, s.nisn, s.full_name, s.gender, s.birth_date, s.birth_place, s.address, "
+            "s.religion, s.entry_year, c.name AS class_name, g.full_name AS guardian_name, "
+            "g.phone AS guardian_phone, g.relationship AS guardian_relationship "
+            "FROM students s "
+            "LEFT JOIN LATERAL (SELECT cl.name FROM enrollments e JOIN classes cl ON cl.id = e.class_id "
+            "  WHERE e.student_id = s.id ORDER BY e.enrolled_at DESC LIMIT 1) c ON true "
+            "LEFT JOIN LATERAL (SELECT gd.full_name, gd.phone, gd.relationship FROM student_guardians sg "
+            "  JOIN guardians gd ON gd.id = sg.guardian_id WHERE sg.student_id = s.id ORDER BY sg.is_primary DESC, sg.created_at LIMIT 1) g ON true "
+            f"WHERE s.organization_id = :org AND s.deleted_at IS NULL AND {where} ORDER BY s.nis"
+        ),
+        params,
+    )).mappings().all()
+    return [dict(r) for r in rows]
+
+
 async def fetch_guardians(conn: AsyncConnection) -> list[dict[str, Any]]:
     rows = (await conn.execute(
         sa_text(

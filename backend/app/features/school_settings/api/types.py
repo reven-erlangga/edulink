@@ -45,3 +45,43 @@ class AttendanceVoiceConsentGql:
     consented: bool
     policy_version: str | None
     accepted_at: str | None
+
+
+@strawberry.type
+class ConsentRecordGql:
+    id: strawberry.ID
+    school_id: strawberry.ID | None
+    school_name: str | None
+    user_id: strawberry.ID
+    user_name: str | None
+    student_id: strawberry.ID | None
+    student_name: str | None
+    consent_type: str
+    policy_version: str
+    accepted_at: str
+
+
+@strawberry.type
+class ConsentActivePolicyGql:
+    consent_type: str
+    policy_version: str
+    record_count: int
+    latest_accepted_at: str | None
+
+
+@strawberry.type
+class ConsentSchoolStatusGql:
+    school_id: strawberry.ID
+    school_name: str
+    consented: bool
+    policy_version: str | None
+    accepted_at: str | None
+    record_count: int
+
+
+@strawberry.type
+class ConsentOverviewGql:
+    records: list[ConsentRecordGql]
+    active_policies: list[ConsentActivePolicyGql]
+    schools: list[ConsentSchoolStatusGql]
+    total_records: int

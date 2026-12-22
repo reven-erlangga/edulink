@@ -5,6 +5,7 @@
   import ActivityBarChart from '@edulink/mobile-core/ui/charts/ActivityBarChart.svelte';
   import { Page } from 'framework7-svelte';
   import { getChatRooms, getChatUnread, goTab, initialsOf, tabLink, type ChatRoomItem } from '@edulink/mobile-core';
+  import PeriodChip from '../components/PeriodChip.svelte';
   import { getMe, getMyChildren, getStudentAnalytics, getStudentDashboard, resolveEducationRole, type ChildItem, type StudentAnalytics, type StudentDash } from '../lib/data';
   import { t } from '../lib/i18n.svelte';
 
@@ -107,6 +108,7 @@
     rightHref="/profile"
     rightLabel={initials}
   />
+  <PeriodChip />
 
   <div class="dash" class:edu-parent-home={isParent} class:edu-student-home={!isParent}>
 

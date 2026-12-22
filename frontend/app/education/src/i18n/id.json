@@ -443,5 +443,11 @@
   "grades.report_title": "Rapor",
   "grades.report_published_on": "Terbit {date}",
   "grades.final_average": "Rata-rata akhir",
-  "grades.report_empty": "Rapor belum diterbitkan guru."
+  "grades.current_year": "Tahun ini",
+  "grades.report_empty": "Rapor belum diterbitkan guru.",
+  "assignments.offline_queued": "Offline — submisi tersimpan di perangkat dan akan terkirim otomatis.",
+  "assignments.offline_pending": "{count} submisi menunggu kirim di perangkat ini",
+  "assignments.offline_synced": "{count} submisi offline terkirim.",
+  "exam.answer_queued": "Offline — jawaban tersimpan di perangkat, menunggu kirim.",
+  "bills.prepare": "Siapkan pembayaran…"
 }

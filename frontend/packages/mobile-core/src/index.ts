@@ -17,3 +17,4 @@ export * from './attendance-checkin';
 export * from './attendance-voice';
 export * from './cbt';
 export * from './exam-proctor';
+export * from './ui/organisms/app-tab-bar/tab-icons';

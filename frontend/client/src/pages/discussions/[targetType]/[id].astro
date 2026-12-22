@@ -4,8 +4,8 @@
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import { pageStrings } from '@/lib/i18n';
-import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import DiscussionForum from '@/components/DiscussionForum.svelte';
+import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
+import DiscussionForum from '@edulink/ui/organisms/discussion-forum/DiscussionForum.svelte';
 
 import { MOCK_DISCUSSIONS } from '@/lib/mock/academic-lms';
 import { navForRole } from '@/lib/nav';
@@ -49,7 +49,7 @@ const STR = pageStrings(locale, 'discussions-targetType-id');
         activeThreadId={id}
         currentUserRole="teacher"
         currentUserName="Ratna Sari, M.Pd."
-        locale={locale}
+        strings={pageStrings(locale, 'comp-discussion-forum')}
         client:load
       />
     </div>

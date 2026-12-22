@@ -4,6 +4,7 @@
   import { Button, Page } from 'framework7-svelte';
   import { handleCallback, startLogin } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
+  import { t } from '../lib/i18n.svelte';
 
   let error = $state('');
 
@@ -12,18 +13,18 @@
       await handleCallback(CONFIG);
       window.location.replace('/');
     } catch {
-      error = 'Login gagal diselesaikan. Silakan coba lagi.';
+      error = t('auth.failed');
     }
   });
 </script>
 
 <Page>
-  <PageHeader title="Masuk" />
-  <section class="edu-hero" style="margin-top:8px;text-align:center" aria-label="Proses masuk">
-    <p class="edu-hero-name" style="font-size:19px">{error ? 'Login belum selesai' : 'Menyelesaikan login…'}</p>
-    <p class="edu-hero-sub">{error || 'Sebentar, kami menyiapkan beranda Anda.'}</p>
+  <PageHeader title={t('auth.title')} />
+  <section class="edu-hero" style="margin-top:8px;text-align:center" aria-label={t('auth.title')}>
+    <p class="edu-hero-name" style="font-size:19px">{error ? t('auth.incomplete') : t('auth.in_progress')}</p>
+    <p class="edu-hero-sub">{error || t('auth.wait')}</p>
     {#if error}
-      <div style="margin-top:16px"><Button fill large color="white" style="color:var(--f7-theme-color)" onclick={() => startLogin(CONFIG)}>Coba masuk lagi</Button></div>
+      <div style="margin-top:16px"><Button fill large color="white" style="color:var(--f7-theme-color)" onclick={() => startLogin(CONFIG)}>{t('auth.retry')}</Button></div>
     {/if}
   </section>
 </Page>

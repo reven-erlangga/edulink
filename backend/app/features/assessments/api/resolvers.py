@@ -190,16 +190,19 @@ class AssessmentsQuery:
 
 
     @strawberry.field
-    async def assessments(self, info: "strawberry.Info", class_id: strawberry.ID | None = None) -> list[AssessmentType]:
+    async def assessments(self, info: "strawberry.Info", class_id: strawberry.ID | None = None,
+                          academic_year_id: strawberry.ID | None = None) -> list[AssessmentType]:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_READ)
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
-            rows = await fetch_assessments(conn, class_id=str(class_id) if class_id else None)
+            rows = await fetch_assessments(conn, class_id=str(class_id) if class_id else None,
+                                           academic_year_id=str(academic_year_id) if academic_year_id else None)
         return [AssessmentType(id=gid(r[0]), class_id=gid(r[1]),
                 subject_id=gid_opt(r[2]) if r[2] else None, title=r[3], assessment_type=r[4],
-                category=str(r[5] or "daily"), max_score=float(r[6] or 100.0)) for r in rows]
+                category=str(r[5] or "daily"), max_score=float(r[6] or 100.0),
+                academic_year_id=gid_opt(r[7]) if len(r) > 7 and r[7] else None) for r in rows]
     @strawberry.field
     async def grades(self, info: "strawberry.Info", assessment_id: strawberry.ID) -> list[GradeType]:
         ctx: TenantContext = info.context

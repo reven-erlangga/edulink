@@ -3,11 +3,11 @@
  * Page · Video Pembelajaran (upload → MinIO → HLS tersegmentasi → streaming/embed).
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
-import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import VideoLibrary from '@/components/VideoLibrary.svelte';
+import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
+import VideoLibrary from '@edulink/ui/organisms/video-library/VideoLibrary.svelte';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 import { resolveNavForRequest } from '@/lib/nav-server';
-import { t as adminT } from '@/lib/i18n';
+import { t as adminT, pageStrings } from '@/lib/i18n';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 if (!accessToken) return Astro.redirect('/auth/login');
@@ -113,6 +113,7 @@ const queryError = res.errors?.[0]?.message ?? '';
         subjects={subjects}
         canUpload={canUpload}
         locale={locale}
+        strings={pageStrings(locale, 'comp-video-library')}
         client:load
       />
     </div>

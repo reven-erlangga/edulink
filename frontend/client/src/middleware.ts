@@ -113,6 +113,53 @@ async function fetchMyRoles(accessToken: string): Promise<string[]> {
   }
 }
 
+/**
+ * Nama semester dari DB berbahasa Indonesia ("Semester Ganjil/Genap") —
+ * petakan ke Inggris mengikuti toggle locale; nama lain dibiarkan apa adanya.
+ */
+function localizeSemesterName(name: string, locale: 'id' | 'en'): string {
+  if (locale !== 'en') return name;
+  if (/\bganjil\b/i.test(name)) return 'Odd Semester';
+  if (/\bgenap\b/i.test(name)) return 'Even Semester';
+  return name;
+}
+
+async function fetchActivePeriodLabel(accessToken: string, locale: 'id' | 'en'): Promise<string | null> {
+  try {
+    const res = await fetch(BACKEND_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ query: 'query { academicYears { id name isActive } }' }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      data?: { academicYears?: Array<{ id: string; name: string; isActive: boolean }> };
+    };
+    const activeYears = (data.data?.academicYears ?? []).filter((y) => y.isActive);
+    if (activeYears.length === 0) return null;
+    // Cari semester aktif di tahun ajaran aktif mana pun (data demo: banyak AY aktif per sekolah).
+    for (const ay of activeYears.slice(0, 10)) {
+      const semRes = await fetch(BACKEND_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({
+          query: 'query($id: ID!) { semesters(academicYearId: $id) { name isActive } }',
+          variables: { id: ay.id },
+        }),
+      });
+      if (!semRes.ok) continue;
+      const semData = (await semRes.json()) as {
+        data?: { semesters?: Array<{ name: string; isActive: boolean }> };
+      };
+      const sem = (semData.data?.semesters ?? []).find((s) => s.isActive);
+      if (sem) return `${localizeSemesterName(sem.name, locale)} · ${ay.name}`;
+    }
+    return activeYears[0]!.name;
+  } catch {
+    return null;
+  }
+}
+
 const handle: MiddlewareHandler = async (context, next) => {
   const { pathname } = context.url;
 
@@ -207,6 +254,10 @@ const handle: MiddlewareHandler = async (context, next) => {
     !pathname.startsWith('/embed/') &&
     accept.includes('text/html')
   ) {
+    context.locals.activePeriodLabel = await fetchActivePeriodLabel(
+      currentAt,
+      context.locals.locale ?? 'id',
+    );
     const roles = await fetchMyRoles(currentAt);
     if (roles.length > 0 && !roles.some((r) => ADMIN_ROLES.has(r))) {
       if (roles.includes('teacher')) {

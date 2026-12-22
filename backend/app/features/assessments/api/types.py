@@ -30,6 +30,7 @@ class AssessmentType:
     assessment_type: str
     category: str = "daily"
     max_score: float = 100.0
+    academic_year_id: strawberry.ID | None = None
 
 
 @strawberry.type

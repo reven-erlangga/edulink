@@ -82,6 +82,10 @@ async def test_PC3_login_unknown_subdomain():
 
 async def test_PC3_suspended_tenant_denied():
     pl = create_engine(settings().database_url_platform)
+    with pl.connect() as c:
+        has_yadika = c.execute(sa_text("SELECT 1 FROM tenants WHERE subdomain='yadika'")).scalar()
+    if not has_yadika:
+        pytest.skip("tenant yadika belum ter-provision di DB ini (dibuat manual via Laravel PC-1)")
     from app.db.tenant_router import router
 
     with pl.begin() as c:

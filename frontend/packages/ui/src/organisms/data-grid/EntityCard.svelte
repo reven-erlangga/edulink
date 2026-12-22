@@ -9,8 +9,8 @@
   - Bawah (Teacher): Subject badge pill + Tombol 'View Details'
 -->
 <script lang="ts">
-  import Avatar from '../../atoms/Avatar.svelte';
-  import Badge from '../../atoms/Badge.svelte';
+  import Avatar from '../../atoms/avatar/Avatar.svelte';
+  import Badge from '../../atoms/badge/Badge.svelte';
   import EllipsisVertical from 'svelte-heros-v2/EllipsisVertical.svelte';
   import ChatBubbleLeftRight from 'svelte-heros-v2/ChatBubbleLeftRight.svelte';
   import Phone from 'svelte-heros-v2/Phone.svelte';

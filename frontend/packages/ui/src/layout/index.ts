@@ -10,11 +10,11 @@
  * - Mobile-first: default 1 kolom, breakpoint naik = multi kolom.
  */
 
-export { default as Stack } from './Stack.svelte';
-export { default as Grid } from './Grid.svelte';
-export { default as Split } from './Split.svelte';
-export { default as Box } from './Box.svelte';
-export { default as Container } from './Container.svelte';
+export { default as Stack } from './stack/Stack.svelte';
+export { default as Grid } from './grid/Grid.svelte';
+export { default as Split } from './split/Split.svelte';
+export { default as Box } from './box/Box.svelte';
+export { default as Container } from './container/Container.svelte';
 
 export type {
   Spacing,

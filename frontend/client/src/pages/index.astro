@@ -6,10 +6,10 @@
  * unpaid bills. Parent: linked children.
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
-import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
-import StatCard from '@edulink/ui/molecules/StatCard.svelte';
-import TextField from '@edulink/ui/molecules/TextField.svelte';
-import Button from '@edulink/ui/atoms/Button.svelte';
+import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
+import StatCard from '@edulink/ui/molecules/stat-card/StatCard.svelte';
+import TextField from '@edulink/ui/molecules/text-field/TextField.svelte';
+import Button from '@edulink/ui/atoms/button/Button.svelte';
 import NavCard from '@edulink/ui/molecules/nav-card/NavCard.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
 import { t as adminT } from '@/lib/i18n';
@@ -86,10 +86,10 @@ const q = Astro.url.searchParams.get('q') ?? '';
 
     {sum && (
       <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard label={adminT(locale, 'statStudents')} value={sum.totalStudents} iconName="students" />
-        <StatCard label={adminT(locale, 'statTeachers')} value={sum.totalTeachers} iconName="teachers" accent="success" />
-        <StatCard label={adminT(locale, 'statClasses')} value={sum.totalClasses} iconName="classes" accent="info" />
-        <StatCard label={adminT(locale, 'statUnpaid')} value={sum.unpaidBillsCount} iconName="billing" accent="warning" deltaLabel={`Rp ${sum.unpaidBillsTotal.toLocaleString('id-ID')}`} />
+        <StatCard label={adminT(locale, 'statStudents')} value={sum.totalStudents} iconName="students" pattern="dots" />
+        <StatCard label={adminT(locale, 'statTeachers')} value={sum.totalTeachers} iconName="teachers" accent="success" pattern="rings" />
+        <StatCard label={adminT(locale, 'statClasses')} value={sum.totalClasses} iconName="classes" accent="info" pattern="grid" />
+        <StatCard label={adminT(locale, 'statUnpaid')} value={sum.unpaidBillsCount} iconName="billing" accent="warning" pattern="diagonal" deltaLabel={`Rp ${sum.unpaidBillsTotal.toLocaleString('id-ID')}`} />
       </div>
     )}
 

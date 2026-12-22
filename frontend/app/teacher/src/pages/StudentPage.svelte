@@ -7,6 +7,7 @@
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
   import { tabLink } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
+  import { t } from '../lib/i18n.svelte';
 
   interface Props { id?: string }
   let { id = '' }: Props = $props();
@@ -85,15 +86,15 @@
 </script>
 
 <Page>
-  <PageHeader title="Profil Siswa" subtitle={student ? `NIS ${student.nis}` : 'Data siswa'} backHref="/classes" />
+  <PageHeader title={t('student.title')} subtitle={student ? `NIS ${student.nis}` : t('student.subtitle_fallback')} backHref="/classes" />
 
   <div style="padding-bottom:132px">
     {#if failed}
-      <LoadError message="Data siswa belum bisa dimuat." onRetry={load} />
+      <LoadError message={t('student.err_load')} onRetry={load} />
     {:else if !loaded}
       <div style="margin:16px" aria-busy="true"><div class="edu-skeleton" style="height:110px"></div></div>
     {:else if student}
-      <section class="student-hero" aria-label="Biodata siswa">
+      <section class="student-hero" aria-label={t('student.bio_label')}>
         <span class="student-avatar" aria-hidden="true">{initialsOf(student.fullName)}</span>
         <span style="min-width:0;flex:1">
           <span class="dash-card-title" style="display:block;margin:0">{student.fullName}</span>
@@ -102,14 +103,14 @@
       </section>
 
       <div class="detail-rows">
-        <div class="detail-row"><span>Jenis kelamin</span><strong>{student.gender === 'L' ? 'Laki-laki' : student.gender === 'P' ? 'Perempuan' : '—'}</strong></div>
-        <div class="detail-row"><span>Tanggal lahir</span><strong>{student.birthDate ?? '—'}</strong></div>
-        <div class="detail-row"><span>Kelas aktif</span><strong>{student.enrollments.find((e) => e.status === 'active')?.className ?? '—'}</strong></div>
+        <div class="detail-row"><span>{t('student.gender')}</span><strong>{student.gender === 'L' ? t('student.male') : student.gender === 'P' ? t('student.female') : '—'}</strong></div>
+        <div class="detail-row"><span>{t('student.birth_date')}</span><strong>{student.birthDate ?? '—'}</strong></div>
+        <div class="detail-row"><span>{t('student.active_class')}</span><strong>{student.enrollments.find((e) => e.status === 'active')?.className ?? '—'}</strong></div>
       </div>
 
-      <h2 class="page-section">Kontak Wali</h2>
+      <h2 class="page-section">{t('student.guardian_contact')}</h2>
       {#if student.guardians.length === 0}
-        <div class="page-pad-x"><EmptyState title="Belum ada wali tertaut" body="Hubungi admin sekolah untuk menautkan data wali." icon="M4 6h16M4 12h16M4 18h10" /></div>
+        <div class="page-pad-x"><EmptyState title={t('student.guardian_empty_title')} body={t('student.guardian_empty_body')} icon="M4 6h16M4 12h16M4 18h10" /></div>
       {:else}
         <div class="list-gap">
           {#each student.guardians as g (g.id)}
@@ -119,11 +120,11 @@
                 {#if g.relationship}<span class="dash-chip">{g.relationship}</span>{/if}
               </div>
               <div class="dash-card-meta">
-                <span class="dash-meta-item">{g.phone ?? 'Nomor HP belum diisi'}</span>
+                <span class="dash-meta-item">{g.phone ?? t('student.phone_empty')}</span>
               </div>
               {#if g.phone}
                 <div class="contact-actions">
-                  <a class="edu-btn-outline" href={`tel:${g.phone}`}>Telepon</a>
+                  <a class="edu-btn-outline" href={`tel:${g.phone}`}>{t('student.call')}</a>
                   <a class="edu-btn-outline" href={waLink(g.phone)} target="_blank" rel="noopener">WhatsApp</a>
                 </div>
               {/if}
@@ -132,33 +133,33 @@
         </div>
       {/if}
 
-      <h2 class="page-section">Rekap Presensi Bulan Ini</h2>
+      <h2 class="page-section">{t('student.attendance_month')}</h2>
       {#if attendance}
         <div class="recap-list">
           <div class="recap-card">
             <div class="recap-counts" style="margin-top:0">
-              <div class="recap-count"><b>{attendance.hadir}</b><span>Hadir</span></div>
-              <div class="recap-count"><b>{attendance.terlambat}</b><span>Terlambat</span></div>
-              <div class="recap-count"><b>{attendance.sakit}</b><span>Sakit</span></div>
-              <div class="recap-count"><b>{attendance.izin}</b><span>Izin</span></div>
-              <div class="recap-count"><b>{attendance.alpa}</b><span>Alpa</span></div>
+              <div class="recap-count"><b>{attendance.hadir}</b><span>{t('student.att_present')}</span></div>
+              <div class="recap-count"><b>{attendance.terlambat}</b><span>{t('student.att_late')}</span></div>
+              <div class="recap-count"><b>{attendance.sakit}</b><span>{t('student.att_sick')}</span></div>
+              <div class="recap-count"><b>{attendance.izin}</b><span>{t('student.att_excused')}</span></div>
+              <div class="recap-count"><b>{attendance.alpa}</b><span>{t('student.att_absent')}</span></div>
             </div>
           </div>
         </div>
       {:else}
-        <div class="page-pad-x"><EmptyState title="Belum ada presensi" body="Rekap presensi bulan ini belum tersedia untuk siswa ini." icon="M4 6h16M4 12h16M4 18h10" /></div>
+        <div class="page-pad-x"><EmptyState title={t('student.att_empty_title')} body={t('student.att_empty_body')} icon="M4 6h16M4 12h16M4 18h10" /></div>
       {/if}
 
-      <h2 class="page-section">Rapor</h2>
+      <h2 class="page-section">{t('student.report_card')}</h2>
       {#if reports.length === 0}
-        <div class="page-pad-x"><EmptyState title="Belum ada rapor" body="Rapor akan muncul setelah dibuat guru di menu Rapor." icon="M4 6h16M4 12h16M4 18h10" /></div>
+        <div class="page-pad-x"><EmptyState title={t('student.report_empty_title')} body={t('student.report_empty_body')} icon="M4 6h16M4 12h16M4 18h10" /></div>
       {:else}
         <div class="list-gap">
           {#each reports as r (r.id)}
             <div class="simple-card">
               <div class="dash-card-head">
-                <span class="dash-card-title" style="font-size:14px">Rapor {r.status === 'published' ? 'terbit' : r.status === 'blocked' ? 'tertunda' : 'draf'}</span>
-                <span class={`dash-chip ${r.status === 'published' ? 'dash-chip-success' : 'dash-chip-warn'}`}>{r.finalAverage !== null ? `Rata-rata ${r.finalAverage.toFixed(1)}` : 'Belum lengkap'}</span>
+                <span class="dash-card-title" style="font-size:14px">{r.status === 'published' ? t('student.report_published') : r.status === 'blocked' ? t('student.report_blocked') : t('student.report_draft')}</span>
+                <span class={`dash-chip ${r.status === 'published' ? 'dash-chip-success' : 'dash-chip-warn'}`}>{r.finalAverage !== null ? t('student.avg', { avg: r.finalAverage.toFixed(1) }) : t('student.incomplete')}</span>
               </div>
             </div>
           {/each}
@@ -168,12 +169,12 @@
       {#if student.enrollments.length > 0}
         <div class="form-actions page-actions">
           {#each student.enrollments.slice(0, 1) as e (e.id)}
-            <a class="prevent-router edu-btn-outline" href={`/grades/${e.classId}`} onclick={(ev: Event) => tabLink(ev, `/grades/${e.classId}`)}>Lihat nilai kelas</a>
+            <a class="prevent-router edu-btn-outline" href={`/grades/${e.classId}`} onclick={(ev: Event) => tabLink(ev, `/grades/${e.classId}`)}>{t('student.view_class_grades')}</a>
           {/each}
         </div>
       {/if}
     {:else}
-      <div class="page-pad-x"><EmptyState title="Siswa tidak ditemukan" body="Data siswa mungkin sudah dipindahkan atau dihapus." icon="M4 6h16M4 12h16M4 18h10" /></div>
+      <div class="page-pad-x"><EmptyState title={t('student.not_found_title')} body={t('student.not_found_body')} icon="M4 6h16M4 12h16M4 18h10" /></div>
     {/if}
   </div>
 </Page>

@@ -7,6 +7,7 @@
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
   import { CONFIG } from '../lib/config';
   import { getAssignments, type AssignmentItem } from '../lib/data';
+  import { t } from '../lib/i18n.svelte';
 
   interface Props { id?: string }
   let { id = '' }: Props = $props();
@@ -58,7 +59,7 @@
     const raw = String(scoreDraft[sub.id] ?? '').trim();
     const value = Number(raw.replace(',', '.'));
     if (raw === '' || Number.isNaN(value) || value < 0 || value > assignment.maxScore) {
-      msg = `Nilai harus angka 0–${assignment.maxScore}.`;
+      msg = t('asgdetail.err_score', { max: assignment.maxScore });
       msgKind = 'err';
       return;
     }
@@ -69,11 +70,11 @@
         `mutation($sid: ID!, $sc: Float!, $fb: String) { gradeSubmission(submissionId: $sid, score: $sc, feedback: $fb) { id score feedback gradedAt } }`,
         { sid: sub.id, sc: value, fb: (feedbackDraft[sub.id] ?? '').trim() || null },
       );
-      msg = `Nilai ${sub.studentName ?? 'siswa'} tersimpan.`;
+      msg = t('asgdetail.notice_saved', { name: sub.studentName ?? t('asgdetail.student_fallback') });
       msgKind = 'ok';
       await load();
     } catch (e) {
-      msg = e instanceof Error ? e.message : 'Gagal menyimpan nilai tugas.';
+      msg = e instanceof Error ? e.message : t('asgdetail.err_save');
       msgKind = 'err';
     }
     busyId = '';
@@ -83,11 +84,11 @@
 </script>
 
 <Page>
-  <PageHeader title={assignment?.title ?? 'Detail Tugas'} subtitle={assignment ? `Maks ${assignment.maxScore} · Tenggat ${fmtShortDateTime(assignment.dueAt)}` : 'Tugas kelas'} backHref="/assignments" />
+  <PageHeader title={assignment?.title ?? t('asgdetail.title_fallback')} subtitle={assignment ? t('asgdetail.max_due', { max: assignment.maxScore, due: fmtShortDateTime(assignment.dueAt) }) : t('asgdetail.subtitle_class')} backHref="/assignments" />
 
   <div style="padding-bottom:132px">
     {#if failed}
-      <LoadError message="Detail tugas belum bisa dimuat." onRetry={load} />
+      <LoadError message={t('asgdetail.err_load')} onRetry={load} />
     {:else if !loaded}
       <div style="margin:16px" aria-busy="true"><div class="edu-skeleton" style="height:140px"></div></div>
     {:else if assignment}
@@ -97,45 +98,45 @@
         </div>
       {/if}
 
-      <section class="sched-detail" aria-label="Info tugas">
-        <span class="sched-detail-badge">Tugas</span>
+      <section class="sched-detail" aria-label={t('asgdetail.info_label')}>
+        <span class="sched-detail-badge">{t('asgdetail.badge')}</span>
         <h2 class="sched-detail-title">{assignment.title}</h2>
         {#if assignment.description}<p class="sched-detail-sub" style="margin-top:8px">{assignment.description}</p>{/if}
         <dl class="sched-detail-list">
-          <div><dt>Skor maksimal</dt><dd>{assignment.maxScore}</dd></div>
-          <div><dt>Tenggat</dt><dd>{fmtShortDateTime(assignment.dueAt)}</dd></div>
-          <div><dt>Pengumpulan</dt><dd>{submissions.length} siswa</dd></div>
+          <div><dt>{t('asgdetail.max_score')}</dt><dd>{assignment.maxScore}</dd></div>
+          <div><dt>{t('asgdetail.due')}</dt><dd>{fmtShortDateTime(assignment.dueAt)}</dd></div>
+          <div><dt>{t('asgdetail.submissions')}</dt><dd>{t('asgdetail.submissions_count', { count: submissions.length })}</dd></div>
         </dl>
       </section>
 
-      <h2 class="page-section">Pengumpulan Siswa</h2>
+      <h2 class="page-section">{t('asgdetail.list')}</h2>
       {#if submissions.length === 0}
-        <div class="page-pad-x"><EmptyState title="Belum ada pengumpulan" body="Belum ada siswa yang mengumpulkan tugas ini." icon="M4 6h16M4 12h16M4 18h10" /></div>
+        <div class="page-pad-x"><EmptyState title={t('asgdetail.empty_title')} body={t('asgdetail.empty_body')} icon="M4 6h16M4 12h16M4 18h10" /></div>
       {:else}
         <div class="list-gap">
           {#each submissions as sub (sub.id)}
             <div class="simple-card">
               <div class="dash-card-head">
-                <span class="dash-card-title" style="font-size:14px">{sub.studentName ?? 'Siswa'}</span>
-                {#if sub.late}<span class="dash-chip dash-chip-warn">Terlambat</span>{/if}
-                <span class={`dash-chip ${sub.gradedAt ? 'dash-chip-success' : 'dash-chip-neutral'}`}>{sub.gradedAt ? `Nilai ${sub.score}` : 'Belum dinilai'}</span>
+                <span class="dash-card-title" style="font-size:14px">{sub.studentName ?? t('asgdetail.student_fallback')}</span>
+                {#if sub.late}<span class="dash-chip dash-chip-warn">{t('asgdetail.late')}</span>{/if}
+                <span class={`dash-chip ${sub.gradedAt ? 'dash-chip-success' : 'dash-chip-neutral'}`}>{sub.gradedAt ? t('asgdetail.score_chip', { score: sub.score ?? '—' }) : t('asgdetail.ungraded')}</span>
               </div>
               <div class="dash-card-meta">
-                <span class="dash-meta-item">Dikumpulkan {fmtShortDateTime(sub.submittedAt)}</span>
-                {#if sub.attachmentUrl}<a class="edu-btn-outline" href={sub.attachmentUrl} target="_blank" rel="noopener">Lampiran</a>{/if}
+                <span class="dash-meta-item">{t('asgdetail.submitted_at', { at: fmtShortDateTime(sub.submittedAt) })}</span>
+                {#if sub.attachmentUrl}<a class="edu-btn-outline" href={sub.attachmentUrl} target="_blank" rel="noopener">{t('asgdetail.attachment')}</a>{/if}
               </div>
               {#if sub.content}<p class="muted-note" style="margin:8px 0 0">{sub.content}</p>{/if}
               <div class="inline-form-row" style="margin-top:10px">
-                <label class="edu-field-label">Nilai
+                <label class="edu-field-label">{t('asgdetail.score')}
                   <input class="edu-field" type="number" inputmode="decimal" min="0" max={assignment.maxScore} step="0.1" bind:value={scoreDraft[sub.id]} placeholder={`0–${assignment.maxScore}`} />
                 </label>
-                <label class="edu-field-label">Umpan balik
-                  <input class="edu-field" type="text" bind:value={feedbackDraft[sub.id]} placeholder="Catatan untuk siswa" />
+                <label class="edu-field-label">{t('asgdetail.feedback')}
+                  <input class="edu-field" type="text" bind:value={feedbackDraft[sub.id]} placeholder={t('asgdetail.feedback_ph')} />
                 </label>
               </div>
               <div class="form-actions" style="margin-top:10px">
                 <button type="button" class="edu-btn-primary" disabled={busyId === sub.id} onclick={() => void grade(sub)}>
-                  {busyId === sub.id ? 'Menyimpan…' : 'Simpan nilai'}
+                  {busyId === sub.id ? t('asgdetail.saving') : t('asgdetail.save_score')}
                 </button>
               </div>
             </div>
@@ -143,7 +144,7 @@
         </div>
       {/if}
     {:else}
-      <div class="page-pad-x"><EmptyState title="Tugas tidak ditemukan" body="Tugas mungkin sudah dihapus." icon="M4 6h16M4 12h16M4 18h10" /></div>
+      <div class="page-pad-x"><EmptyState title={t('asgdetail.not_found_title')} body={t('asgdetail.not_found_body')} icon="M4 6h16M4 12h16M4 18h10" /></div>
     {/if}
   </div>
 </Page>

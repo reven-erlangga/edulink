@@ -20,6 +20,7 @@ class TenantSummaryType:
     slug: str
     name: str
     status: str
+    logo_url: str | None = None
 
 
 @strawberry.type

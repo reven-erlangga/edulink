@@ -1,0 +1,29 @@
+export interface MaterialLibraryStrings {
+  addHint: string;
+  addTitle: string;
+  classFallback: string;
+  emptyBody: string;
+  emptyTitle: string;
+  errClassRequired: string;
+  errContentRequired: string;
+  errSaveFailed: string;
+  errSaveFailedPeriod: string;
+  errTitleRequired: string;
+  errUploadAttachment: string;
+  fieldClass: string;
+  fieldDescription: string;
+  fieldFile: string;
+  fieldSubject: string;
+  fieldTitle: string;
+  fieldUrl: string;
+  fieldVideo: string;
+  listTitle: string;
+  noSubject: string;
+  noVideo: string;
+  noticeSaved: string;
+  openReference: string;
+  saveButton: string;
+  saving: string;
+  videoBadgePrefix: string;
+  watchVideo: string;
+}

@@ -4,9 +4,9 @@
  */
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import { pageStrings } from '@/lib/i18n';
-import PageHeader from '@edulink/ui/organisms/PageHeader.svelte';
+import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import Icon from '@edulink/ui/icons/Icon.svelte';
-import SyllabusTimeline from '@/components/SyllabusTimeline.svelte';
+import SyllabusTimeline from '@edulink/ui/organisms/syllabus-timeline/SyllabusTimeline.svelte';
 
 import { MOCK_COURSE_SYLLABUS } from '@/lib/mock/academic-lms';
 import { navForRole } from '@/lib/nav';
@@ -54,7 +54,7 @@ const STR = pageStrings(locale, 'courses-id-syllabus');
     </PageHeader>
 
     <div class="mt-6">
-      <SyllabusTimeline syllabus={syllabus} isTeacher={true} locale={locale} client:load />
+      <SyllabusTimeline syllabus={syllabus} isTeacher={true} strings={pageStrings(locale, 'comp-syllabus-timeline')} client:load />
     </div>
   </div>
 </DashboardShell>

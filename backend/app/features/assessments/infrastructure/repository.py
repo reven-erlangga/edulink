@@ -133,14 +133,21 @@ async def fetch_export_classes(conn: AsyncConnection, school_id: str) -> Sequenc
     ).mappings().all()
 
 
-async def fetch_assessments(conn: AsyncConnection, class_id: str | None = None) -> Sequence[Any]:
+async def fetch_assessments(conn: AsyncConnection, class_id: str | None = None,
+                            academic_year_id: str | None = None) -> Sequence[Any]:
+    """Assessments ter-scope tahun ajaran lewat kelasnya (assessments.class_id → classes.academic_year_id)."""
     params: dict[str, Any] = {}
-    where = "TRUE"
+    clauses = ["TRUE"]
     if class_id:
-        where = "class_id = :c"
+        clauses.append("a.class_id = :c")
         params["c"] = str(class_id)
+    if academic_year_id:
+        clauses.append("c.academic_year_id = :ay")
+        params["ay"] = str(academic_year_id)
     rows = (await conn.execute(
-        sa_text(f"SELECT id, class_id, subject_id, title, assessment_type, category, max_score FROM assessments WHERE {where} ORDER BY created_at DESC LIMIT 100"),
+        sa_text(f"SELECT a.id, a.class_id, a.subject_id, a.title, a.assessment_type, a.category, a.max_score, c.academic_year_id "
+                f"FROM assessments a JOIN classes c ON c.id = a.class_id "
+                f"WHERE {' AND '.join(clauses)} ORDER BY a.created_at DESC LIMIT 100"),
         params,
     )).all()
     return rows

@@ -32,8 +32,8 @@ async def main() -> None:
     with pl.begin() as c:
         for oid, subdomain, name in orgs:
             exists = c.execute(
-                sa_text("SELECT 1 FROM tenants WHERE id = :i OR db_name = :db"),
-                {"i": str(oid), "db": "edulink_tenant"},
+                sa_text("SELECT 1 FROM tenants WHERE subdomain = :sd"),
+                {"sd": subdomain or "demo"},
             ).scalar()
             if exists:
                 print(f"skip (sudah ada): {subdomain}")

@@ -47,6 +47,7 @@
   },
   "dependencies": {
     "echarts": "^6.1.0",
+    "hls.js": "^1.7.5",
     "overlayscrollbars": "^2.16.0"
   }
 }

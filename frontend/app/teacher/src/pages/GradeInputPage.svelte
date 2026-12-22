@@ -5,6 +5,7 @@
   import { canRetry, gradeQueue, gql, retryBackoffMs, type GradeQueueItem } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
   import { getClasses, getRoster, type ClassItem, type RosterItem } from '../lib/data';
+  import { t } from '../lib/i18n.svelte';
 
   interface Assessment {
     id: string;
@@ -82,7 +83,7 @@
     }
     await refreshPending();
     if (synced > 0) {
-      msg = `${synced} penilaian offline terkirim.`;
+      msg = t('gradeinput.notice_synced', { count: synced });
       msgKind = 'ok';
     }
   }
@@ -127,14 +128,14 @@
       if (raw === '') continue;
       const value = Number(raw.replace(',', '.'));
       if (Number.isNaN(value) || value < 0 || value > maxScore) {
-        msg = `Nilai ${s.fullName} harus angka 0–${maxScore}.`;
+        msg = t('gradeinput.err_range', { name: s.fullName, max: maxScore });
         msgKind = 'err';
         return;
       }
       entries.push({ studentId: s.id, score: value });
     }
     if (entries.length === 0) {
-      msg = 'Isi nilai minimal satu siswa.';
+      msg = t('gradeinput.err_empty');
       msgKind = 'err';
       return;
     }
@@ -149,12 +150,12 @@
       attempts: 0,
     };
     if (navigator.onLine && (await postGrades(entries))) {
-      msg = 'Nilai tersimpan.';
+      msg = t('gradeinput.notice_saved');
       msgKind = 'ok';
     } else {
       await gradeQueue.add(item);
       await refreshPending();
-      msg = navigator.onLine ? 'Server menolak. Tersimpan di antrean perangkat.' : 'Offline — nilai tersimpan di perangkat, menunggu kirim.';
+      msg = navigator.onLine ? t('gradeinput.notice_server') : t('gradeinput.notice_queued');
       msgKind = navigator.onLine ? 'err' : 'info';
     }
     busy = false;
@@ -194,21 +195,21 @@
 
 <Page>
   <PageHeader
-    title="Isi Nilai"
-    subtitle={f7route?.query?.classId ? 'Input nilai siswa kelas ini' : 'Input dan pantau nilai siswa'}
+    title={t('gradeinput.title')}
+    subtitle={f7route?.query?.classId ? t('gradeinput.subtitle_ctx') : t('gradeinput.subtitle')}
     backHref={f7route?.query?.classId ? `/grades/${f7route.query.classId}` : (hasDetailContext ? '/' : '/grades')}
   />
 
   <div style="padding-bottom:220px">
     <Block strong inset class="edu-form-card">
-      <div class="edu-field-label"><span class="edu-field-label-text">Kelas</span>
-<select aria-label="Kelas" class="edu-field" value={classId} onchange={(e: Event) => { classId = (e.target as HTMLSelectElement).value; assessmentId = ''; void loadBoard(); }}>
+      <div class="edu-field-label"><span class="edu-field-label-text">{t('gradeinput.class')}</span>
+<select aria-label={t('gradeinput.class')} class="edu-field" value={classId} onchange={(e: Event) => { classId = (e.target as HTMLSelectElement).value; assessmentId = ''; void loadBoard(); }}>
           {#each classes as c (c.id)}
             <option value={c.id} selected={c.id === classId}>{c.name}</option>
           {/each}
         </select></div>
-      <div class="edu-field-label"><span class="edu-field-label-text">Penilaian</span>
-<select aria-label="Penilaian" class="edu-field" value={assessmentId} onchange={(e: Event) => { assessmentId = (e.target as HTMLSelectElement).value; void loadBoard(); }}>
+      <div class="edu-field-label"><span class="edu-field-label-text">{t('gradeinput.assessment')}</span>
+<select aria-label={t('gradeinput.assessment')} class="edu-field" value={assessmentId} onchange={(e: Event) => { assessmentId = (e.target as HTMLSelectElement).value; void loadBoard(); }}>
           {#each assessments as a (a.id)}
             <option value={a.id} selected={a.id === assessmentId}>{a.title}</option>
           {/each}
@@ -222,7 +223,7 @@
     {/if}
 
     {#if !loaded}
-      <div class="grade-list" aria-busy="true" aria-label="Memuat nilai">
+      <div class="grade-list" aria-busy="true" aria-label={t('gradeinput.loading')}>
         {#each Array(3) as _, i}
           <div class="grade-row">
             <div class="grade-who" style="flex:1">
@@ -250,7 +251,7 @@
                   max={maxScore}
                   step="0.1"
                   bind:value={scores[student.id]}
-                  aria-label={`Nilai ${student.fullName}`}
+                  aria-label={t('gradeinput.score_label', { name: student.fullName })}
                   placeholder="0"
                   class="edu-score-input"
                 />
@@ -260,22 +261,22 @@
           {/each}
         </div>
       {:else}
-        <Block strong inset class="edu-empty"><strong>Tidak ada siswa</strong><span>Tidak ada siswa pada kelas ini.</span></Block>
+        <Block strong inset class="edu-empty"><strong>{t('gradeinput.no_students_title')}</strong><span>{t('gradeinput.no_students_body')}</span></Block>
       {/if}
       <div class="edu-statusbar">
         <p>
           {assessmentTitle}
           <span>
-            {filledCount} dari {roster.length} siswa terisi · maks {maxScore}
-            {#if pending > 0} · {pending} menunggu kirim{/if}
+            {t('gradeinput.statusbar', { filled: filledCount, total: roster.length, max: maxScore })}
+            {#if pending > 0} {t('gradeinput.pending', { count: pending })}{/if}
           </span>
         </p>
         <Button fill large disabled={busy || roster.length === 0} onclick={submit}>
-          {busy ? 'Menyimpan…' : 'Simpan nilai'}
+          {busy ? t('gradeinput.saving') : t('gradeinput.save')}
         </Button>
       </div>
     {:else}
-      <Block strong inset class="edu-empty"><strong>Belum ada penilaian</strong><span>Belum ada penilaian pada kelas ini. Buat penilaian dulu dari dashboard admin, atau pilih kelas lain.</span></Block>
+      <Block strong inset class="edu-empty"><strong>{t('gradeinput.empty_title')}</strong><span>{t('gradeinput.empty_body')}</span></Block>
     {/if}
   </div>
 </Page>

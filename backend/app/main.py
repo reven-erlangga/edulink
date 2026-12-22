@@ -11,14 +11,11 @@ import re
 import uuid
 from pathlib import Path
 
-import strawberry
 import structlog
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from strawberry.fastapi import GraphQLRouter
-from strawberry.schema.config import StrawberryConfig
 
 from app.core.config import settings
 from app.core.telemetry import bootstrap, instrument_app
@@ -86,9 +83,9 @@ def create_app() -> FastAPI:
     # Upload avatar (data URL base64 dari canvas client) → file statis lokal.
     upload_dir = Path(__file__).resolve().parent.parent / "uploads"
     (upload_dir / "avatars").mkdir(parents=True, exist_ok=True)
+    (upload_dir / "logos").mkdir(parents=True, exist_ok=True)
 
-    @application.post("/uploads/avatar")
-    async def upload_avatar(request: Request) -> dict:
+    async def _upload_image(request: Request, prefix: str) -> dict:
         try:
             body = await request.json()
         except Exception as exc:  # noqa: BLE001
@@ -129,7 +126,7 @@ def create_app() -> FastAPI:
         else:
             raise HTTPException(status_code=400, detail="Isi file bukan gambar PNG/JPEG/WebP yang valid")
         name = f"{uuid.uuid4().hex}.{ext}"
-        key = f"avatars/{name}"
+        key = f"{prefix}/{name}"
         try:
             from app.services.storage import StorageError, get_storage
 
@@ -139,11 +136,19 @@ def create_app() -> FastAPI:
         base = (settings().public_base_url or str(request.base_url)).rstrip("/")
         return {"url": f"{base}/media/object/{key}", "key": key}
 
+    @application.post("/uploads/avatar")
+    async def upload_avatar(request: Request) -> dict:
+        return await _upload_image(request, "avatars")
+
+    @application.post("/uploads/logo")
+    async def upload_logo(request: Request) -> dict:
+        """Upload logo yayasan — kontrak sama dengan avatar, prefix `logos/`."""
+        return await _upload_image(request, "logos")
+
 
     @application.post("/uploads/chat")
     async def upload_chat(request: Request) -> dict:
         """Upload lampiran chat (gambar/dokumen) — Bearer token wajib, maks 5 MB."""
-        import mimetypes as _mt
         try:
             body = await request.json()
         except Exception as exc:  # noqa: BLE001
@@ -221,13 +226,13 @@ def create_app() -> FastAPI:
         Multipart: audio (file), classId, date, opsional sessionId. Audio diproses
         di memori, tidak disimpan; respons berisi transkrip + usulan untuk review guru.
         """
-        import json as _json
         import uuid as _uuid
         from datetime import date as _date
+
         from sqlalchemy import text as _sa_text
+
         from app.api.graphql.tenant import TenantContext, _att_cfg, _att_class_access, _att_fetch_raw
         from app.core.permissions import Permission
-        from app.core.rbac import PermissionDenied
         from app.domains.tenant.services.attendance_voice import parse_attendance_transcript
         from app.domains.tenant.services.scope import pinned_session
         from app.services.rate_limit import allow as rate_allow
@@ -446,9 +451,10 @@ def create_app() -> FastAPI:
     @application.post("/webhooks/midtrans/{subdomain}")
     async def midtrans_webhook(subdomain: str, request: Request) -> dict:
         """Webhook Midtrans per tenant: verifikasi signature dengan server key tenant."""
-        import json as _json
+
         from sqlalchemy import text as _sa_text
         from sqlalchemy.ext.asyncio import create_async_engine as _cae
+
         from app.db.tenant_router import router as _tenant_router
         from app.services.payments import verify_midtrans_signature
         from app.services.secrets import decrypt_secret
@@ -538,7 +544,9 @@ def create_app() -> FastAPI:
         """SSE realtime chat (Bearer token); fallback polling di client bila putus."""
         import asyncio as _asyncio
         import json as _json
+
         from fastapi.responses import StreamingResponse as _SR
+
         from app.services.chat_broker import broker as _broker
 
         auth_header = request.headers.get("authorization") or ""

@@ -30,6 +30,7 @@
   function iconFor(cat: string): string {
     const c = (cat || '').toLowerCase();
     if (c.includes('grade') || c.includes('report')) return ICONS.grades;
+    if (c.includes('academic_period') || c.includes('period')) return ICONS.attendance;
     if (c.includes('announce')) return ICONS.announcement;
     if (c.includes('assign')) return ICONS.assignment;
     if (c.includes('chat')) return ICONS.chat;

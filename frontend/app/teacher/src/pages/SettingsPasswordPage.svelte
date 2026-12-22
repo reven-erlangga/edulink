@@ -3,6 +3,7 @@
   import { getTokens, gql } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let oldPassword = $state('');
   let newPassword = $state('');
@@ -11,28 +12,28 @@
   let msg = $state('');
   let msgKind = $state<'ok' | 'err'>('ok');
 
-  const ERROR_MAP: Record<string, string> = {
-    INVALID_CREDENTIALS: 'Kata sandi lama salah.',
-    BAD_CREDENTIALS: 'Kata sandi lama salah.',
-    WEAK_PASSWORD: 'Kata sandi baru minimal 8 karakter.',
-    VALIDATION_FAILED: 'Kata sandi baru minimal 8 karakter.',
-    PASSWORD_MISMATCH: 'Kata sandi lama salah.',
-  };
+  const errorMap = (): Record<string, string> => ({
+    INVALID_CREDENTIALS: t('setpw.err_old'),
+    BAD_CREDENTIALS: t('setpw.err_old'),
+    WEAK_PASSWORD: t('setpw.err_short'),
+    VALIDATION_FAILED: t('setpw.err_short'),
+    PASSWORD_MISMATCH: t('setpw.err_old'),
+  });
 
   async function save(): Promise<void> {
     msg = '';
     if (!oldPassword || !newPassword || !confirmPassword) {
-      msg = 'Semua kolom wajib diisi.';
+      msg = t('setpw.err_required');
       msgKind = 'err';
       return;
     }
     if (newPassword.length < 8) {
-      msg = 'Kata sandi baru minimal 8 karakter.';
+      msg = t('setpw.err_short');
       msgKind = 'err';
       return;
     }
     if (newPassword !== confirmPassword) {
-      msg = 'Konfirmasi kata sandi tidak cocok.';
+      msg = t('setpw.err_mismatch');
       msgKind = 'err';
       return;
     }
@@ -43,14 +44,14 @@
         `mutation($o: String!, $n: String!, $k: String) { changePassword(oldPassword: $o, newPassword: $n, keepRefreshToken: $k) }`,
         { o: oldPassword, n: newPassword, k: getTokens()?.refreshToken ?? null },
       );
-      msg = 'Kata sandi berhasil diganti. Gunakan kata sandi baru saat masuk berikutnya.';
+      msg = t('setpw.notice_ok');
       msgKind = 'ok';
       oldPassword = '';
       newPassword = '';
       confirmPassword = '';
     } catch (e) {
       const err = e as { code?: string; message?: string };
-      msg = ERROR_MAP[err.code ?? ''] ?? err.message ?? 'Gagal mengganti kata sandi.';
+      msg = errorMap()[err.code ?? ''] ?? err.message ?? t('setpw.err_generic');
       msgKind = 'err';
     }
     saving = false;
@@ -58,7 +59,7 @@
 </script>
 
 <Page>
-  <PageHeader title="Ganti Kata Sandi" subtitle="Buat kata sandi baru yang kuat" backHref="/profile" />
+  <PageHeader title={t('setpw.title')} subtitle={t('setpw.subtitle')} backHref="/profile" />
 
   <div style="padding-bottom:132px">
     {#if msg}
@@ -68,16 +69,16 @@
     {/if}
 
     <Block strong inset class="edu-form-card edu-form-stack">
-      <label class="edu-field-label">Kata sandi lama
-        <input class="edu-field" type="password" bind:value={oldPassword} placeholder="Masukkan kata sandi lama" autocomplete="current-password" />
+      <label class="edu-field-label">{t('setpw.old')}
+        <input class="edu-field" type="password" bind:value={oldPassword} placeholder={t('setpw.old_ph')} autocomplete="current-password" />
       </label>
-      <label class="edu-field-label">Kata sandi baru
-        <input class="edu-field" type="password" bind:value={newPassword} placeholder="Minimal 8 karakter" autocomplete="new-password" />
+      <label class="edu-field-label">{t('setpw.new')}
+        <input class="edu-field" type="password" bind:value={newPassword} placeholder={t('setpw.new_ph')} autocomplete="new-password" />
       </label>
-      <label class="edu-field-label">Ulangi kata sandi baru
-        <input class="edu-field" type="password" bind:value={confirmPassword} placeholder="Ketik ulang kata sandi baru" autocomplete="new-password" />
+      <label class="edu-field-label">{t('setpw.confirm')}
+        <input class="edu-field" type="password" bind:value={confirmPassword} placeholder={t('setpw.confirm_ph')} autocomplete="new-password" />
       </label>
-      <Button fill large class={saving ? 'edu-btn-loading' : undefined} disabled={saving} onclick={save}>{saving ? 'Menyimpan…' : 'Simpan kata sandi'}</Button>
+      <Button fill large class={saving ? 'edu-btn-loading' : undefined} disabled={saving} onclick={save}>{saving ? t('setpw.saving') : t('setpw.save')}</Button>
     </Block>
   </div>
 </Page>

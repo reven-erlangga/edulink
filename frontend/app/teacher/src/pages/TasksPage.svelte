@@ -72,7 +72,7 @@
   async function assign(): Promise<void> {
     msg = '';
     if (!assigneeId || !title.trim()) {
-      msg = 'Pilih guru dan isi judul tugas.';
+      msg = t('tasks.err_required');
       msgKind = 'err';
       return;
     }
@@ -88,11 +88,11 @@
       title = '';
       description = '';
       dueDate = '';
-      msg = 'Tugas berhasil diberikan dan notifikasi dikirim ke guru.';
+      msg = t('tasks.notice_assigned');
       msgKind = 'ok';
       await load();
     } catch (e) {
-      msg = e instanceof Error ? e.message : 'Gagal memberi tugas.';
+      msg = e instanceof Error ? e.message : t('tasks.err_assign');
       msgKind = 'err';
     }
     busy = false;
@@ -140,7 +140,7 @@
 
   <div class="page-body" style="padding-bottom:132px">
     {#if failed}
-      <LoadError message="Daftar tugas belum bisa dimuat." onRetry={load} />
+      <LoadError message={t('tasks.err_load')} onRetry={load} />
     {/if}
     {#if msg}
       <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : 'edu-banner-ok'}" role={msgKind === 'err' ? 'alert' : 'status'}>
@@ -163,10 +163,10 @@
             </select></div>
         </div>
         <label class="edu-field-label">{t('tasks.name')}
-          <input class="edu-field" type="text" bind:value={title} placeholder="Contoh: Guru piket Senin" />
+          <input class="edu-field" type="text" bind:value={title} placeholder={t('tasks.title_ph')} />
         </label>
         <label class="edu-field-label">{t('tasks.description')}
-          <textarea class="edu-field" rows="2" bind:value={description} placeholder="Detail tugas (opsional)"></textarea>
+          <textarea class="edu-field" rows="2" bind:value={description} placeholder={t('tasks.desc_ph')}></textarea>
         </label>
         <label class="edu-field-label">{t('tasks.due')}
           <input class="edu-field" type="date" bind:value={dueDate} min={today} />

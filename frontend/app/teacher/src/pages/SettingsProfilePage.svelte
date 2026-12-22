@@ -5,6 +5,7 @@
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import { CONFIG } from '../lib/config';
   import { getMe, type MeInfo } from '../lib/data';
+  import { t } from '../lib/i18n.svelte';
 
   let fullName = $state('');
   let phone = $state('');
@@ -25,12 +26,12 @@
   async function save(): Promise<void> {
     msg = '';
     if (!fullName.trim()) {
-      msg = 'Nama lengkap wajib diisi.';
+      msg = t('setprof.err_name');
       msgKind = 'err';
       return;
     }
     if (phone.trim().length > 30) {
-      msg = 'Nomor HP maksimal 30 karakter.';
+      msg = t('setprof.err_phone');
       msgKind = 'err';
       return;
     }
@@ -42,16 +43,16 @@
         { n: fullName.trim(), p: phone.trim() },
       );
       if (!res.updateMyProfile) {
-        msg = 'Gagal menyimpan profil. Coba lagi.';
+        msg = t('setprof.err_save');
         msgKind = 'err';
       } else {
         fullName = res.updateMyProfile.fullName;
         phone = res.updateMyProfile.phone ?? '';
-        msg = 'Profil berhasil disimpan.';
+        msg = t('setprof.notice_ok');
         msgKind = 'ok';
       }
     } catch (e) {
-      msg = e instanceof Error ? e.message : 'Gagal menyimpan profil. Periksa koneksi lalu coba lagi.';
+      msg = e instanceof Error ? e.message : t('setprof.err_conn');
       msgKind = 'err';
     }
     saving = false;
@@ -59,7 +60,7 @@
 </script>
 
 <Page>
-  <PageHeader title="Profil Lengkap" subtitle="Ubah nama dan nomor HP" backHref="/profile" />
+  <PageHeader title={t('setprof.title')} subtitle={t('setprof.subtitle')} backHref="/profile" />
 
   <div style="padding-bottom:132px">
     {#if msg}
@@ -69,7 +70,7 @@
     {/if}
 
     {#if !loaded}
-      <div class="edu-form-card edu-form-stack" aria-busy="true" aria-label="Memuat profil">
+      <div class="edu-form-card edu-form-stack" aria-busy="true" aria-label={t('setprof.loading')}>
         {#each Array(3) as _, i}
           <div class="edu-skeleton" style="width:34%;height:13px;border-radius:999px"></div>
           <div class="edu-skeleton" style="height:46px;border-radius:12px"></div>
@@ -79,17 +80,17 @@
       </div>
     {:else}
     <Block strong inset class="edu-form-card edu-form-stack">
-      <label class="edu-field-label">Nama lengkap
-        <input class="edu-field" type="text" bind:value={fullName} placeholder="Nama lengkap" autocomplete="name" />
+      <label class="edu-field-label">{t('setprof.name')}
+        <input class="edu-field" type="text" bind:value={fullName} placeholder={t('setprof.name')} autocomplete="name" />
       </label>
-      <label class="edu-field-label">Nomor HP
+      <label class="edu-field-label">{t('setprof.phone')}
         <input class="edu-field" type="tel" bind:value={phone} placeholder="08xxxxxxxxxx" autocomplete="tel" />
       </label>
-      <label class="edu-field-label">Email
+      <label class="edu-field-label">{t('setprof.email')}
         <input class="edu-field" type="email" value={email} readonly disabled aria-readonly="true" />
       </label>
-      <p class="edu-form-hint">Email tidak dapat diubah dari sini. Hubungi admin sekolah bila perlu berubah.</p>
-      <Button fill large class={saving ? 'edu-btn-loading' : undefined} disabled={saving || !loaded} onclick={save}>{saving ? 'Menyimpan…' : 'Simpan perubahan'}</Button>
+      <p class="edu-form-hint">{t('setprof.email_hint')}</p>
+      <Button fill large class={saving ? 'edu-btn-loading' : undefined} disabled={saving || !loaded} onclick={save}>{saving ? t('setprof.saving') : t('setprof.save')}</Button>
     </Block>
     {/if}
   </div>

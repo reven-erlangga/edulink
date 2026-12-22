@@ -14,7 +14,7 @@ from app.domains.tenant.services.videos import VIDEO_COLUMNS
 async def list_assignments(conn: AsyncConnection, where: str, params: dict[str, Any]) -> list[Any]:
     rows = (await conn.execute(
         sa_text(
-            f"SELECT id, class_id, subject_id, title, description, due_at, max_score, status "
+            f"SELECT id, class_id, subject_id, title, description, due_at, max_score, status, attachment_url "
             f"FROM assignments WHERE {where} ORDER BY created_at DESC LIMIT :lim OFFSET :off"
         ),
         params,
@@ -133,11 +133,12 @@ async def insert_assignment(
     description: str | None,
     due_at: datetime | None,
     max_score: float,
+    attachment_url: str | None = None,
 ) -> None:
     await conn.execute(
         sa_text(
-            "INSERT INTO assignments (id, school_id, class_id, subject_id, teacher_id, title, description, due_at, max_score) "
-            "VALUES (:id, :sc, :cid, :sub, :tid, :t, :d, :due, :ms)"
+            "INSERT INTO assignments (id, school_id, class_id, subject_id, teacher_id, title, description, due_at, max_score, attachment_url) "
+            "VALUES (:id, :sc, :cid, :sub, :tid, :t, :d, :due, :ms, :att)"
         ),
         {
             "id": str(assignment_id),
@@ -149,6 +150,7 @@ async def insert_assignment(
             "d": description,
             "due": due_at,
             "ms": max_score,
+            "att": attachment_url,
         },
     )
 

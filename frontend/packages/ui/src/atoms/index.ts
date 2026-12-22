@@ -11,16 +11,16 @@
  * - Semua prop yang butuh aksesibilitas WAJIB punya label teks.
  */
 
-export { default as Avatar } from './Avatar.svelte';
-export { default as Badge } from './Badge.svelte';
-export { default as Button } from './Button.svelte';
-export { default as Divider } from './Divider.svelte';
-export { default as Dot } from './Dot.svelte';
-export { default as IconButton } from './IconButton.svelte';
-export { default as Progress } from './Progress.svelte';
-export { default as Spinner } from './Spinner.svelte';
-export { default as Toggle } from './Toggle.svelte';
-export { default as DropdownSelect } from './DropdownSelect.svelte';
+export { default as Avatar } from './avatar/Avatar.svelte';
+export { default as Badge } from './badge/Badge.svelte';
+export { default as Button } from './button/Button.svelte';
+export { default as Divider } from './divider/Divider.svelte';
+export { default as Dot } from './dot/Dot.svelte';
+export { default as IconButton } from './icon-button/IconButton.svelte';
+export { default as Progress } from './progress/Progress.svelte';
+export { default as Spinner } from './spinner/Spinner.svelte';
+export { default as Toggle } from './toggle/Toggle.svelte';
+export { default as DropdownSelect } from './dropdown-select/DropdownSelect.svelte';
 export { default as Modal } from './modal/Modal.svelte';
 export { default as PopoverPanel } from './popover-panel/PopoverPanel.svelte';
 export * from './popover-panel/popover-panel.types';

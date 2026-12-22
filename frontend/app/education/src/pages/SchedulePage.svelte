@@ -3,11 +3,12 @@
   import { Page } from 'framework7-svelte';
   import { gql } from '@edulink/mobile-core';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
+  import PeriodChip from '../components/PeriodChip.svelte';
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tabLink } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
-  import { dayLabel, getClasses, getMe, getTimetableSlots, type SlotItem } from '../lib/data';
+  import { dayLabel, getActivePeriod, getClasses, getMe, getTimetableSlots, type PeriodInfo, type SlotItem } from '../lib/data';
 
   interface SlotRow extends SlotItem {
     className: string;
@@ -92,11 +93,13 @@
   }
 
   onMount(async () => {
+    const period: PeriodInfo | null = await getActivePeriod().catch(() => null);
     const [me, all, classes] = await Promise.all([
       getMe().catch(() => null),
       getTimetableSlots().catch(() => []),
-      getClasses().catch(() => []),
+      getClasses(period?.academicYearId ?? null).catch(() => []),
     ]);
+    const periodClassIds = period ? new Set(classes.map((c) => c.id)) : null;
     fullName = me?.fullName ?? '';
     let subjects: Array<{ id: string; name: string }> = [];
     try {
@@ -110,7 +113,7 @@
     }
     const classNames = new Map(classes.map((c) => [c.id, c.name]));
     const subjectNames = new Map(subjects.map((s) => [s.id, s.name]));
-    slots = all
+    slots = (periodClassIds ? all.filter((s) => periodClassIds.has(s.classId)) : all)
       .sort(
         (a, b) =>
           Number(a.dayOfWeek) - Number(b.dayOfWeek) ||
@@ -128,6 +131,7 @@
 
 <Page>
   <PageHeader title={t('schedule.title')} subtitle={t('schedule.subtitle')} notifyHref="/notifications" />
+  <PeriodChip />
 
   <div class="tt-page">
     {#if loaded && !failed}

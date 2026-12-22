@@ -11,17 +11,14 @@ Catalog `tenants` di `edulink_platform` = sumber kebenaran:
 """
 from __future__ import annotations
 
-import uuid
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any
 from uuid import UUID
 
-from sqlalchemy import create_engine, text as sa_text
+from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.core.config import settings
-from app.core.rbac import PermissionDenied
 
 
 class TenantNotFoundError(Exception):
@@ -95,6 +92,22 @@ class TenantCatalog:
         if parsed is None:
             raise TenantNotFoundError()
         return parsed
+
+    async def list_tenants(self) -> list[TenantRow]:
+        """Semua baris katalog (untuk job terjadwal lintas-tenant, mis. retention)."""
+        async with self._platform_engine().connect() as conn:
+            rows = (
+                await conn.execute(
+                    sa_text("SELECT id, subdomain, db_name, status, db_endpoint FROM tenants ORDER BY subdomain")
+                )
+            ).mappings().all()
+        return [
+            TenantRow(
+                id=UUID(str(r["id"])), subdomain=r["subdomain"], db_name=r["db_name"],
+                status=r["status"], db_endpoint=r["db_endpoint"],
+            )
+            for r in rows
+        ]
 
     async def get_by_subdomain(self, subdomain: str) -> TenantRow:
         key = f"sd:{subdomain}"

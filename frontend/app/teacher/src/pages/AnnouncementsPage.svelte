@@ -6,6 +6,7 @@
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
   import { CONFIG } from '../lib/config';
+  import { t } from '../lib/i18n.svelte';
 
   interface Announcement { id: string; title: string; body: string; audience: string; isPinned: boolean; publishedAt: string }
 
@@ -20,7 +21,7 @@
   let audience = $state('all');
   let pinned = $state(false);
 
-  const AUD_LABEL: Record<string, string> = { all: 'Semua', parent: 'Orang tua', teacher: 'Guru', student: 'Siswa' };
+  const audLabel = (a: string): string => t(`ann.audience.${a}`);
 
   async function load(): Promise<void> {
     failed = false;
@@ -40,7 +41,7 @@
   async function create(): Promise<void> {
     msg = '';
     if (!title.trim() || !body.trim()) {
-      msg = 'Judul dan isi pengumuman wajib diisi.';
+      msg = t('ann.err_required');
       msgKind = 'err';
       return;
     }
@@ -54,11 +55,11 @@
       title = '';
       body = '';
       pinned = false;
-      msg = 'Pengumuman dipublikasikan dan notifikasi terkirim.';
+      msg = t('ann.notice_sent');
       msgKind = 'ok';
       await load();
     } catch (e) {
-      msg = e instanceof Error ? e.message : 'Gagal membuat pengumuman.';
+      msg = e instanceof Error ? e.message : t('ann.err_send');
       msgKind = 'err';
     }
     busy = false;
@@ -68,11 +69,11 @@
 </script>
 
 <Page>
-  <PageHeader title="Pesan & Pengumuman" subtitle="Komunikasi dengan siswa, wali, dan guru" backHref="/" />
+  <PageHeader title={t('ann.title')} subtitle={t('ann.subtitle')} backHref="/" />
 
   <div style="padding-bottom:132px">
     {#if failed}
-      <LoadError message="Pengumuman belum bisa dimuat." onRetry={load} />
+      <LoadError message={t('ann.err_load')} onRetry={load} />
     {/if}
     {#if msg}
       <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : 'edu-banner-ok'}" role="status">
@@ -81,41 +82,41 @@
     {/if}
 
     <div class="inline-form">
-      <label class="edu-field-label">Judul
-        <input class="edu-field" type="text" bind:value={title} placeholder="Contoh: Libur Hari Raya" />
+      <label class="edu-field-label">{t('ann.form_title')}
+        <input class="edu-field" type="text" bind:value={title} placeholder={t('ann.form_title_ph')} />
       </label>
-      <label class="edu-field-label">Isi pengumuman
-        <textarea class="edu-field" rows="3" bind:value={body} placeholder="Tulis pesan untuk penerima"></textarea>
+      <label class="edu-field-label">{t('ann.form_body')}
+        <textarea class="edu-field" rows="3" bind:value={body} placeholder={t('ann.form_body_ph')}></textarea>
       </label>
       <div class="inline-form-row">
-        <div class="edu-field-label"><span class="edu-field-label-text">Penerima</span>
-<select aria-label="Penerima" class="edu-field" bind:value={audience}>
-            <option value="all">Semua (siswa, wali, guru)</option>
-            <option value="parent">Orang tua / wali</option>
-            <option value="teacher">Guru</option>
+        <div class="edu-field-label"><span class="edu-field-label-text">{t('ann.recipient')}</span>
+        <select aria-label={t('ann.recipient')} class="edu-field" bind:value={audience}>
+            <option value="all">{t('ann.audience_all')}</option>
+            <option value="parent">{t('ann.audience_parent')}</option>
+            <option value="teacher">{t('ann.audience_teacher')}</option>
           </select></div>
       </div>
       <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--edu-ink)">
-        <input type="checkbox" bind:checked={pinned} /> Sematkan di atas
+        <input type="checkbox" bind:checked={pinned} /> {t('ann.pin')}
       </label>
       <div class="form-actions">
-        <button type="button" class="edu-btn-primary" disabled={busy} onclick={() => void create()}>{busy ? 'Mengirim…' : 'Kirim pengumuman'}</button>
+        <button type="button" class="edu-btn-primary" disabled={busy} onclick={() => void create()}>{busy ? t('ann.sending') : t('ann.send')}</button>
       </div>
     </div>
 
-    <h2 class="page-section">Daftar Pengumuman</h2>
+    <h2 class="page-section">{t('ann.list')}</h2>
     {#if !loaded}
       <div class="list-gap"><div class="edu-skeleton" style="height:86px"></div></div>
     {:else if items.length === 0}
-      <div class="page-pad-x"><EmptyState title="Belum ada pengumuman" body="Pengumuman yang dikirim akan tampil di sini." icon="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8M13.7 21a2 2 0 0 1-3.4 0" /></div>
+      <div class="page-pad-x"><EmptyState title={t('ann.empty_title')} body={t('ann.empty_body')} icon="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8M13.7 21a2 2 0 0 1-3.4 0" /></div>
     {:else}
       <div class="list-gap">
         {#each items as a (a.id)}
           <div class="dash-card dash-card-plain">
             <div class="dash-card-head">
               <span class="dash-card-title">{a.title}</span>
-              {#if a.isPinned}<span class="dash-chip">Disematkan</span>{/if}
-              <span class="dash-chip dash-chip-neutral">{AUD_LABEL[a.audience] ?? a.audience}</span>
+              {#if a.isPinned}<span class="dash-chip">{t('ann.pinned')}</span>{/if}
+              <span class="dash-chip dash-chip-neutral">{audLabel(a.audience)}</span>
             </div>
             <p class="muted-note" style="margin:8px 0 0">{a.body}</p>
             <div class="dash-card-meta"><span class="dash-meta-item">{fmtDateTime(a.publishedAt, '')}</span></div>

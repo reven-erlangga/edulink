@@ -25,6 +25,119 @@ jobs:
       - name: Run unit tests
         run: pytest backend/tests -q
 
+  backend-db:
+    name: Backend DB tests + coverage (MVP #6)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 5432:5432
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+    env:
+      EDULINK_MIGRATION_URL_TENANT: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/edulink_tenant
+      EDULINK_MIGRATION_URL_PLATFORM: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/edulink_platform
+      EDULINK_DATABASE_URL_TENANT: postgresql+psycopg://edulink_api:edulink-api@127.0.0.1:5432/edulink_tenant
+      EDULINK_DATABASE_URL_PLATFORM: postgresql+psycopg://edulink_portal:edulink-portal@127.0.0.1:5432/edulink_platform
+      EDULINK_REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: pip install -e "./backend[dev]"
+      - name: Init DB + migrate + seed
+        working-directory: backend
+        run: |
+          python scripts/db_init.py
+          python -m alembic -c migrations/alembic-tenant.ini upgrade head
+          python -m alembic -c migrations/alembic-platform.ini upgrade head
+          python scripts/seed_config.py
+          python scripts/seed.py
+          python scripts/seed_platform.py
+          python scripts/seed_tenants_catalog.py
+      - name: Run DB tests with coverage gate
+        working-directory: backend
+        run: |
+          EDULINK_DB_TESTS=1 pytest -q \
+            --cov=app \
+            --cov-report=xml --cov-report=term \
+            --cov-fail-under=70
+        # Gate MVP #6: coverage backend total >=70% (terukur 70% pada 2026-12-22).
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+
+  e2e:
+    name: Playwright E2E (MVP #6)
+    runs-on: ubuntu-latest
+    needs: [backend-db, frontend]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 5432:5432
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+    env:
+      EDULINK_MIGRATION_URL_TENANT: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/edulink_tenant
+      EDULINK_MIGRATION_URL_PLATFORM: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/edulink_platform
+      EDULINK_DATABASE_URL_TENANT: postgresql+psycopg://edulink_api:edulink-api@127.0.0.1:5432/edulink_tenant
+      EDULINK_DATABASE_URL_PLATFORM: postgresql+psycopg://edulink_portal:edulink-portal@127.0.0.1:5432/edulink_platform
+      EDULINK_REDIS_URL: redis://127.0.0.1:6379/0
+      TENANT_DEV_BYPASS: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Install deps (python + node)
+        run: |
+          pip install -e "./backend[dev]"
+          pnpm install --frozen-lockfile
+      - name: Init DB + migrate + seed
+        working-directory: backend
+        run: |
+          python scripts/db_init.py
+          python -m alembic -c migrations/alembic-tenant.ini upgrade head
+          python -m alembic -c migrations/alembic-platform.ini upgrade head
+          python scripts/seed_config.py
+          python scripts/seed.py
+          python scripts/seed_platform.py
+          python scripts/seed_tenants_catalog.py
+      - name: Install Playwright chromium
+        run: pnpm --filter @edulink/client exec playwright install --with-deps chromium
+      - name: Run Playwright E2E
+        run: pnpm --filter @edulink/client exec playwright test
+        env:
+          EDULINK_BACKEND_URL: http://127.0.0.1:8100/graphql
+
   frontend:
     runs-on: ubuntu-latest
     steps:

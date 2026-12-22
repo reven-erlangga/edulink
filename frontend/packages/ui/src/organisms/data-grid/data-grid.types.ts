@@ -1,5 +1,5 @@
 import type { ClassValue } from 'svelte/elements';
-import type { SelectOption } from '../../molecules/SelectMenu.svelte';
+import type { SelectOption } from '../../molecules/select-menu/SelectMenu.svelte';
 import type { BadgeTone } from '../../atoms/badge/badge.types';
 
 export interface GridMetaItem {
