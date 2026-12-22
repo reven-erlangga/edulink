@@ -9,7 +9,7 @@ export default defineConfig({
     ? undefined
     : [
         {
-          command: 'uv run uvicorn app.main:app --port 8100',
+          command: 'uv run uvicorn app.main:app --port 8100 || python -m uvicorn app.main:app --port 8100',
           cwd: '../../backend',
           url: 'http://localhost:8100/graphql',
           reuseExistingServer: true,
