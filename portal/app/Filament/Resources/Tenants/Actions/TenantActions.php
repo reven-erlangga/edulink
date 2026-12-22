@@ -250,6 +250,7 @@ class TenantActions
             'action' => $action,
             'target_type' => 'tenant',
             'target_id' => $record->id,
+            'reason' => $extraPayload['reason'] ?? null,
             'payload' => json_encode(['status' => $status] + $extraPayload),
             'created_at' => now(),
         ]);
