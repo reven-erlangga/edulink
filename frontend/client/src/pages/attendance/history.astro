@@ -33,12 +33,12 @@ const rows: Array<{ nis: string; name: string; hadir: number; terlambat: number;
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
     <PageHeader title={STR.title} crumbs={[{ label: STR.crumbAttendance, href: '/attendance' }, { label: STR.crumbRecap }]} />
     <form method="GET" class="mt-4 flex flex-wrap gap-2">
-      <select name="class" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+      <select name="class" class="field-control">
         <option value="">{STR.allClasses}</option>
         {classes.map((c) => <option value={c.id} selected={c.id === classId}>{c.name}</option>)}
       </select>
-      <input name="year" type="number" value={year} class="w-28 rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-      <input name="month" type="number" value={month} min="1" max="12" class="w-24 rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+      <input name="year" type="number" value={year} class="w-28 field-control" />
+      <input name="month" type="number" value={month} min="1" max="12" class="w-24 field-control" />
       <button class="rounded-lg border px-4 py-2 text-sm">{STR.show}</button>
       <a href={`/api/attendance/recap.csv?class=${classId ?? ''}&year=${year}&month=${month}`} class="rounded-lg border px-4 py-2 text-sm">{STR.exportCsv}</a>
     </form>

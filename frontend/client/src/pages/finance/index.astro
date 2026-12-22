@@ -94,16 +94,16 @@ if (Astro.request.method === 'POST') {
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
       <h2 class="text-sm font-bold">{STR.generateTitle}</h2>
       <form method="POST" class="mt-3 grid gap-3 sm:grid-cols-3">
-        <select name="schoolId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+        <select name="schoolId" required class="field-control">
           {schools.map((s) => <option value={s.id} selected={s.id === posted.schoolId}>{s.name}</option>)}
         </select>
-        <select name="billTypeId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+        <select name="billTypeId" required class="field-control">
           {billTypes.map((b) => <option value={b.id} selected={b.id === posted.billTypeId}>{b.name} ({fmtRp(b.defaultAmount)})</option>)}
         </select>
-        <input name="title" value={posted.title} placeholder={STR.titlePlaceholder} required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <input name="dueDate" type="date" value={posted.dueDate} required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <input name="periodMonth" value={posted.periodMonth} placeholder={STR.periodPlaceholder} pattern="\d{4}-\d{2}" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.preview}</button>
+        <input name="title" value={posted.title} placeholder={STR.titlePlaceholder} required class="field-control" />
+        <input name="dueDate" type="date" value={posted.dueDate} required class="field-control" />
+        <input name="periodMonth" value={posted.periodMonth} placeholder={STR.periodPlaceholder} pattern="\d{4}-\d{2}" class="field-control" />
+        <button class="btn-primary">{STR.preview}</button>
       </form>
       {preview && (
         <div class="mt-4 rounded-lg border p-4">
@@ -118,7 +118,7 @@ if (Astro.request.method === 'POST') {
             <input type="hidden" name="dueDate" value={posted.dueDate} />
             <input type="hidden" name="periodMonth" value={posted.periodMonth} />
             <input type="hidden" name="idempotencyKey" value={posted.key} />
-            <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.confirmGenerate} ({preview.toCreate})</button>
+            <button class="btn-primary">{STR.confirmGenerate} ({preview.toCreate})</button>
           </form>
         </div>
       )}
@@ -128,7 +128,7 @@ if (Astro.request.method === 'POST') {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-sm font-bold">{STR.billsTitle} ({bills.length})</h2>
         <form method="GET" class="flex gap-2">
-          <select name="status" class="rounded-lg border px-3 py-1.5 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" onchange="this.form.submit()">
+          <select name="status" class="field-control-sm" onchange="this.form.submit()">
             <option value="">{STR.allStatuses}</option>
             {['unpaid', 'partial', 'paid', 'void'].map((s) => <option value={s} selected={s === statusFilter}>{STATUS_LABELS[s] ?? s}</option>)}
           </select>

@@ -28,8 +28,8 @@ const subjects = res.data?.subjects ?? [];
       <h2 class="text-sm font-bold">{STR.createSubject}</h2>
       <form method="POST" action="/api/subjects/create" class="mt-3 grid gap-3 sm:grid-cols-3">
         <input name="code" placeholder="MATH" required class="rounded-lg border px-3 py-2 text-sm font-mono bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <input name="name" placeholder={STR.namePlaceholder} required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.create}</button>
+        <input name="name" placeholder={STR.namePlaceholder} required class="field-control" />
+        <button class="btn-primary">{STR.create}</button>
       </form>
     </section>
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">

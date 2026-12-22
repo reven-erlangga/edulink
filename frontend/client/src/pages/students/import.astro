@@ -90,13 +90,13 @@ const err = Astro.url.searchParams.get('error') ?? '';
       <div class="grid gap-3 sm:grid-cols-2">
         <div>
           <label class="block text-xs font-semibold">{STR.school}</label>
-          <select name="schoolId" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <select name="schoolId" required class="mt-1 w-full field-control">
             {schools.map((s) => <option value={s.id} selected={s.id === posted.schoolId}>{s.name}</option>)}
           </select>
         </div>
         <div>
           <label class="block text-xs font-semibold">{STR.academicYear}</label>
-          <select name="academicYearId" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <select name="academicYearId" required class="mt-1 w-full field-control">
             {years.map((y) => <option value={y.id} selected={y.id === posted.academicYearId}>{y.name}{y.isActive ? STR.activeSuffix : ''}</option>)}
           </select>
         </div>
@@ -107,13 +107,13 @@ const err = Astro.url.searchParams.get('error') ?? '';
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.duplicateLabel}</label>
-        <select name="duplicateMode" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+        <select name="duplicateMode" class="mt-1 w-full field-control">
           <option value="skip" selected={posted.duplicateMode === 'skip'}>{STR.skipDefault}</option>
           <option value="update" selected={posted.duplicateMode === 'update'}>{STR.updateProfile}</option>
           <option value="fail" selected={posted.duplicateMode === 'fail'}>{STR.failEverything}</option>
         </select>
       </div>
-      <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.previewButton}</button>
+      <button type="submit" class="btn-primary">{STR.previewButton}</button>
     </form>
 
     {preview && (
@@ -138,7 +138,7 @@ const err = Astro.url.searchParams.get('error') ?? '';
             <input type="hidden" name="duplicateMode" value={posted.duplicateMode} />
             <input type="hidden" name="filename" value={posted.filename} />
             <p class="text-sm text-emerald-600">{STR.noErrors}</p>
-            <button type="submit" class="mt-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.apply} ({preview.valid} {STR.studentsWord})</button>
+            <button type="submit" class="mt-2 btn-primary">{STR.apply} ({preview.valid} {STR.studentsWord})</button>
           </form>
         )}
       </section>

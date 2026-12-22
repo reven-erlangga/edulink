@@ -70,15 +70,15 @@ const today = new Date().toISOString().slice(0, 10);
     <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
       <h2 class="text-sm font-bold">{STR.openSession}</h2>
       <form method="POST" action="/api/attendance/sessions/create" class="mt-3 grid gap-3 sm:grid-cols-4">
-        <select name="classId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+        <select name="classId" required class="field-control">
           {classes.map((c) => <option value={c.id}>{c.name}</option>)}
         </select>
-        <select name="subjectId" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+        <select name="subjectId" class="field-control">
           <option value="">{STR.dailyOption}</option>
           {subjects.map((s) => <option value={s.id}>{s.code} — {s.name}</option>)}
         </select>
-        <input name="sessionDate" type="date" value={today} required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-        <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.open}</button>
+        <input name="sessionDate" type="date" value={today} required class="field-control" />
+        <button class="btn-primary">{STR.open}</button>
       </form>
       <p class="mt-2 text-xs text-neutral-500">{STR.sessionNote}</p>
     </section>
@@ -104,7 +104,7 @@ const today = new Date().toISOString().slice(0, 10);
             ))}
             {students.length === 0 && <p class="text-sm text-neutral-500">{STR.noEnrollments}</p>}
           </div>
-          {students.length > 0 && <button class="mt-3 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.submitAttendance}</button>}
+          {students.length > 0 && <button class="mt-3 btn-primary">{STR.submitAttendance}</button>}
         </form>
         {sessionSchoolId && <AttendanceOfflineQueue sessionId={session.id} schoolId={sessionSchoolId} strings={pageStrings(locale, 'comp-attendance-offline-queue')} client:idle />}
       </section>

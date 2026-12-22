@@ -41,7 +41,7 @@ const users = res.data?.users ?? [];
         <a href="/users/invitations" class="rounded-lg border px-4 py-2 text-xs">{STR.invitations}</a>
         <a href="/users/cards" class="rounded-lg border px-4 py-2 text-xs">{STR.activationCards}</a>
         <a href="/users/import" class="rounded-lg border px-4 py-2 text-xs">{STR.importCsv}</a>
-        <a href="/users/invite" class="rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white">{STR.inviteUser}</a>
+        <a href="/users/invite" class="btn-primary-sm">{STR.inviteUser}</a>
       </div>
     </div>
     {Astro.url.searchParams.get('resetToken') && (

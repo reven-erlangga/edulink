@@ -26,24 +26,24 @@ const students = res.data?.students ?? [];
     <form method="POST" action="/api/guardians/create" class="mt-5 space-y-4 rounded-xl border bg-neutral-0 p-6">
       <div class="grid gap-3 sm:grid-cols-2">
         <div><label class="block text-xs font-semibold">{STR.fullName}</label>
-          <input name="fullName" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+          <input name="fullName" required class="mt-1 w-full field-control" /></div>
         <div><label class="block text-xs font-semibold">{STR.relationship}</label>
-          <select name="relationship" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <select name="relationship" class="mt-1 w-full field-control">
             <option value="ayah">{STR.father}</option><option value="ibu">{STR.mother}</option><option value="wali">{STR.guardianOpt}</option>
           </select></div>
         <div><label class="block text-xs font-semibold">{STR.phone}</label>
-          <input name="phone" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+          <input name="phone" class="mt-1 w-full field-control" /></div>
         <div><label class="block text-xs font-semibold">{STR.occupation}</label>
-          <input name="occupation" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+          <input name="occupation" class="mt-1 w-full field-control" /></div>
         <div class="sm:col-span-2"><label class="block text-xs font-semibold">{STR.linkStudent}</label>
-          <select name="studentId" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <select name="studentId" class="mt-1 w-full field-control">
             <option value="">—</option>
             {students.map((s) => <option value={s.id}>{s.fullName} ({s.nis})</option>)}
           </select></div>
       </div>
       <div class="flex justify-end gap-3">
         <a href="/parents" class="rounded-lg border px-4 py-2 text-sm">{STR.cancel}</a>
-        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.save}</button>
+        <button type="submit" class="btn-primary">{STR.save}</button>
       </div>
     </form>
   </div>

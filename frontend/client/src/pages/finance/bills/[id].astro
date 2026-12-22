@@ -74,12 +74,12 @@ const fmtRp = (n: number) => `Rp ${Number(n || 0).toLocaleString('en-US')}`;
       {bill.status !== 'void' && (
         <form method="POST" action="/api/payments/record" class="mt-4 grid gap-3 sm:grid-cols-4">
           <input type="hidden" name="billId" value={bill.id} />
-          <input name="amount" type="number" min="1" required placeholder={STR.amountPlaceholder} class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-          <select name="method" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <input name="amount" type="number" min="1" required placeholder={STR.amountPlaceholder} class="field-control" />
+          <select name="method" class="field-control">
             <option value="transfer">{STR.methodTransfer}</option><option value="cash">{STR.methodCash}</option><option value="va">{STR.methodVa}</option>
           </select>
-          <input name="referenceNo" placeholder={STR.referencePlaceholder} class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
-          <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.recordPending}</button>
+          <input name="referenceNo" placeholder={STR.referencePlaceholder} class="field-control" />
+          <button class="btn-primary">{STR.recordPending}</button>
         </form>
       )}
     </section>
@@ -89,7 +89,7 @@ const fmtRp = (n: number) => `Rp ${Number(n || 0).toLocaleString('en-US')}`;
         <h2 class="text-sm font-bold">{STR.voidTitle}</h2>
         <form method="POST" action="/api/bills/void" class="mt-2 flex gap-2">
           <input type="hidden" name="billId" value={bill.id} />
-          <input name="reason" required placeholder={STR.voidReasonPlaceholder} class="flex-1 rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+          <input name="reason" required placeholder={STR.voidReasonPlaceholder} class="flex-1 field-control" />
           <button class="rounded-lg border border-danger-300 px-4 py-2 text-sm text-danger-600">{STR.voidButton}</button>
         </form>
       </section>

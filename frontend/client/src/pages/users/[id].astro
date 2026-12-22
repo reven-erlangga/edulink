@@ -40,17 +40,17 @@ const audits: Array<{ action: string; at: string | null }> = (res.data?.auditLog
         <input type="hidden" name="userId" value={user.id} />
         <div>
           <label class="block text-xs font-semibold">{STR.fullName}</label>
-          <input name="fullName" value={user.fullName} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+          <input name="fullName" value={user.fullName} class="mt-1 w-full field-control" />
         </div>
         <div>
           <label class="block text-xs font-semibold">{STR.email}</label>
-          <input name="email" value={user.email} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+          <input name="email" value={user.email} class="mt-1 w-full field-control" />
         </div>
         <div>
           <label class="block text-xs font-semibold">{STR.phone}</label>
-          <input name="phone" value={user.phone ?? ''} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+          <input name="phone" value={user.phone ?? ''} class="mt-1 w-full field-control" />
         </div>
-        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.save}</button>
+        <button type="submit" class="btn-primary">{STR.save}</button>
       </form>
 
       <div class="mt-6 flex gap-3">
@@ -79,16 +79,16 @@ const audits: Array<{ action: string; at: string | null }> = (res.data?.auditLog
         <input type="hidden" name="guardianId" value={user.id} />
         <div>
           <label class="block text-xs font-semibold">{STR.studentId}</label>
-          <input name="studentId" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+          <input name="studentId" required class="mt-1 w-full field-control" />
         </div>
         <div>
           <label class="block text-xs font-semibold">{STR.primary}</label>
-          <select name="isPrimary" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <select name="isPrimary" class="mt-1 w-full field-control">
             <option value="false">{STR.no}</option>
             <option value="true">{STR.yes}</option>
           </select>
         </div>
-        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.link}</button>
+        <button type="submit" class="btn-primary">{STR.link}</button>
       </form>
     </section>
 

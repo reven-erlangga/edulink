@@ -57,17 +57,17 @@ const graded = mine?.score != null;
         <form method="POST" action="/api/assignments/submit" class="mt-3 space-y-3">
           <input type="hidden" name="assignmentId" value={a.id} />
           <div><label class="block text-xs font-semibold">{STR.answerText}</label>
-            <textarea name="content" rows="4" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20"></textarea></div>
+            <textarea name="content" rows="4" class="mt-1 w-full field-control"></textarea></div>
           <div><label class="block text-xs font-semibold">{STR.attachmentUrl}</label>
-            <input name="attachmentUrl" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
-          <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.submit}</button>
+            <input name="attachmentUrl" class="mt-1 w-full field-control" /></div>
+          <button class="btn-primary">{STR.submit}</button>
         </form>
       )}
       {mine && !graded && (
         <form method="POST" action="/api/assignments/submit" class="mt-3 space-y-3 border-t pt-3">
           <input type="hidden" name="assignmentId" value={a.id} />
           <p class="text-xs text-neutral-500">{STR.resubmitNote}</p>
-          <textarea name="content" rows="3" class="w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">{mine.content ?? ''}</textarea>
+          <textarea name="content" rows="3" class="w-full field-control">{mine.content ?? ''}</textarea>
           <button class="rounded-lg border px-4 py-2 text-sm">{STR.resubmit}</button>
         </form>
       )}

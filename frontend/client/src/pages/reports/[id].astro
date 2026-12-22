@@ -40,7 +40,7 @@ try { payload = JSON.parse(card.payloadJson); } catch { payload = {}; }
       {card.status === 'draft' && (
         <form method="POST" action="/api/reports/publish" class="mt-3">
           <input type="hidden" name="reportCardId" value={card.id} />
-          <button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.publishImmutable}</button>
+          <button class="btn-primary">{STR.publishImmutable}</button>
         </form>
       )}
       <form method="POST" action="/api/reports/pdf" class="mt-3">

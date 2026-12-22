@@ -227,6 +227,29 @@
   .surface-card {
     @apply bg-neutral-0 border-neutral-200 rounded-xl border shadow-xs;
   }
+
+  /* Form control native (select/input/textarea) untuk form zero-JS di .astro —
+     satu sumber kebenaran agar konsisten lintas halaman tanpa island. */
+  .field-control {
+    @apply rounded-lg border bg-neutral-0 px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20;
+  }
+
+  .field-control-sm {
+    @apply rounded-lg border bg-neutral-0 px-3 py-1.5 text-sm text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20;
+  }
+
+  /* Tombol submit primer native untuk form zero-JS (padanan Button primary). */
+  .btn-primary {
+    @apply rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700;
+  }
+
+  .btn-primary-sm {
+    @apply rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-700;
+  }
+
+  .btn-primary-pill {
+    @apply h-10 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700;
+  }
 }
 
 /* ──────────────────────────────────────────────────────────────────────────

@@ -29,32 +29,32 @@ const years = ctx.data?.academicYears ?? [];
     <form method="POST" action="/api/students/create" class="mt-5 space-y-4 rounded-xl border bg-neutral-0 p-6">
       <div class="grid gap-3 sm:grid-cols-2">
         <div><label class="block text-xs font-semibold">{STR.nisLabel}</label>
-          <input name="nis" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+          <input name="nis" required class="mt-1 w-full field-control" /></div>
         <div><label class="block text-xs font-semibold">{STR.fullName}</label>
-          <input name="fullName" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+          <input name="fullName" required class="mt-1 w-full field-control" /></div>
         <div><label class="block text-xs font-semibold">{STR.gender}</label>
-          <select name="gender" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <select name="gender" class="mt-1 w-full field-control">
             <option value="">—</option><option value="L">{STR.male}</option><option value="P">{STR.female}</option>
           </select></div>
         <div><label class="block text-xs font-semibold">{STR.school}</label>
-          <select name="schoolId" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <select name="schoolId" class="mt-1 w-full field-control">
             <option value="">{STR.foundationPool}</option>
             {schools.map((s) => <option value={s.id}>{s.name}</option>)}
           </select></div>
         <div><label class="block text-xs font-semibold">{STR.academicYear}</label>
-          <select name="academicYearId" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <select name="academicYearId" class="mt-1 w-full field-control">
             <option value="">—</option>
             {years.map((y) => <option value={y.id}>{y.name}{y.isActive ? STR.activeSuffix : ''}</option>)}
           </select></div>
         <div><label class="block text-xs font-semibold">{STR.classPlacement}</label>
-          <select name="classId" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <select name="classId" class="mt-1 w-full field-control">
             <option value="">—</option>
             {classes.map((c) => <option value={c.id}>{c.name}</option>)}
           </select></div>
       </div>
       <div class="flex justify-end gap-3">
         <a href="/students" class="rounded-lg border px-4 py-2 text-sm">{STR.cancel}</a>
-        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.save}</button>
+        <button type="submit" class="btn-primary">{STR.save}</button>
       </div>
     </form>
   </div>

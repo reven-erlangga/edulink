@@ -27,7 +27,7 @@ const assessments = ctx.data?.assessments ?? [];
     <PageHeader title={STR.title} crumbs={[{ label: STR.crumbDashboard, href: '/' }, { label: STR.title }]} />
     <p class="mt-2 text-sm text-neutral-500">{STR.descBefore} <a class="underline" href="/grades">{STR.gradesLink}</a>{STR.descAfter}</p>
     <form method="GET" class="mt-4 flex gap-2">
-      <select name="class" class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" onchange="this.form.submit()">
+      <select name="class" class="field-control" onchange="this.form.submit()">
         <option value="">{STR.selectClass}</option>
         {classes.map((c) => <option value={c.id} selected={c.id === classId}>{c.name}</option>)}
       </select>

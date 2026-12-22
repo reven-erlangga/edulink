@@ -26,19 +26,19 @@ const schools = res.data?.schools ?? [];
     <form method="POST" action="/api/users/invite" class="mt-5 space-y-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
       <div>
         <label class="block text-xs font-semibold">{STR.fullName}</label>
-        <input name="fullName" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <input name="fullName" required class="mt-1 w-full field-control" />
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.email}</label>
-        <input name="email" type="email" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <input name="email" type="email" required class="mt-1 w-full field-control" />
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.phone}</label>
-        <input name="phone" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" />
+        <input name="phone" class="mt-1 w-full field-control" />
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.role}</label>
-        <select name="role" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+        <select name="role" class="mt-1 w-full field-control">
           <option value="teacher">{STR.roleTeacher}</option>
           <option value="staff">{STR.roleStaff}</option>
           <option value="finance">{STR.roleFinance}</option>
@@ -49,13 +49,13 @@ const schools = res.data?.schools ?? [];
       </div>
       <div>
         <label class="block text-xs font-semibold">{STR.school}</label>
-        <select name="schoolId" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+        <select name="schoolId" class="mt-1 w-full field-control">
           {schools.map((s: any) => <option value={s.id}>{s.name}</option>)}
         </select>
       </div>
       <div class="flex justify-end gap-3">
         <a href="/users" class="rounded-lg border px-4 py-2 text-sm">{STR.cancel}</a>
-        <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.sendInvitation}</button>
+        <button type="submit" class="btn-primary">{STR.sendInvitation}</button>
       </div>
     </form>
   </div>

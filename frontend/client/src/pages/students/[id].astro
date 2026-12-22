@@ -35,20 +35,20 @@ const classes = res.data?.classes ?? [];
       <form method="POST" action="/api/students/update" class="mt-4 grid gap-3 sm:grid-cols-2">
         <input type="hidden" name="studentId" value={st.id} />
         <div><label class="block text-xs font-semibold">{STR.name}</label>
-          <input name="fullName" value={st.fullName} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+          <input name="fullName" value={st.fullName} class="mt-1 w-full field-control" /></div>
         <div><label class="block text-xs font-semibold">NISN</label>
-          <input name="nisn" value={st.nisn ?? ''} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+          <input name="nisn" value={st.nisn ?? ''} class="mt-1 w-full field-control" /></div>
         <div><label class="block text-xs font-semibold">{STR.preferredName} <span class="font-normal text-neutral-500">({STR.preferredNameHint})</span></label>
-          <input name="preferredName" value={st.preferredName ?? ''} maxlength="100" placeholder={STR.preferredPlaceholder} class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
+          <input name="preferredName" value={st.preferredName ?? ''} maxlength="100" placeholder={STR.preferredPlaceholder} class="mt-1 w-full field-control" /></div>
         <div><label class="block text-xs font-semibold">{STR.gender}</label>
-          <select name="gender" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+          <select name="gender" class="mt-1 w-full field-control">
             <option value="" selected={!st.gender}>—</option>
             <option value="L" selected={st.gender === 'L'}>{STR.male}</option>
             <option value="P" selected={st.gender === 'P'}>{STR.female}</option>
           </select></div>
         <div><label class="block text-xs font-semibold">{STR.birthDate}</label>
-          <input name="birthDate" value={st.birthDate ?? ''} placeholder="2013-01-12" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 placeholder:text-neutral-500 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20" /></div>
-        <div class="sm:col-span-2"><button class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">{STR.saveProfile}</button></div>
+          <input name="birthDate" value={st.birthDate ?? ''} placeholder="2013-01-12" class="mt-1 w-full field-control" /></div>
+        <div class="sm:col-span-2"><button class="btn-primary">{STR.saveProfile}</button></div>
       </form>
     </section>
     <section class="mt-6 rounded-xl border bg-neutral-0 p-6">
@@ -59,7 +59,7 @@ const classes = res.data?.classes ?? [];
       </ul>
       <form method="POST" action="/api/students/move" class="mt-3 flex gap-2">
         <input type="hidden" name="studentId" value={st.id} />
-        <select name="toClassId" required class="rounded-lg border px-3 py-2 text-sm bg-neutral-0 text-neutral-900 focus:border-brand-500 focus:outline-hidden focus:ring-3 focus:ring-brand-500/20">
+        <select name="toClassId" required class="field-control">
           {classes.map((c) => <option value={c.id}>{c.name}</option>)}
         </select>
         <button class="rounded-lg border px-4 py-2 text-sm">{STR.move}</button>
