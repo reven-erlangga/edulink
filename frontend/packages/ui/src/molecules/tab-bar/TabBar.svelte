@@ -86,7 +86,7 @@
   role="tablist"
   aria-label={label}
   class={[
-    'inline-flex items-center',
+    'inline-flex max-w-full items-center overflow-x-auto',
     tone === 'underline' ? 'gap-1' : 'gap-1 border-b border-neutral-200',
     className,
   ]}

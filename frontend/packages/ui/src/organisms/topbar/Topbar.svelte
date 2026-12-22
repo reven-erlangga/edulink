@@ -188,7 +188,7 @@
 >
   <div class="flex w-full items-center justify-between gap-3">
     <!-- Kiri: Mobile Hamburger + Global Search Input -->
-    <div class="flex flex-1 items-center gap-2.5 max-w-xs sm:max-w-sm md:max-w-md">
+    <div class="flex min-w-0 flex-1 items-center gap-2.5 max-w-xs sm:max-w-sm md:max-w-md">
       {#if showMenuButton}
         <button
           type="button"
@@ -211,13 +211,13 @@
           type="button"
           onclick={() => (searchModalOpen = true)}
           aria-label={chrome.openSearch}
-          class="group relative flex h-9 w-full items-center justify-between rounded-lg border border-neutral-200 bg-neutral-50/75 pl-9 pr-2.5 text-xs text-neutral-400 transition-colors hover:border-brand-500 hover:bg-neutral-0 hover:text-neutral-700 focus:border-brand-500 focus:bg-neutral-0 focus:outline-hidden cursor-pointer"
+          class="group relative flex h-9 w-full min-w-0 items-center justify-between rounded-lg border border-neutral-200 bg-neutral-50/75 pl-9 pr-2.5 text-xs text-neutral-400 transition-colors hover:border-brand-500 hover:bg-neutral-0 hover:text-neutral-700 focus:border-brand-500 focus:bg-neutral-0 focus:outline-hidden cursor-pointer"
         >
           <div class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400 group-hover:text-brand-600 transition-colors">
             <MagnifyingGlass class="size-4" />
           </div>
           <span class="truncate pr-2 text-left">{search.placeholder ?? chrome.searchPlaceholder}</span>
-          <div class="pointer-events-none rounded-sm border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 text-3xs font-semibold text-neutral-400 group-hover:border-neutral-300">
+          <div class="pointer-events-none hidden shrink-0 rounded-sm border border-neutral-200 bg-neutral-0 px-1.5 py-0.5 text-3xs font-semibold text-neutral-400 group-hover:border-neutral-300 sm:block">
             {search.hint ?? '⌘K'}
           </div>
         </button>
