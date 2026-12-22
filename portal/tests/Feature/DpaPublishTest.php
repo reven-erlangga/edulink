@@ -2,7 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Resources\Platform\DpaVersions\Pages\ListDpaVersions;
+use App\Filament\Resources\DpaVersions\Pages\ListDpaVersions;
+use App\Mail\DpaUpdatedMail;
 use App\Models\Platform\DpaVersion;
 use App\Models\Platform\User;
 use App\Models\Tenancy\Tenant\Tenant;
@@ -144,10 +145,10 @@ class DpaPublishTest extends TestCase
         $this->assertSame('archived', $v1->fresh()->status);
         $this->assertSame('active', $v2->fresh()->status);
         $this->assertNotNull($v2->fresh()->effective_at);
-        Mail::assertSent(\App\Mail\DpaUpdatedMail::class, function ($mail) {
+        Mail::assertSent(DpaUpdatedMail::class, function ($mail) {
             return $mail->hasTo('owner@aktif.sch.id') && $mail->version === '1.1';
         });
-        Mail::assertNotSent(\App\Mail\DpaUpdatedMail::class, fn ($mail) => $mail->hasTo('owner@mati.sch.id'));
+        Mail::assertNotSent(DpaUpdatedMail::class, fn ($mail) => $mail->hasTo('owner@mati.sch.id'));
         $this->assertDatabaseHas('platform_audit_logs', ['action' => 'dpa.version_published']);
     }
 }

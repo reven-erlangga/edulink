@@ -23,7 +23,6 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
-use Nagi\FilamentDaisyUiThemes\FilamentDaisyUiThemesPlugin;
 
 class AdminPanelProvider extends PanelProvider
 {
@@ -51,10 +50,6 @@ class AdminPanelProvider extends PanelProvider
                     ->label('Keamanan & Tata Kelola'),
             ])
             ->plugins([
-                FilamentDaisyUiThemesPlugin::make()
-                    ->allThemes()
-                    ->defaultTheme('nord')
-                    ->themeSwitcher(false),
                 FilamentFlexFieldsPlugin::make(),
                 FilamentShieldPlugin::make(),
             ])

@@ -4,7 +4,6 @@ namespace App\Filament\Pages\Auth;
 
 use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextInput;
 use Filament\Auth\Pages\EditProfile as BaseEditProfile;
-use Filament\Forms\Components\ViewField;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -62,14 +61,6 @@ class EditProfile extends BaseEditProfile
                                 ->dehydrated(false),
                         ]),
 
-                    Section::make('Preferensi Tema & Tampilan')
-                        ->description('Pilih tema antarmuka panel dari 35 varian DaisyUI sesuai kenyamanan Anda.')
-                        ->schema([
-                            ViewField::make('theme_selector')
-                                ->view('filament.pages.theme-selector')
-                                ->hiddenLabel()
-                                ->dehydrated(false),
-                        ]),
                 ])->columnSpan(['lg' => 2]),
 
                 Group::make([
