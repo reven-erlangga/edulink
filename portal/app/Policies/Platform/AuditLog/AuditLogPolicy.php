@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace App\Policies\Platform\AuditLog;
 
+use Illuminate\Foundation\Auth\User as AuthUser;
 use App\Models\Platform\AuditLog\AuditLog;
 use Illuminate\Auth\Access\HandlesAuthorization;
-use Illuminate\Foundation\Auth\User as AuthUser;
 
 class AuditLogPolicy
 {
     use HandlesAuthorization;
-
+    
     public function viewAny(AuthUser $authUser): bool
     {
         return $authUser->can('ViewAny:AuditLog');
@@ -71,4 +71,5 @@ class AuditLogPolicy
     {
         return $authUser->can('Reorder:AuditLog');
     }
+
 }

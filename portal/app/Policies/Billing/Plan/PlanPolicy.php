@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace App\Policies\Billing\Plan;
 
+use Illuminate\Foundation\Auth\User as AuthUser;
 use App\Models\Billing\Plan\Plan;
 use Illuminate\Auth\Access\HandlesAuthorization;
-use Illuminate\Foundation\Auth\User as AuthUser;
 
 class PlanPolicy
 {
     use HandlesAuthorization;
-
+    
     public function viewAny(AuthUser $authUser): bool
     {
         return $authUser->can('ViewAny:Plan');
@@ -71,4 +71,5 @@ class PlanPolicy
     {
         return $authUser->can('Reorder:Plan');
     }
+
 }

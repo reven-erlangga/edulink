@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace App\Policies\Support\Ticket;
 
+use Illuminate\Foundation\Auth\User as AuthUser;
 use App\Models\Support\Ticket\Ticket;
 use Illuminate\Auth\Access\HandlesAuthorization;
-use Illuminate\Foundation\Auth\User as AuthUser;
 
 class TicketPolicy
 {
     use HandlesAuthorization;
-
+    
     public function viewAny(AuthUser $authUser): bool
     {
         return $authUser->can('ViewAny:Ticket');
@@ -71,4 +71,5 @@ class TicketPolicy
     {
         return $authUser->can('Reorder:Ticket');
     }
+
 }
