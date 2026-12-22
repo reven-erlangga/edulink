@@ -6,6 +6,8 @@ didelegasikan ke service domain lama — tidak ada lapisan kosong baru.
 """
 from __future__ import annotations
 
+import uuid
+
 import strawberry
 from graphql import GraphQLError
 
@@ -98,7 +100,7 @@ class OrganizationsQuery:
         doc_hash = dpa_document_hash()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             row = await org_repo.fetch_latest_dpa_acceptance(conn, str(access.organization_id))
-        accepted = bool(row) and row["dpa_version"] == DPA_VERSION and row["document_hash"] == doc_hash
+        accepted = row is not None and row["dpa_version"] == DPA_VERSION and row["document_hash"] == doc_hash
         return DpaStatusType(
             accepted=accepted,
             version=DPA_VERSION,
@@ -178,7 +180,7 @@ class OrganizationsMutation:
 
         _audit.audit(
             action="incident.notified", actor_user_id=access.user_id,
-            organization_id=access.organization_id, school_id=sid,
+            organization_id=access.organization_id, school_id=uuid.UUID(sid) if sid else None,
             entity_type="notifications", after={"count": count, "title": title.strip()[:200]},
         )
         from app.services.product_events import emit as _emit_event
