@@ -20,9 +20,10 @@ jobs:
           pip install -e "./backend[dev]" || pip install -r backend/requirements.txt pytest pytest-asyncio
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: Lint and typecheck shared kernel
+        working-directory: backend
         run: |
-          python -m ruff check backend/app/shared backend/app/features
-          python -m mypy backend/app/shared backend/app/features
+          python -m ruff check app/shared app/features
+          python -m mypy app/shared app/features
       - name: Run unit tests
         run: pytest backend/tests -q
 
@@ -44,7 +45,7 @@ jobs:
         ports:
           - 6379:6379
       minio:
-        image: minio/minio:latest
+        image: minio/minio:RELEASE.2024-11-07T00-52-07Z
         env:
           MINIO_ROOT_USER: minioadmin
           MINIO_ROOT_PASSWORD: minioadmin
@@ -114,7 +115,7 @@ jobs:
         ports:
           - 6379:6379
       minio:
-        image: minio/minio:latest
+        image: minio/minio:RELEASE.2024-11-07T00-52-07Z
         env:
           MINIO_ROOT_USER: minioadmin
           MINIO_ROOT_PASSWORD: minioadmin
