@@ -61,6 +61,23 @@ async def list_assignment_submissions(
     return list(rows)
 
 
+async def list_student_assignments(conn: AsyncConnection, student_id: str) -> list[Any]:
+    """Tugas di kelas aktif siswa + submission siswa itu (LEFT JOIN)."""
+    rows = (await conn.execute(
+        sa_text(
+            "SELECT a.id, a.title, a.description, a.due_at, a.max_score, a.status, "
+            "s.id AS submission_id, s.score, s.feedback, s.submitted_at "
+            "FROM assignments a "
+            "JOIN enrollments e ON e.class_id = a.class_id AND e.status = 'active' "
+            "LEFT JOIN assignment_submissions s ON s.assignment_id = a.id AND s.student_id = e.student_id "
+            "WHERE e.student_id = :s "
+            "ORDER BY a.due_at DESC NULLS LAST, a.created_at DESC LIMIT 100"
+        ),
+        {"s": str(student_id)},
+    )).all()
+    return list(rows)
+
+
 async def list_my_submissions(conn: AsyncConnection, where: str, params: dict[str, Any]) -> list[Any]:
     rows = (await conn.execute(
         sa_text("SELECT s.id, s.assignment_id, s.student_id, st.full_name, s.content, s.attachment_url, "

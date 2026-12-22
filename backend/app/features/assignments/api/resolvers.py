@@ -20,6 +20,7 @@ from app.features.assignments.api.types import (  # noqa: F401
     MaterialAttachmentGql,
     MaterialAttachmentInput,
     MaterialGql,
+    StudentAssignmentGql,
     SubmissionGql,
     VideoRenditionGql,
 )
@@ -133,6 +134,42 @@ class AssignmentsQuery:
             )
             for r in rows
         ]
+    @strawberry.field
+    async def student_assignments(
+        self, info: strawberry.Info, student_id: strawberry.ID
+    ) -> list[StudentAssignmentGql]:
+        """Daftar tugas satu siswa + status kumpulnya.
+
+        Wali hanya anaknya sendiri; siswa hanya dirinya; staf sekolah
+        (dalam cakupan sekolah yang ter-pin RLS) bebas melihat.
+        """
+        ctx = info.context
+        access = await ctx.authenticate()
+        roles = set(access.roles)
+        engine = ctx.db
+        if "parent" in roles and not (access.has_org_role or roles & {"principal", "teacher", "staff", "it"}):
+            async with pinned_session(engine, access.organization_id, access.accessible_schools) as _c:
+                child_ids = {str(r[0]) for r in await repo.fetch_child_student_ids(_c, str(access.user_id))}
+            if str(student_id) not in child_ids:
+                raise GraphQLError("student not linked to this guardian", extensions={"code": "FORBIDDEN"})
+        elif "student" in roles and not (access.has_org_role or roles & {"principal", "teacher", "staff", "it"}):
+            async with pinned_session(engine, access.organization_id, access.accessible_schools) as _c:
+                mine = await repo.fetch_student_id_by_user_id(_c, str(access.user_id))
+            if mine is None or str(mine) != str(student_id):
+                raise GraphQLError("student can only view own assignments", extensions={"code": "FORBIDDEN"})
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            rows = await repo.list_student_assignments(conn, str(student_id))
+        return [
+            StudentAssignmentGql(
+                id=strawberry.ID(str(r[0])), title=r[1], description=r[2],
+                due_at=r[3].isoformat() if r[3] else None, max_score=float(r[4]), status=r[5],
+                submitted=r[6] is not None,
+                score=float(r[7]) if r[7] is not None else None, feedback=r[8],
+                submitted_at=r[9].isoformat() if r[9] else None,
+            )
+            for r in rows
+        ]
+
     @strawberry.field
     async def assignment_submissions(
         self, info: strawberry.Info, assignment_id: strawberry.ID

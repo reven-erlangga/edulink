@@ -1365,5 +1365,12 @@
   "page.auth-login.previewLate": "Terlambat",
   "page.auth-activate-school.dpaConsentBefore": "Saya menyetujui",
   "page.auth-activate-school.dpaConsentLink": "Perjanjian Pemrosesan Data (DPA)",
-  "page.auth-activate-school.dpaConsentAfter": "atas nama yayasan/sekolah ini."
+  "page.auth-activate-school.dpaConsentAfter": "atas nama yayasan/sekolah ini.",
+  "page.parent-children-id.assignments": "Tugas Anak",
+  "page.parent-children-id.noAssignments": "Belum ada tugas di kelas anak Anda.",
+  "page.parent-children-id.submitted": "Sudah dikumpulkan",
+  "page.parent-children-id.notSubmitted": "Belum dikumpulkan",
+  "page.parent-children-id.due": "Batas",
+  "page.parent-children-id.score": "Nilai",
+  "page.parent-children-id.feedback": "Catatan guru"
 }

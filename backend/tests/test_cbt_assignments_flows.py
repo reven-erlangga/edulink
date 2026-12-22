@@ -42,7 +42,7 @@ async def _login(subdomain: str, email: str) -> str:
 async def test_cbt_extras_and_assignments_flow():
     owner = create_engine(settings().migration_url_tenant)
     m = uuid.uuid4().hex[:8]
-    ids = {k: uuid.uuid4() for k in ("school", "ay", "class", "subject", "cs", "stu", "u_owner", "u_teacher", "u_student")}
+    ids = {k: uuid.uuid4() for k in ("school", "ay", "class", "subject", "cs", "stu", "u_owner", "u_teacher", "u_student", "u_parent", "guardian")}
     org_id = None
     try:
         with owner.connect() as conn:
@@ -62,6 +62,7 @@ async def test_cbt_extras_and_assignments_flow():
                 ("u_owner", f"c-{m}@test.local", "owner", None),
                 ("u_teacher", f"ct-{m}@test.local", "teacher", ids["school"]),
                 ("u_student", f"cs-{m}@test.local", "student", ids["school"]),
+                ("u_parent", f"cp-{m}@test.local", "parent", None),
             ]:
                 conn.execute(sa_text("INSERT INTO users (id, organization_id, email, password_hash, full_name) VALUES (:i,:o,:e,:p,:n)"),
                              {"i": ids[key], "o": org_id, "e": email, "p": ph.hash(PWD), "n": key})
@@ -73,6 +74,10 @@ async def test_cbt_extras_and_assignments_flow():
                          {"s": ids["school"], "st": ids["stu"], "c": ids["class"], "a": ids["ay"]})
             conn.execute(sa_text("INSERT INTO class_subjects (id, school_id, class_id, subject_id, teacher_id) VALUES (:i,:s,:c,:sub,:t)"),
                          {"i": ids["cs"], "s": ids["school"], "c": ids["class"], "sub": ids["subject"], "t": ids["u_teacher"]})
+            conn.execute(sa_text("INSERT INTO guardians (id, organization_id, full_name, user_id) VALUES (:i,:o,:n,:u)"),
+                         {"i": ids["guardian"], "o": org_id, "n": "Wali CBT", "u": ids["u_parent"]})
+            conn.execute(sa_text("INSERT INTO student_guardians (id, organization_id, student_id, guardian_id, is_primary) VALUES (gen_random_uuid(),:o,:s,:g,true)"),
+                         {"o": org_id, "s": ids["stu"], "g": ids["guardian"]})
         await _login(subdomain, f"c-{m}@test.local")
         guru_tok = await _login(subdomain, f"ct-{m}@test.local")
         siswa_tok = await _login(subdomain, f"cs-{m}@test.local")
@@ -131,6 +136,27 @@ async def test_cbt_extras_and_assignments_flow():
         graded = await _gql("mutation($s:ID!,$f:String){ gradeSubmission(submissionId:$s,score:90,feedback:$f){ id score } }".replace("$f", "$fb"),
                             guru_tok, {"s": sub_id, "fb": "bagus"})
         assert "errors" not in graded, graded
+
+        # --- Wali melihat tugas anaknya (studentAssignments) + anak orang lain ditolak
+        wali_tok = await _login(subdomain, f"cp-{m}@test.local")
+        mine = await _gql(
+            "query($s:ID!){ studentAssignments(studentId:$s){ id title submitted score feedback } }",
+            wali_tok, {"s": _STU},
+        )
+        assert "errors" not in mine, mine
+        row = next((a for a in mine["data"]["studentAssignments"] if a["id"] == asg_id), None)
+        assert row is not None and row["submitted"] is True and row["score"] == 90.0 and row["feedback"] == "bagus", mine
+        other = await _gql(
+            "query($s:ID!){ studentAssignments(studentId:$s){ id } }",
+            wali_tok, {"s": str(uuid.uuid4())},
+        )
+        assert other["errors"][0]["extensions"]["code"] == "FORBIDDEN", other
+        # siswa yang sama juga bisa melihat daftarnya sendiri
+        own = await _gql(
+            "query($s:ID!){ studentAssignments(studentId:$s){ id submitted } }",
+            siswa_tok, {"s": _STU},
+        )
+        assert "errors" not in own, own
     finally:
         if org_id is not None:
             with owner.begin() as conn:
@@ -138,6 +164,8 @@ async def test_cbt_extras_and_assignments_flow():
                 conn.execute(sa_text("DELETE FROM exam_attempts WHERE exam_id IN (SELECT id FROM exams WHERE class_id = :c)"), {"c": ids["class"]})
                 conn.execute(sa_text("DELETE FROM exam_questions WHERE exam_id IN (SELECT id FROM exams WHERE class_id = :c)"), {"c": ids["class"]})
                 conn.execute(sa_text("DELETE FROM exams WHERE class_id = :c"), {"c": ids["class"]})
+                conn.execute(sa_text("DELETE FROM student_guardians WHERE guardian_id = :g"), {"g": ids["guardian"]})
+                conn.execute(sa_text("DELETE FROM guardians WHERE id = :g"), {"g": ids["guardian"]})
                 conn.execute(sa_text("DELETE FROM assignment_submissions WHERE assignment_id IN (SELECT id FROM assignments WHERE class_id = :c)"), {"c": ids["class"]})
                 conn.execute(sa_text("DELETE FROM assignments WHERE class_id = :c"), {"c": ids["class"]})
                 conn.execute(sa_text("DELETE FROM enrollments WHERE school_id = :s"), {"s": ids["school"]})
@@ -146,10 +174,10 @@ async def test_cbt_extras_and_assignments_flow():
                 conn.execute(sa_text("DELETE FROM classes WHERE school_id = :s"), {"s": ids["school"]})
                 conn.execute(sa_text("DELETE FROM academic_years WHERE school_id = :s"), {"s": ids["school"]})
                 conn.execute(sa_text("DELETE FROM subjects WHERE id = :i"), {"i": ids["subject"]})
-                conn.execute(sa_text("DELETE FROM notifications WHERE user_id = ANY(:u)"), {"u": [ids[k] for k in ("u_owner", "u_teacher", "u_student")]})
-                conn.execute(sa_text("DELETE FROM audit_logs WHERE actor_user_id = ANY(:u)"), {"u": [ids[k] for k in ("u_owner", "u_teacher", "u_student")]})
-                conn.execute(sa_text("DELETE FROM user_sessions WHERE user_id = ANY(:u)"), {"u": [ids[k] for k in ("u_owner", "u_teacher", "u_student")]})
-                conn.execute(sa_text("DELETE FROM user_roles WHERE user_id = ANY(:u)"), {"u": [ids[k] for k in ("u_owner", "u_teacher", "u_student")]})
-                conn.execute(sa_text("DELETE FROM users WHERE id = ANY(:u)"), {"u": [ids[k] for k in ("u_owner", "u_teacher", "u_student")]})
+                conn.execute(sa_text("DELETE FROM notifications WHERE user_id = ANY(:u)"), {"u": [ids[k] for k in ("u_owner", "u_teacher", "u_student", "u_parent")]})
+                conn.execute(sa_text("DELETE FROM audit_logs WHERE actor_user_id = ANY(:u)"), {"u": [ids[k] for k in ("u_owner", "u_teacher", "u_student", "u_parent")]})
+                conn.execute(sa_text("DELETE FROM user_sessions WHERE user_id = ANY(:u)"), {"u": [ids[k] for k in ("u_owner", "u_teacher", "u_student", "u_parent")]})
+                conn.execute(sa_text("DELETE FROM user_roles WHERE user_id = ANY(:u)"), {"u": [ids[k] for k in ("u_owner", "u_teacher", "u_student", "u_parent")]})
+                conn.execute(sa_text("DELETE FROM users WHERE id = ANY(:u)"), {"u": [ids[k] for k in ("u_owner", "u_teacher", "u_student", "u_parent")]})
                 conn.execute(sa_text("DELETE FROM schools WHERE id = :i"), {"i": ids["school"]})
         owner.dispose()

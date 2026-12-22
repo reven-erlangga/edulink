@@ -17,6 +17,22 @@ class AssignmentGql:
 
 
 @strawberry.type
+class StudentAssignmentGql:
+    """Tugas untuk satu siswa + status pengumpulannya (tampilan wali/siswa)."""
+
+    id: strawberry.ID
+    title: str
+    description: str | None
+    due_at: str | None
+    max_score: float
+    status: str
+    submitted: bool
+    score: float | None
+    feedback: str | None
+    submitted_at: str | None
+
+
+@strawberry.type
 class SubmissionGql:
     id: strawberry.ID
     assignment_id: strawberry.ID

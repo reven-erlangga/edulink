@@ -1365,5 +1365,12 @@
   "page.auth-login.previewLate": "Late",
   "page.auth-activate-school.dpaConsentBefore": "I agree to the",
   "page.auth-activate-school.dpaConsentLink": "Data Processing Agreement (DPA)",
-  "page.auth-activate-school.dpaConsentAfter": "on behalf of this foundation/school."
+  "page.auth-activate-school.dpaConsentAfter": "on behalf of this foundation/school.",
+  "page.parent-children-id.assignments": "Child's Assignments",
+  "page.parent-children-id.noAssignments": "No assignments in your child's class yet.",
+  "page.parent-children-id.submitted": "Submitted",
+  "page.parent-children-id.notSubmitted": "Not submitted yet",
+  "page.parent-children-id.due": "Due",
+  "page.parent-children-id.score": "Score",
+  "page.parent-children-id.feedback": "Teacher note"
 }

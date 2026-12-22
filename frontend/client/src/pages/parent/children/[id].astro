@@ -37,6 +37,18 @@ if (cls) {
   recap = (r.data?.attendanceRecap ?? []).map((s) => { try { const o = JSON.parse(s); return o.nis === st.nis ? o : null; } catch { return null; } }).filter(Boolean);
 }
 const mine = recap[0];
+
+type StudentAssignment = { id: string; title: string; dueAt: string | null; maxScore: number; submitted: boolean; score: number | null; feedback: string | null; submittedAt: string | null };
+const asgRes = await gql<{ studentAssignments?: StudentAssignment[] }>(
+  `query($s: ID!) { studentAssignments(studentId: $s) { id title dueAt maxScore submitted score feedback submittedAt } }`,
+  { s: id }, accessToken,
+);
+const assignments: StudentAssignment[] = asgRes.data?.studentAssignments ?? [];
+const fmtDate = (iso: string | null) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(locale === 'en' ? 'en-GB' : 'id-ID');
+};
 ---
 <DashboardShell title={st.fullName} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/parent" navSections={nav.sections} mobileNav={nav.mobile} user={MOCK_USER}>
   <div class="mx-auto w-full max-w-4xl px-4 py-4 md:px-6 md:py-6">
@@ -53,6 +65,31 @@ const mine = recap[0];
         {cards.map((c) => <li><a class="underline" href={`/reports/${c.id}`}>{STR.report} {c.id.slice(0, 8)}</a> · {STR.avg} {c.finalAverage ?? '—'} · {c.publishedAt?.slice(0, 10) ?? ''}</li>)}
         {cards.length === 0 && <li class="text-neutral-500">{STR.noReports}</li>}
       </ul>
+    </section>
+    <section class="mt-4 rounded-xl border bg-neutral-0 p-6">
+      <h2 class="text-sm font-bold">{STR.assignments}</h2>
+      {assignments.length === 0 ? (
+        <p class="mt-2 text-sm text-neutral-500">{STR.noAssignments}</p>
+      ) : (
+        <ul class="mt-2 divide-y divide-neutral-100">
+          {assignments.map((a) => (
+            <li class="py-3">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <p class="font-medium text-neutral-900">{a.title}</p>
+                <span class={a.submitted ? 'text-xs font-semibold text-emerald-600' : 'text-xs font-semibold text-amber-600'}>
+                  {a.submitted ? STR.submitted : STR.notSubmitted}
+                </span>
+              </div>
+              <p class="mt-1 text-sm text-neutral-500">
+                {STR.due} <strong>{fmtDate(a.dueAt)}</strong>
+                {a.submittedAt && <> · {fmtDate(a.submittedAt)}</>}
+                {a.score != null && <> · {STR.score} <strong>{a.score}/{a.maxScore}</strong></>}
+              </p>
+              {a.feedback && <p class="mt-1 text-sm text-neutral-600">{STR.feedback}: {a.feedback}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   </div>
 </DashboardShell>
