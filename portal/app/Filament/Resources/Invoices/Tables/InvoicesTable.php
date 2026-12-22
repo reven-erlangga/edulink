@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Invoices\Tables;
 
 use App\Models\Billing\Invoice\Invoice;
 use App\Models\Tenancy\Tenant\Tenant;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextInput;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -102,7 +103,7 @@ class InvoicesTable
                     ->visible(fn (Invoice $record) => $record->status === 'open')
                     ->requiresConfirmation()
                     ->form([
-                        \Filament\Forms\Components\FlexTextInput::make('paid_via')
+                        FlexTextInput::make('paid_via')
                             ->label('Metode Pembayaran')
                             ->default('Bank Transfer (Manual)')
                             ->required(),

@@ -29,6 +29,7 @@ const guardians = res.data?.guardians ?? [];
       <a href="/parents/new" class="rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white">{STR.addGuardian}</a>
     </div>
     <div class="mt-4 overflow-hidden rounded-xl border bg-neutral-0">
+      <div class="overflow-x-auto">
       <table class="w-full text-sm">
         <thead class="bg-neutral-50"><tr>
           <th class="px-3 py-2 text-left">{STR.name}</th><th class="px-3 py-2 text-left">{STR.phone}</th><th class="px-3 py-2 text-left">{STR.relationship}</th>
@@ -39,6 +40,7 @@ const guardians = res.data?.guardians ?? [];
           ))}
         </tbody>
       </table>
+      </div>
       {guardians.length === 0 && <p class="p-4 text-sm text-neutral-500">{STR.empty}</p>}
     </div>
   </div>

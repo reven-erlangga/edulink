@@ -32,6 +32,7 @@ const err = Astro.url.searchParams.get('error') ?? '';
       <a href="/teachers/new" class="rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white">{STR.linkTeacher}</a>
     </div>
     <div class="mt-4 overflow-hidden rounded-xl border bg-neutral-0">
+      <div class="overflow-x-auto">
       <table class="w-full text-sm">
         <thead class="bg-neutral-50"><tr>
           <th class="px-3 py-2 text-left">{STR.name}</th><th class="px-3 py-2 text-left">{STR.email}</th><th class="px-3 py-2 text-left">NIP</th>
@@ -42,6 +43,7 @@ const err = Astro.url.searchParams.get('error') ?? '';
           ))}
         </tbody>
       </table>
+      </div>
       {teachers.length === 0 && <p class="p-4 text-sm text-neutral-500">{STR.emptyText} <a class="underline" href="/teachers/new">{STR.linkNow}</a>.</p>}
     </div>
   </div>

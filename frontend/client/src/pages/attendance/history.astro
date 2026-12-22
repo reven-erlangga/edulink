@@ -43,6 +43,7 @@ const rows: Array<{ nis: string; name: string; hadir: number; terlambat: number;
       <a href={`/api/attendance/recap.csv?class=${classId ?? ''}&year=${year}&month=${month}`} class="rounded-lg border px-4 py-2 text-sm">{STR.exportCsv}</a>
     </form>
     <div class="mt-4 overflow-auto rounded-xl border bg-neutral-0">
+      <div class="overflow-x-auto">
       <table class="w-full text-sm">
         <thead class="bg-neutral-50"><tr>
           <th class="px-3 py-2 text-left">NIS</th><th class="px-3 py-2 text-left">{STR.thName}</th>
@@ -60,6 +61,7 @@ const rows: Array<{ nis: string; name: string; hadir: number; terlambat: number;
           ))}
         </tbody>
       </table>
+      </div>
       {rows.length === 0 && <p class="p-4 text-sm text-neutral-500">{STR.noRecords}</p>}
     </div>
   </div>

@@ -47,6 +47,7 @@ try { payload = JSON.parse(card.payloadJson); } catch { payload = {}; }
         <input type="hidden" name="reportCardId" value={card.id} />
         <button class="rounded-lg border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-800 hover:border-brand-400 hover:text-brand-700">{STR.downloadPdf}</button>
       </form>
+      <div class="overflow-x-auto">
       <table class="mt-4 w-full text-sm">
         <thead class="bg-neutral-50"><tr>
           <th class="px-3 py-2 text-left">{STR.thSubject}</th><th class="px-3 py-2 text-right">{STR.thScore}</th>
@@ -62,6 +63,7 @@ try { payload = JSON.parse(card.payloadJson); } catch { payload = {}; }
           ))}
         </tbody>
       </table>
+      </div>
       {(payload.subjects ?? []).length === 0 && <p class="text-sm text-neutral-500">{STR.noSubjectScores}</p>}
     </section>
   </div>
