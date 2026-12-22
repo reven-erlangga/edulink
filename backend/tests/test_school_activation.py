@@ -1,7 +1,6 @@
 """Aktivasi undangan sekolah (portal #2): token valid/kedaluwarsa/hangus, set password owner, nama+logo."""
 from __future__ import annotations
 
-import base64
 import hashlib
 import os
 import uuid
@@ -9,7 +8,8 @@ import uuid
 import httpx
 import pytest
 from argon2 import PasswordHasher
-from sqlalchemy import create_engine, text as sa_text
+from sqlalchemy import create_engine
+from sqlalchemy import text as sa_text
 
 from app.core.config import settings
 
@@ -73,8 +73,8 @@ async def test_activate_school_invitation_paths():
                 {"o": org_id, "e": f"owner@{subdomain}.sch.id", "h": token_hash})
 
         activate = (
-            "mutation($t:String!,$p:String!,$n:String,$l:String){ activateSchoolInvitation("
-            "token:$t,newPassword:$p,schoolName:$n,logoDataUrl:$l){ organizationId subdomain schoolName } }"
+            "mutation($t:String!,$p:String!,$n:String,$l:String,$d:Boolean){ activateSchoolInvitation("
+            "token:$t,newPassword:$p,schoolName:$n,logoDataUrl:$l,acceptDpa:$d){ organizationId subdomain schoolName } }"
         )
 
         # Token salah → ditolak
@@ -84,7 +84,7 @@ async def test_activate_school_invitation_paths():
         # Token valid + nama + logo → password owner berubah, branding tersimpan, accepted tercatat
         logo = f"data:image/png;base64,{PNG_B64}"
         ok = await _gql_admin(activate, variables={
-            "t": token_plain, "p": "password-baru-1", "n": "Yayasan Aktivasi Final", "l": logo,
+            "t": token_plain, "p": "password-baru-1", "n": "Yayasan Aktivasi Final", "l": logo, "d": True,
         })
         assert "errors" not in ok, ok
         assert ok["data"]["activateSchoolInvitation"]["schoolName"] == "Yayasan Aktivasi Final"
@@ -105,6 +105,10 @@ async def test_activate_school_invitation_paths():
             org = conn.execute(sa_text("SELECT name, branding FROM organizations WHERE id = :o"), {"o": org_id}).mappings().first()
             assert org["name"] == "Yayasan Aktivasi Final"
             assert "/media/object/logos/" in (org["branding"] or {}).get("logo_url", ""), org
+            acc = conn.execute(
+                sa_text("SELECT dpa_version, document_hash FROM dpa_acceptances WHERE organization_id = :o"), {"o": org_id}
+            ).mappings().first()
+            assert acc is not None and len(acc["document_hash"]) == 64, acc
 
         # Token yang sama tidak bisa dipakai dua kali
         reuse = await _gql_admin(activate, variables={"t": token_plain, "p": "password-lain-2"})
@@ -130,6 +134,7 @@ async def test_activate_school_invitation_paths():
             conn.execute(sa_text("DELETE FROM school_invitations WHERE tenant_id = :o"), {"o": org_id})
             conn.execute(sa_text("DELETE FROM tenants WHERE id = :o"), {"o": org_id})
         with tenant_engine.begin() as conn:
+            conn.execute(sa_text("DELETE FROM dpa_acceptances WHERE organization_id = :o"), {"o": org_id})
             conn.execute(sa_text("DELETE FROM audit_logs WHERE actor_user_id = :u"), {"u": owner_id})
             conn.execute(sa_text("DELETE FROM user_sessions WHERE user_id = :u"), {"u": owner_id})
             conn.execute(sa_text("DELETE FROM user_roles WHERE user_id = :u"), {"u": owner_id})

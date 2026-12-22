@@ -32,3 +32,34 @@ tanda tangan untuk perjanjian ini sampai ditandatangani versi cetak.
 
 def dpa_document_hash() -> str:
     return hashlib.sha256(DPA_TEXT.encode()).hexdigest()
+
+
+def get_active_dpa() -> tuple[str, str, str]:
+    """Versi DPA aktif dari DB platform (dikelola portal); fallback konstanta v1.0.
+
+    Mengembalikan (version, body, sha256(body)).
+    """
+    try:
+        from sqlalchemy import create_engine
+        from sqlalchemy import text as sa_text
+
+        from app.core.config import settings
+
+        engine = create_engine(settings().migration_url_platform)
+        try:
+            with engine.connect() as conn:
+                row = conn.execute(
+                    sa_text(
+                        "SELECT version, body FROM dpa_versions WHERE status = 'active' "
+                        "AND (effective_at IS NULL OR effective_at <= now()) "
+                        "ORDER BY effective_at DESC NULLS LAST, created_at DESC LIMIT 1"
+                    )
+                ).mappings().first()
+        finally:
+            engine.dispose()
+        if row is not None:
+            body = str(row["body"])
+            return str(row["version"]), body, hashlib.sha256(body.encode()).hexdigest()
+    except Exception:  # noqa: BLE001 — DB platform tak terjangkau: pakai konstanta bawaan
+        pass
+    return DPA_VERSION, DPA_TEXT, dpa_document_hash()

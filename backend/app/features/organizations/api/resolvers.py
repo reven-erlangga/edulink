@@ -93,11 +93,11 @@ class OrganizationsQuery:
     @strawberry.field
     async def dpa_status(self, info: "strawberry.Info") -> DpaStatusType:
         """Status penerimaan DPA organisasi (Fase 1A #11) — hash terikat versi aktif."""
-        from app.features.organizations.dpa import DPA_VERSION, dpa_document_hash
+        from app.features.organizations.dpa import get_active_dpa
 
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
-        doc_hash = dpa_document_hash()
+        DPA_VERSION, _body, doc_hash = get_active_dpa()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             row = await org_repo.fetch_latest_dpa_acceptance(conn, str(access.organization_id))
         accepted = row is not None and row["dpa_version"] == DPA_VERSION and row["document_hash"] == doc_hash
@@ -128,14 +128,15 @@ class OrganizationsMutation:
         """Terima DPA versi aktif — bukti elektronik (pengguna, waktu, hash dokumen, IP)."""
         import uuid as _uuid
 
-        from app.features.organizations.dpa import DPA_VERSION, dpa_document_hash
+        from app.features.organizations.dpa import get_active_dpa
 
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ORG_CONFIG_UPDATE)
+        DPA_VERSION, _body, _doc_hash = get_active_dpa()
         if version.strip() != DPA_VERSION:
             raise GraphQLError(f"versi DPA tidak dikenal: {version}", extensions={"code": "BAD_REQUEST"})
-        doc_hash = dpa_document_hash()
+        doc_hash = _doc_hash
         ip = info.context.request.client.host if info.context.request.client else None
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             await org_repo.insert_dpa_acceptance(

@@ -90,6 +90,7 @@ class PlatformMutation:
     async def activate_school_invitation(
         self, info: "strawberry.Info", token: str, new_password: str,
         school_name: str | None = None, logo_data_url: str | None = None,
+        accept_dpa: bool = False,
     ) -> SchoolActivationResult:
         """Aktivasi akun admin sekolah dari undangan portal (publik, token sekali pakai).
 
@@ -200,6 +201,20 @@ class PlatformMutation:
                     {"n": final_name, "o": org_id},
                 )
             await conn.commit()
+        if accept_dpa:
+            from app.features.organizations.dpa import get_active_dpa
+
+            dpa_version, _dpa_body, doc_hash = get_active_dpa()
+            ip = info.context.request.client.host if info.context.request.client else None
+            async with _pinned(engine, uuid.UUID(org_id), set()) as conn:
+                await conn.execute(
+                    sa_text(
+                        "INSERT INTO dpa_acceptances (id, organization_id, user_id, dpa_version, document_hash, ip_address) "
+                        "VALUES (:i, :o, :u, :v, :h, :ip)"
+                    ),
+                    {"i": str(uuid.uuid4()), "o": org_id, "u": str(owner[0]), "v": dpa_version, "h": doc_hash, "ip": ip},
+                )
+                await conn.commit()
         plat = create_engine(_settings().migration_url_platform)
         try:
             with plat.begin() as conn:
@@ -292,7 +307,22 @@ _CORE_EVENTS_EXACT = ("auth.login",)
 
 
 @strawberry.type
+class ActiveDpaGql:
+    version: str
+    title: str
+    body: str
+    effective_at: str | None
+
+
+@strawberry.type
 class PlatformQuery:
+    @strawberry.field
+    async def active_dpa(self, info: "strawberry.Info") -> ActiveDpaGql:
+        """DPA aktif untuk halaman legal publik (tanpa auth)."""
+        from app.features.organizations.dpa import get_active_dpa
+
+        version, body, _hash = get_active_dpa()
+        return ActiveDpaGql(version=version, title=f"Data Processing Agreement v{version}", body=body, effective_at=None)
     @strawberry.field
     async def weekly_active_schools(self, info: "strawberry.Info", days: int = 7) -> int:
         """North Star: jumlah organization dengan ≥1 aksi inti dalam N hari terakhir."""

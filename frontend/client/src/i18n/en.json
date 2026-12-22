@@ -1362,5 +1362,8 @@
   "page.auth-login.previewWeekly": "Weekly Overview",
   "page.auth-login.previewWeeklyTag": "Weekly",
   "page.auth-login.previewMonthly": "Monthly",
-  "page.auth-login.previewLate": "Late"
+  "page.auth-login.previewLate": "Late",
+  "page.auth-activate-school.dpaConsentBefore": "I agree to the",
+  "page.auth-activate-school.dpaConsentLink": "Data Processing Agreement (DPA)",
+  "page.auth-activate-school.dpaConsentAfter": "on behalf of this foundation/school."
 }

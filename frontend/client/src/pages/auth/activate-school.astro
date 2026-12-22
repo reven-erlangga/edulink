@@ -26,6 +26,14 @@ const STR = pageStrings(locale, 'auth-activate-school');
       </div>
       <TextField label={STR.passwordLabel} name="password" type="password" autocomplete="new-password" required minlength={8} />
       <TextField label={STR.confirmLabel} name="confirm" type="password" autocomplete="new-password" required minlength={8} />
+      <label class="flex items-start gap-2 text-sm">
+        <input type="checkbox" name="agreeDpa" required class="mt-1 size-4 shrink-0 accent-brand-600" />
+        <span>
+          {STR.dpaConsentBefore}{' '}
+          <a href="/legal/dpa" target="_blank" rel="noopener" class="text-brand-600 underline">{STR.dpaConsentLink}</a>{' '}
+          {STR.dpaConsentAfter}
+        </span>
+      </label>
       <Button type="submit" fullWidth>{STR.activateButton}</Button>
     </form>
     <p class="mt-4 text-center text-sm text-neutral-500">

@@ -1362,5 +1362,8 @@
   "page.auth-login.previewWeekly": "Ringkasan Mingguan",
   "page.auth-login.previewWeeklyTag": "Mingguan",
   "page.auth-login.previewMonthly": "Bulanan",
-  "page.auth-login.previewLate": "Terlambat"
+  "page.auth-login.previewLate": "Terlambat",
+  "page.auth-activate-school.dpaConsentBefore": "Saya menyetujui",
+  "page.auth-activate-school.dpaConsentLink": "Perjanjian Pemrosesan Data (DPA)",
+  "page.auth-activate-school.dpaConsentAfter": "atas nama yayasan/sekolah ini."
 }

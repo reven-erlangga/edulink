@@ -1,0 +1,42 @@
+---
+import { BACKEND_ORIGIN } from '@/lib/gql/server';
+
+const title = 'Data Processing Agreement — EduLink';
+
+type ActiveDpa = { version: string; title: string; body: string };
+const dpaRes = await fetch(`${BACKEND_ORIGIN}/admin/graphql`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ query: `query { activeDpa { version title body } }` }),
+}).then((r) => r.json()).catch(() => null);
+const dpa: ActiveDpa | null = dpaRes?.data?.activeDpa ?? null;
+const FALLBACK_PARAS = [
+  '1. EduLink memproses data pribadi siswa, orang tua/wali, dan pendidik sebagai processor atas instruksi yayasan/sekolah (controller) sesuai UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi.',
+  '2. Data yang diproses: identitas siswa/wali/guru, data akademik, presensi (termasuk suara bila fitur presensi suara diaktifkan sekolah dengan consent yang tercatat), dan data keuangan SPP.',
+  '3. EduLink menjaga isolasi tenant, masking PII pada log, retensi & purge terjadwal, dan hanya memakai sub-processor sebagaimana tercantum dalam daftar sub-processor yang dipublikasikan.',
+  '4. Insiden keamanan yang memengaruhi sekolah akan diberitahukan selambat-lambatnya 3x24 jam sejak diketahui.',
+  '5. Di akhir layanan, seluruh data tenant diekspor ke sekolah lalu dihapus dari sistem aktif sesuai jadwal retensi.',
+  'Penerimaan elektronik oleh pejabat berwenang yayasan dianggap setara tanda tangan untuk perjanjian ini sampai ditandatangani versi cetak.',
+];
+const paragraphs = dpa ? dpa.body.split(/\n/).filter((l) => l.trim().length > 0) : FALLBACK_PARAS;
+---
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+  </head>
+  <body class="bg-neutral-50 text-neutral-900">
+    <main class="mx-auto max-w-3xl px-6 py-12">
+      <h1 class="text-2xl font-bold">{dpa?.title ?? 'Data Processing Agreement'}</h1>
+      <p class="mt-2 text-sm text-neutral-500">Versi {dpa?.version ?? '1.0'} · Sesuai UU No. 27 Tahun 2022 (PDP)</p>
+      <section class="mt-6 space-y-4 text-sm leading-relaxed text-neutral-700">
+        {paragraphs.map((p) => <p>{p}</p>)}
+      </section>
+      <p class="mt-8 text-xs text-neutral-400">
+        Penerimaan dilakukan secara elektronik oleh pejabat berwenang yayasan saat aktivasi akun admin sekolah, atau melalui Pengaturan Yayasan.
+      </p>
+    </main>
+  </body>
+</html>

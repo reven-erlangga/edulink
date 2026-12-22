@@ -21,8 +21,6 @@ class Dashboard extends BaseDashboard
             return redirect(TenantResource::getUrl());
         }
 
-        parent::mount();
-
         return null;
     }
 }
