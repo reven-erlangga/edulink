@@ -50,6 +50,7 @@ export default defineConfig({
             HASH_DRIVER: 'argon2id',
             CACHE_STORE: 'array',
             SESSION_DRIVER: 'array',
+            APP_URL: 'http://127.0.0.1:4322',
           },
         },
       ],

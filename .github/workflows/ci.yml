@@ -159,6 +159,7 @@ jobs:
           HASH_DRIVER: argon2id
           CACHE_STORE: array
           SESSION_DRIVER: array
+          APP_URL: http://127.0.0.1:4322
         run: |
           composer install --no-interaction --prefer-dist
           test -f .env || cp .env.example .env
@@ -170,6 +171,12 @@ jobs:
         run: pnpm --filter @edulink/client exec playwright test
         env:
           EDULINK_BACKEND_URL: http://127.0.0.1:8100/graphql
+      - name: Upload Playwright results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: frontend/client/test-results
 
   frontend:
     runs-on: ubuntu-latest
