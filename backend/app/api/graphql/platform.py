@@ -285,6 +285,67 @@ class PlatformMutation:
         router.catalog.invalidate(tenant_id)
         return True
 
+    @strawberry.mutation
+    async def create_platform_announcement(
+        self, info: "strawberry.Info", tenant_id: str, title: str, body: str, is_pinned: bool = False
+    ) -> bool:
+        """SaaS admin → pengumuman untuk yayasan (audiens 'foundation').
+
+        Ditulis ke DB tenant tujuan: announcement + notifikasi untuk
+        owner/admin/treasurer yayasan. Author dicatat sebagai owner yayasan
+        (FK users.id di DB tenant), pengirim/audit ada di portal.
+        """
+        ctx: PlatformContext = info.context
+        ctx.protect("platform.organization.update")
+        from datetime import datetime, timezone
+
+        from sqlalchemy import text as sa_text
+
+        if not title.strip() or not body.strip():
+            raise strawberry.exceptions.GraphQLError(
+                "judul dan isi wajib diisi", extensions={"code": "BAD_REQUEST"}
+            )
+        from app.db.tenant_router import router
+        from app.domains.tenant.services.scope import pinned_session as _pinned
+
+        row = await router.catalog.get_by_id(uuid.UUID(tenant_id))
+        engine = router.acquire_by_row(row)
+        org_id = str(row.id)
+        now = datetime.now(timezone.utc)
+        async with _pinned(engine, uuid.UUID(org_id), set()) as conn:
+            author = (await conn.execute(
+                sa_text(
+                    "SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id "
+                    "WHERE ur.organization_id = CAST(:org AS uuid) AND ur.is_active = true "
+                    "AND ur.role IN ('owner','admin','treasurer') "
+                    "ORDER BY CASE ur.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END LIMIT 1"
+                ),
+                {"org": org_id},
+            )).first()
+            if author is None:
+                raise strawberry.exceptions.GraphQLError(
+                    "tidak ada admin yayasan untuk tenant ini", extensions={"code": "NOT_FOUND"}
+                )
+            await conn.execute(
+                sa_text(
+                    "INSERT INTO announcements (id, organization_id, school_id, class_id, author_id, title, body, audience, is_pinned, published_at) "
+                    "VALUES (:id, CAST(:org AS uuid), NULL, NULL, :author, :t, :b, 'foundation', :pin, :now)"
+                ),
+                {"id": str(uuid.uuid4()), "org": org_id, "author": author[0],
+                 "t": title.strip(), "b": body.strip(), "pin": is_pinned, "now": now},
+            )
+            await conn.execute(
+                sa_text(
+                    "INSERT INTO notifications (id, organization_id, school_id, user_id, title, body, category, link) "
+                    "SELECT gen_random_uuid(), CAST(:org AS uuid), NULL, ur.user_id, CAST(:t AS text), CAST(:b AS text), 'announcement', '/announcements' "
+                    "FROM user_roles ur WHERE ur.organization_id = CAST(:org AS uuid) AND ur.is_active = true "
+                    "AND ur.role IN ('owner','admin','treasurer')"
+                ),
+                {"org": org_id, "t": title.strip(), "b": body.strip()[:500]},
+            )
+            await conn.commit()
+        return True
+
 
 @strawberry.type
 class FunnelStage:

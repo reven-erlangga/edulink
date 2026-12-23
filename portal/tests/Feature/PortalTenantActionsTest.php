@@ -10,6 +10,7 @@ use App\Models\Tenancy\Tenant\Tenant;
 use App\Services\SchoolInvitations;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -180,6 +181,34 @@ class PortalTenantActionsTest extends TestCase
             'revoked_at' => null,
         ]);
         Mail::assertSentCount(2);
+    }
+
+    public function test_announce_sends_platform_announcement_to_tenant(): void
+    {
+        $this->tenant->update(['status' => Tenant::STATUS_ACTIVE]);
+
+        Http::fake([
+            '*' => Http::sequence()
+                ->push(['data' => ['platformLogin' => 'token-uji']])
+                ->push(['data' => ['createPlatformAnnouncement' => true]]),
+        ]);
+
+        $this->actingAs($this->operator);
+        Livewire::test(ListTenants::class)
+            ->callTableAction('announce', $this->tenant, data: [
+                'title' => 'Pemeliharaan Ahad',
+                'body' => 'Sistem offline 02.00–04.00',
+                'is_pinned' => true,
+            ])
+            ->assertHasNoTableActionErrors();
+
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), '/admin/graphql')
+                && str_contains($request['query'], 'createPlatformAnnouncement')
+                && $request['variables']['ti'] === 'Pemeliharaan Ahad'
+                && $request['variables']['t'] === $this->tenant->id;
+        });
+        $this->assertDatabaseHas('platform_audit_logs', ['action' => 'tenant.announcement_created']);
     }
 
     public function test_operator_limit_blocks_creation_at_max(): void

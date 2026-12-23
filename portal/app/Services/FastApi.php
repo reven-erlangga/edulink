@@ -29,6 +29,26 @@ class FastApi
         return $res->successful();
     }
 
+    /**
+     * SaaS admin → pengumuman untuk yayasan (audiens foundation di DB tenant).
+     */
+    public function createAnnouncement(string $tenantId, string $title, string $body, bool $isPinned = false): bool
+    {
+        $token = $this->loginToken();
+        if ($token === null) {
+            return false;
+        }
+
+        $res = Http::withToken($token)
+            ->timeout(8)
+            ->post((string) config('portal.fastapi_url').'/admin/graphql', [
+                'query' => 'mutation($t: String!, $ti: String!, $b: String!, $p: Boolean!) { createPlatformAnnouncement(tenantId: $t, title: $ti, body: $b, isPinned: $p) }',
+                'variables' => ['t' => $tenantId, 'ti' => $title, 'b' => $body, 'p' => $isPinned],
+            ]);
+
+        return $res->successful() && $res->json('data.createPlatformAnnouncement') === true;
+    }
+
     private function loginToken(): ?string
     {
         $res = Http::timeout(8)->post(

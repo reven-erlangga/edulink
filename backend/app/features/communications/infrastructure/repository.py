@@ -8,10 +8,70 @@ from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 
-def _audience_role_filter(audience: str) -> str:
-    audience_norm = (audience or "all").strip().lower()
-    return "ur.role IN ('student','parent','teacher')" if audience_norm == "all" else (
-        "ur.role = 'parent'" if audience_norm == "parent" else "ur.role = 'teacher'"
+def _recipient_ids_sql(audience: str) -> str:
+    """Query penerima notifikasi per audiens hierarki (satu kolom: user_id).
+
+    foundation    → owner/admin/treasurer yayasan (level org)
+    school_admin  → principal + admin per-sekolah
+    staff         → guru/staf sekolah terkait
+    student       → siswa sekolah/kelas terkait (punya akun)
+    parent        → wali dari siswa tsb
+    teacher       → guru sekolah terkait (legacy)
+    all           → semua pengguna aktif dalam cakupan sekolah (atau org)
+    Parameter: :org, :sc (school_id nullable), :cid (class_id nullable).
+    """
+    aud = (audience or "all").strip().lower()
+    school_of_student = (
+        "(CAST(:sc AS uuid) IS NULL OR st.current_school_id = CAST(:sc AS uuid))"
+    )
+    class_of_student = (
+        "(CAST(:cid AS uuid) IS NULL OR EXISTS (SELECT 1 FROM enrollments e "
+        "WHERE e.student_id = st.id AND e.class_id = CAST(:cid AS uuid) AND e.status = 'active'))"
+    )
+    if aud == "foundation":
+        return (
+            "SELECT DISTINCT ur.user_id AS user_id FROM user_roles ur "
+            "WHERE ur.organization_id = CAST(:org AS uuid) AND ur.is_active = true "
+            "AND ur.role IN ('owner','admin','treasurer')"
+        )
+    if aud == "school_admin":
+        return (
+            "SELECT DISTINCT ur.user_id AS user_id FROM user_roles ur "
+            "WHERE ur.organization_id = CAST(:org AS uuid) AND ur.is_active = true "
+            "AND (ur.role = 'principal' OR (ur.role = 'admin' AND ur.school_id IS NOT NULL)) "
+            "AND (CAST(:sc AS uuid) IS NULL OR ur.school_id = CAST(:sc AS uuid))"
+        )
+    if aud == "staff":
+        return (
+            "SELECT DISTINCT ur.user_id AS user_id FROM user_roles ur "
+            "WHERE ur.organization_id = CAST(:org AS uuid) AND ur.is_active = true "
+            "AND CAST(:sc AS uuid) IS NOT NULL AND ur.school_id = CAST(:sc AS uuid) "
+            "AND ur.role IN ('teacher','staff','finance','librarian','it','principal')"
+        )
+    if aud == "student":
+        return (
+            "SELECT DISTINCT st.user_id AS user_id FROM students st "
+            f"WHERE st.organization_id = CAST(:org AS uuid) AND st.deleted_at IS NULL "
+            f"AND st.user_id IS NOT NULL AND {school_of_student} AND {class_of_student}"
+        )
+    if aud == "parent":
+        return (
+            "SELECT DISTINCT g.user_id AS user_id FROM guardians g "
+            "JOIN student_guardians sg ON sg.guardian_id = g.id "
+            "JOIN students st ON st.id = sg.student_id "
+            f"WHERE g.organization_id = CAST(:org AS uuid) AND g.user_id IS NOT NULL "
+            f"AND {school_of_student} AND {class_of_student}"
+        )
+    if aud == "teacher":
+        return (
+            "SELECT DISTINCT ur.user_id AS user_id FROM user_roles ur "
+            "WHERE ur.organization_id = CAST(:org AS uuid) AND ur.is_active = true AND ur.role = 'teacher' "
+            "AND (CAST(:sc AS uuid) IS NULL OR ur.school_id = CAST(:sc AS uuid))"
+        )
+    return (
+        "SELECT DISTINCT ur.user_id AS user_id FROM user_roles ur "
+        "WHERE ur.organization_id = CAST(:org AS uuid) AND ur.is_active = true "
+        "AND (CAST(:sc AS uuid) IS NULL OR ur.school_id IS NULL OR ur.school_id = CAST(:sc AS uuid))"
     )
 
 
@@ -88,7 +148,7 @@ async def search_subjects(conn: AsyncConnection, term: str) -> list[Any]:
 async def fetch_announcements(conn: AsyncConnection) -> list[Any]:
     rows = (await conn.execute(
         sa_text(
-            "SELECT id, title, body, audience, is_pinned, published_at "
+            "SELECT id, title, body, audience, is_pinned, published_at, school_id, class_id "
             "FROM announcements ORDER BY is_pinned DESC, published_at DESC LIMIT 50"
         )
     )).all()
@@ -304,16 +364,18 @@ async def mark_all_notifications_read(conn: AsyncConnection, user_id: str) -> No
 async def insert_announcement(
     conn: AsyncConnection, announcement_id: str, organization_id: str, school_id: str | None,
     user_id: str, title: str, body: str, audience: str, is_pinned: bool, now: datetime,
+    class_id: str | None = None,
 ) -> None:
     await conn.execute(
         sa_text(
-            "INSERT INTO announcements (id, organization_id, school_id, author_id, title, body, audience, is_pinned, published_at) "
-            "VALUES (:id, :org, :sc, :u, :t, :b, :aud, :pin, :now)"
+            "INSERT INTO announcements (id, organization_id, school_id, class_id, author_id, title, body, audience, is_pinned, published_at) "
+            "VALUES (:id, :org, :sc, :cid, :u, :t, :b, :aud, :pin, :now)"
         ),
         {
             "id": str(announcement_id),
             "org": str(organization_id),
             "sc": str(school_id) if school_id else None,
+            "cid": str(class_id) if class_id else None,
             "u": str(user_id),
             "t": title,
             "b": body,
@@ -325,33 +387,60 @@ async def insert_announcement(
 
 
 async def insert_announcement_notifications(
-    conn: AsyncConnection, organization_id: str, school_id: str | None, title: str, body: str, audience: str
-) -> None:
-    aud_sql = _audience_role_filter(audience)
-    await conn.execute(
-        sa_text(
-            "INSERT INTO notifications (id, organization_id, school_id, user_id, title, body, category, link) "
-            "SELECT DISTINCT gen_random_uuid(), CAST(:org AS uuid), CAST(:sc AS uuid), ur.user_id, CAST(:t AS text), CAST(:b AS text), 'announcement', '/announcements' "
-            "FROM user_roles ur WHERE ur.organization_id = CAST(:org AS uuid) AND ur.is_active = true AND " + aud_sql
-        ),
-        {"org": str(organization_id), "sc": str(school_id) if school_id else None,
-         "t": title, "b": body},
-    )
-
-
-async def fetch_announcement_push_subscriptions(
-    conn: AsyncConnection, organization_id: str, audience: str
-) -> list[dict[str, Any]]:
-    aud_sql = _audience_role_filter(audience)
+    conn: AsyncConnection, organization_id: str, school_id: str | None, title: str, body: str, audience: str,
+    class_id: str | None = None,
+) -> list[str]:
+    """Buat notifikasi untuk semua penerima audiens; kembalikan user_id penerima."""
+    recip_sql = _recipient_ids_sql(audience)
     rows = (await conn.execute(
         sa_text(
-            "SELECT DISTINCT ps.endpoint, ps.p256dh, ps.auth FROM push_subscriptions ps "
-            "JOIN user_roles ur ON ur.user_id = ps.user_id "
-            "WHERE ur.organization_id = CAST(:org AS uuid) AND ur.is_active = true AND " + aud_sql
+            "INSERT INTO notifications (id, organization_id, school_id, user_id, title, body, category, link) "
+            "SELECT gen_random_uuid(), CAST(:org AS uuid), CAST(:sc AS uuid), user_id, CAST(:t AS text), CAST(:b AS text), 'announcement', '/announcements' "
+            f"FROM ({recip_sql}) AS rcpts RETURNING user_id"
         ),
-        {"org": str(organization_id)},
-    )).mappings().all()
-    return [dict(r) for r in rows]
+        {"org": str(organization_id), "sc": str(school_id) if school_id else None,
+         "cid": str(class_id) if class_id else None, "t": title, "b": body},
+    )).all()
+    return [str(r[0]) for r in rows if r[0]]
+
+
+async def fetch_class_school_id(conn: AsyncConnection, class_id: str) -> Any:
+    return (await conn.execute(
+        sa_text("SELECT school_id FROM classes WHERE id = :c"), {"c": str(class_id)},
+    )).scalar()
+
+
+async def fetch_teacher_class_ids(conn: AsyncConnection, user_id: str) -> list[Any]:
+    rows = (await conn.execute(
+        sa_text(
+            "SELECT DISTINCT c.id FROM classes c "
+            "LEFT JOIN class_subjects cs ON cs.class_id = c.id "
+            "WHERE c.homeroom_teacher_id = :u OR cs.teacher_id = :u"
+        ),
+        {"u": str(user_id)},
+    )).all()
+    return list(rows)
+
+
+async def fetch_student_class_ids(conn: AsyncConnection, student_id: str) -> list[Any]:
+    rows = (await conn.execute(
+        sa_text("SELECT class_id FROM enrollments WHERE student_id = :s AND status = 'active'"),
+        {"s": str(student_id)},
+    )).all()
+    return list(rows)
+
+
+async def fetch_children_class_ids(conn: AsyncConnection, user_id: str) -> list[Any]:
+    rows = (await conn.execute(
+        sa_text(
+            "SELECT DISTINCT e.class_id FROM guardians g "
+            "JOIN student_guardians sg ON sg.guardian_id = g.id "
+            "JOIN enrollments e ON e.student_id = sg.student_id AND e.status = 'active' "
+            "WHERE g.user_id = :u"
+        ),
+        {"u": str(user_id)},
+    )).all()
+    return list(rows)
 
 
 async def insert_chat_message(

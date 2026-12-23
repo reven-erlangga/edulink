@@ -2,6 +2,7 @@
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
+import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
@@ -12,24 +13,88 @@ const USER = { name: 'Admin Sekolah', role: 'Admin Sekolah' };
 const locale = Astro.locals.locale ?? 'id';
 const STR = pageStrings(locale, 'announcements-index');
 
-const Q = `query { announcements { id title body audience isPinned publishedAt } }`;
-const res = await gql<{ announcements?: any[] }>(Q, undefined, accessToken ?? undefined);
+const Q = `query {
+  me { roles { role } }
+  schools { id name }
+  classes { id name }
+  announcements { id title body audience isPinned publishedAt schoolId classId }
+}`;
+const res = await gql<{ me?: any; schools?: any[]; classes?: any[]; announcements?: any[] }>(Q, undefined, accessToken ?? undefined);
 if (!res.data && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
   return Astro.redirect('/auth/login');
 }
 const items = res.data?.announcements ?? [];
+const roleNames = new Set<string>((res.data?.me?.roles ?? []).map((r: any) => r.role));
+const isOrg = roleNames.has('owner') || roleNames.has('admin') || roleNames.has('treasurer');
+const isPrincipal = roleNames.has('principal');
+const isTeacher = roleNames.has('teacher');
+
+// Hierarki audiens mengikuti peran (backend tetap menegakkan guard-nya).
+const audienceOptions = [
+  ...(isOrg ? [{ value: 'school_admin', label: STR.audSchoolAdmin }] : []),
+  ...(isOrg || isPrincipal ? [{ value: 'staff', label: STR.audStaff }] : []),
+  ...(isOrg || isPrincipal || isTeacher ? [{ value: 'student', label: STR.audStudent }, { value: 'parent', label: STR.audParent }] : []),
+  ...(isOrg || isPrincipal ? [{ value: 'all', label: STR.audAll }] : []),
+];
+const canCreate = audienceOptions.length > 0;
+const schoolOptions = [{ value: '', label: STR.allSchools }, ...((res.data?.schools ?? []) as any[]).map((s: any) => ({ value: String(s.id), label: s.name }))];
+
+// Guru: kelas yang diajar diambil dari ruang chat kelasnya.
+let classOptions = [{ value: '', label: STR.allClasses }, ...((res.data?.classes ?? []) as any[]).map((c: any) => ({ value: String(c.id), label: c.name }))];
+if (isTeacher && !isOrg && !isPrincipal) {
+  const rooms = await gql<{ classChatRooms?: any[] }>(`query { classChatRooms { classId className } }`, undefined, accessToken ?? undefined);
+  const seen = new Map<string, string>();
+  for (const r of rooms.data?.classChatRooms ?? []) seen.set(String(r.classId), r.className);
+  classOptions = [...seen.entries()].map(([value, label]) => ({ value, label }));
+}
+const created = Astro.url.searchParams.get('created') ?? '';
+const createErr = Astro.url.searchParams.get('error') ?? '';
+const audienceLabelOf = (a: string) => ({
+  foundation: STR.audFoundation, school_admin: STR.audSchoolAdmin, staff: STR.audStaff,
+  student: STR.audStudent, parent: STR.audParent, teacher: STR.audTeacher, all: STR.audAll,
+} as Record<string, string>)[a] ?? a;
 ---
 
 <DashboardShell title={STR.shellTitle} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/announcements" navSections={nav.sections} mobileNav={nav.mobile} user={USER}>
   <div class="mx-auto w-full max-w-5xl px-4 py-4 md:px-6 md:py-6">
     <PageHeader title={STR.title} crumbs={[{ label: STR.dashboard, href: '/' }, { label: STR.shellTitle }]} />
+    {created && <p role="status" class="mt-3 text-sm text-emerald-600">{STR.createdMsg}</p>}
+    {createErr && <p role="alert" class="mt-3 text-sm text-danger-600">{createErr}</p>}
+
+    {canCreate && (
+      <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
+        <h2 class="text-sm font-bold">{STR.createTitle}</h2>
+        <form method="POST" action="/api/announcements/create" class="mt-3 grid gap-3 sm:grid-cols-2">
+          <label class="text-sm">
+            <span class="text-neutral-700 font-medium">{STR.titleLabel} *</span>
+            <input name="title" required maxlength="200" placeholder={STR.titleLabel} class="field-control mt-1 w-full" />
+          </label>
+          <SelectMenu label={STR.audienceLabel} name="audience" options={audienceOptions} value={audienceOptions[0]?.value} placeholder={STR.audienceLabel} client:visible />
+          <label class="text-sm sm:col-span-2">
+            <span class="text-neutral-700 font-medium">{STR.bodyLabel} *</span>
+            <textarea name="body" required rows="4" placeholder={STR.bodyLabel} class="field-control mt-1 w-full"></textarea>
+          </label>
+          {(isOrg || isPrincipal) && (
+            <SelectMenu label={STR.schoolLabel} name="schoolId" options={schoolOptions} placeholder={STR.allSchools} client:visible />
+          )}
+          <SelectMenu label={STR.classLabel} name="classId" options={classOptions} placeholder={STR.allClasses} client:visible />
+          <label class="flex items-center gap-2 text-sm text-neutral-700">
+            <input type="checkbox" name="isPinned" value="true" class="size-4 accent-brand-600" />
+            {STR.pinnedLabel}
+          </label>
+          <div class="flex justify-end sm:col-span-2">
+            <button type="submit" class="btn-primary">{STR.publishButton}</button>
+          </div>
+        </form>
+      </section>
+    )}
 
     <section class="mt-4 space-y-3">
       {items.map((a: any) => (
         <article class="rounded-xl border border-neutral-200 bg-neutral-0 p-5">
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-base font-bold text-neutral-900">{a.title}</h2>
-            <span class="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-600">{a.audience}</span>
+            <span class="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-600">{a.isPinned ? '📌 ' : ''}{audienceLabelOf(a.audience)}</span>
           </div>
           <p class="mt-2 whitespace-pre-line text-sm text-neutral-700">{a.body}</p>
           <p class="mt-3 text-xs text-neutral-400">{STR.publishedAt}: {a.publishedAt}</p>

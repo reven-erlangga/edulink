@@ -60,6 +60,21 @@ test('MVP 4: pengumuman dan notifikasi in-app', async ({ page }) => {
   await visit(page, '/notifications', /Notifikasi/);
 });
 
+test('MVP 6: yayasan membuat pengumuman dari UI (audiens admin sekolah)', async ({ page }) => {
+  await loginOwner(page);
+  await page.goto('/announcements');
+  await expect(page.getByRole('heading').first()).toContainText(/Pengumuman/);
+
+  const title = `E2E Pengumuman ${Date.now()}`;
+  await page.getByLabel(/Judul/).first().fill(title);
+  await page.getByLabel(/Isi pengumuman/).fill('Isi pengumuman e2e dari yayasan.');
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Terbitkan' }).click();
+  await page.waitForURL(/created=1/, { timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
+  await page.waitForTimeout(700);
+});
+
 test('MVP 5: wali murid melihat presensi, nilai, dan tugas anaknya', async ({ page, request }) => {
   // Wali nyata diarahkan middleware client ke app education (:4324, surface
   // PWA siswa/wali terpisah — di luar webServer e2e ini). Maka di sini:

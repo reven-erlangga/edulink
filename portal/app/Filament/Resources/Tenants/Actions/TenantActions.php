@@ -11,8 +11,10 @@ use App\Services\FastApi;
 use App\Services\SchoolInvitations;
 use App\Services\TemporalRegistration;
 use App\Services\TenantBilling;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextareaField;
 use Bjanczak\FilamentFlexFields\Filament\Forms\Components\FlexTextInput;
 use Bjanczak\FilamentFlexFields\Filament\Forms\Components\SelectField;
+use Bjanczak\FilamentFlexFields\Filament\Forms\Components\SwitchField;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Model;
@@ -237,6 +239,57 @@ class TenantActions
 
                     app(FastApi::class)->invalidateTenantCache($record->id);
                     Notification::make()->title("Paket tenant berhasil diubah menjadi {$newPlan->name}")->success()->send();
+                }),
+
+            // pengumuman SaaS → yayasan (audiens foundation di DB tenant)
+            Action::make('announce')
+                ->label('Kirim Pengumuman')
+                ->icon('heroicon-o-megaphone')
+                ->color('primary')
+                ->visible(fn (Tenant $record) => $record->status === Tenant::STATUS_ACTIVE)
+                ->form([
+                    FlexTextInput::make('title')
+                        ->label('Judul pengumuman')
+                        ->required()
+                        ->maxLength(200),
+                    FlexTextareaField::make('body')
+                        ->label('Isi pengumuman')
+                        ->required()
+                        ->rows(5),
+                    SwitchField::make('is_pinned')
+                        ->label('Sematkan di atas'),
+                ])
+                ->action(function (Tenant $record, array $data) {
+                    $ok = app(FastApi::class)->createAnnouncement(
+                        $record->id,
+                        $data['title'],
+                        $data['body'],
+                        (bool) ($data['is_pinned'] ?? false),
+                    );
+
+                    if (! $ok) {
+                        Notification::make()
+                            ->title('Pengumuman gagal terkirim — FastAPI tidak terjangkau')
+                            ->danger()
+                            ->send();
+
+                        return;
+                    }
+
+                    AuditLog::query()->create([
+                        'id' => (string) Str::uuid(),
+                        'actor_platform_user_id' => auth()->id(),
+                        'action' => 'tenant.announcement_created',
+                        'target_type' => 'tenant',
+                        'target_id' => $record->id,
+                        'payload' => json_encode(['title' => $data['title']]),
+                        'created_at' => now(),
+                    ]);
+
+                    Notification::make()
+                        ->title('Pengumuman terkirim ke admin yayasan')
+                        ->success()
+                        ->send();
                 }),
         ];
     }

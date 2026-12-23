@@ -98,19 +98,59 @@ class CommunicationsQuery:
         access = await ctx.authenticate()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await repository.fetch_announcements(conn)
-        # Audience adalah batasan privasi: pengumuman hanya tampil untuk
-        # audiensnya (+ 'all'); staf pengelola melihat semuanya.
-        roles = set(access.roles)
-        staffish = {"principal", "finance", "librarian", "staff", "it"}
-        if not (access.has_org_role or roles & staffish):
-            allowed_audiences = {"all"}
-            if "teacher" in roles:
-                allowed_audiences.add("teacher")
-            if "student" in roles:
-                allowed_audiences.add("student")
-            if "parent" in roles:
-                allowed_audiences.add("parent")
-            rows = [r for r in rows if r[3] in allowed_audiences]
+            # Audience adalah batasan privasi + hierarki: tiap level hanya
+            # melihat audiensnya ke bawah (+ 'all'); org-level melihat semua.
+            roles = set(access.roles)
+            org_level = access.has_org_role
+
+            teacher_classes: set[str] = set()
+            student_classes: set[str] = set()
+            children_classes: set[str] = set()
+            if not org_level and any(r[7] is not None for r in rows):
+                if "teacher" in roles:
+                    teacher_classes = {
+                        str(r[0]) for r in await repository.fetch_teacher_class_ids(conn, str(access.user_id))
+                    }
+                if "student" in roles:
+                    sid = await repository.fetch_student_id_by_user_id(conn, str(access.user_id))
+                    if sid:
+                        student_classes = {
+                            str(r[0]) for r in await repository.fetch_student_class_ids(conn, str(sid))
+                        }
+                if "parent" in roles:
+                    children_classes = {
+                        str(r[0]) for r in await repository.fetch_children_class_ids(conn, str(access.user_id))
+                    }
+
+        def _visible(r: Any) -> bool:
+            aud = str(r[3]).lower()
+            if not org_level:
+                allowed = {"all"}
+                if roles & {"principal", "admin"}:
+                    allowed |= {"school_admin", "staff", "student", "parent"}
+                if "teacher" in roles:
+                    allowed |= {"staff", "teacher", "student", "parent"}
+                if roles & {"finance", "librarian", "staff", "it"}:
+                    allowed |= {"staff"}
+                if "student" in roles:
+                    allowed.add("student")
+                if "parent" in roles:
+                    allowed.add("parent")
+                if aud not in allowed:
+                    return False
+                if r[6] is not None and uuid.UUID(str(r[6])) not in access.accessible_schools:
+                    return False
+                if r[7] is not None:
+                    cid = str(r[7])
+                    if aud == "student" and "student" in roles and cid not in student_classes:
+                        return False
+                    if aud == "parent" and "parent" in roles and cid not in children_classes:
+                        return False
+                    if aud in {"student", "parent"} and "teacher" in roles and cid not in teacher_classes:
+                        return False
+            return True
+
+        rows = [r for r in rows if _visible(r)]
         return [
             AnnouncementGql(
                 id=strawberry.ID(str(r[0])),
@@ -119,6 +159,8 @@ class CommunicationsQuery:
                 audience=r[3],
                 is_pinned=bool(r[4]),
                 published_at=r[5].isoformat(),
+                school_id=strawberry.ID(str(r[6])) if r[6] else None,
+                class_id=strawberry.ID(str(r[7])) if r[7] else None,
             )
             for r in rows
         ]
@@ -284,37 +326,100 @@ class CommunicationsMutation:
         body: str,
         audience: str = "all",
         school_id: strawberry.ID | None = None,
+        class_id: strawberry.ID | None = None,
         is_pinned: bool = False,
     ) -> AnnouncementGql:
+        """Buat pengumuman dengan hierarki audiens ke bawah:
+
+        - Yayasan (org owner/admin/treasurer) → school_admin/staff/student/parent/all
+        - Admin sekolah (principal) → staff/student/parent/all dalam sekolahnya
+        - Guru → student/parent khusus kelas yang diajar (class_id wajib)
+        Audiens 'foundation' hanya dibuat SaaS admin via platform mutation.
+        """
         ctx = info.context
         access = await ctx.authenticate()
-        aid = uuid.uuid4()
-        now = datetime.now(timezone.utc)
+        aud = (audience or "all").strip().lower()
+        known = {"foundation", "school_admin", "staff", "student", "parent", "teacher", "all"}
+        if aud not in known:
+            raise GraphQLError("audience tidak dikenal", extensions={"code": "BAD_REQUEST"})
+        if not title.strip() or not body.strip():
+            raise GraphQLError("judul dan isi wajib diisi", extensions={"code": "BAD_REQUEST"})
+
+        roles = set(access.roles)
+        org_level = access.has_org_role
+        is_principal = "principal" in roles
+        is_teacher = "teacher" in roles
+        target_school: str | None = str(school_id) if school_id else None
+        target_class: str | None = str(class_id) if class_id else None
+
+        def _forbidden(msg: str) -> GraphQLError:
+            return GraphQLError(msg, extensions={"code": "FORBIDDEN"})
+
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
+            # Validasi kelas (bila diberikan) + turunkan sekolahnya.
+            if target_class:
+                class_school = await repository.fetch_class_school_id(conn, target_class)
+                if class_school is None:
+                    raise GraphQLError("kelas tidak ditemukan", extensions={"code": "NOT_FOUND"})
+                if target_school and str(class_school) != target_school:
+                    raise GraphQLError("kelas tidak berada di sekolah tersebut", extensions={"code": "BAD_REQUEST"})
+                target_school = str(class_school)
+
+            if org_level:
+                if aud == "foundation":
+                    raise _forbidden("audiens foundation hanya dari admin SaaS")
+                if target_school and uuid.UUID(target_school) not in access.accessible_schools:
+                    raise _forbidden("sekolah di luar cakupan yayasan")
+            elif is_principal:
+                if aud not in {"staff", "student", "parent", "all"}:
+                    raise _forbidden("admin sekolah hanya mengumumkan ke staf/siswa/orang tua")
+                if target_school:
+                    if uuid.UUID(target_school) not in access.accessible_schools:
+                        raise _forbidden("sekolah di luar cakupan Anda")
+                elif len(access.accessible_schools) == 1:
+                    target_school = str(next(iter(access.accessible_schools)))
+                elif aud == "staff":
+                    raise GraphQLError("sekolah wajib dipilih untuk audiens staff", extensions={"code": "BAD_REQUEST"})
+            elif is_teacher:
+                if aud not in {"student", "parent"}:
+                    raise _forbidden("guru hanya mengumumkan ke siswa/orang tua kelasnya")
+                if not target_class:
+                    raise GraphQLError("kelas wajib dipilih untuk pengumuman guru", extensions={"code": "BAD_REQUEST"})
+                if not await repository.exists_teacher_for_class(conn, str(access.user_id), target_class):
+                    raise _forbidden("kelas bukan kelas yang Anda ajar")
+            else:
+                raise _forbidden("peran Anda tidak dapat membuat pengumuman")
+
+            if aud == "staff" and not target_school:
+                raise GraphQLError("sekolah wajib dipilih untuk audiens staff", extensions={"code": "BAD_REQUEST"})
+
+            aid = uuid.uuid4()
+            now = datetime.now(timezone.utc)
             await repository.insert_announcement(
-                conn, str(aid), str(access.organization_id), str(school_id) if school_id else None,
-                str(access.user_id), title, body, audience, is_pinned, now,
+                conn, str(aid), str(access.organization_id), target_school,
+                str(access.user_id), title.strip(), body.strip(), aud, is_pinned, now,
+                class_id=target_class,
             )
             push_subs: list[dict[str, Any]] = []
             try:
-                await repository.insert_announcement_notifications(
-                    conn, str(access.organization_id), str(school_id) if school_id else None,
-                    title, body[:500], audience,
+                recipient_ids = await repository.insert_announcement_notifications(
+                    conn, str(access.organization_id), target_school,
+                    title.strip(), body.strip()[:500], aud, class_id=target_class,
                 )
-                push_subs = await repository.fetch_announcement_push_subscriptions(
-                    conn, str(access.organization_id), audience,
-                )
+                push_subs = await repository.fetch_push_subscriptions_for_users(conn, recipient_ids)
             except Exception:
-                pass
+                push_subs = []
             await conn.commit()
-        schedule_push(push_subs, f"Pengumuman: {title}", body, "/notifications")
+        schedule_push(push_subs, f"Pengumuman: {title.strip()}", body.strip(), "/notifications")
         return AnnouncementGql(
             id=strawberry.ID(str(aid)),
-            title=title,
-            body=body,
-            audience=audience,
+            title=title.strip(),
+            body=body.strip(),
+            audience=aud,
             is_pinned=is_pinned,
             published_at=now.isoformat(),
+            school_id=strawberry.ID(target_school) if target_school else None,
+            class_id=strawberry.ID(target_class) if target_class else None,
         )
     @strawberry.mutation
     async def send_class_chat_message(

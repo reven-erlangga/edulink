@@ -41,6 +41,8 @@ class AnnouncementGql:
     audience: str
     is_pinned: bool
     published_at: str
+    school_id: strawberry.ID | None = None
+    class_id: strawberry.ID | None = None
 
 
 @strawberry.type
