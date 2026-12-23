@@ -1405,5 +1405,12 @@
   "page.settings-consent.detailTitle": "Consent Detail",
   "page.settings-consent.detailAction": "View consent detail",
   "page.settings-consent.closeDetail": "Close detail",
-  "page.settings-consent.status": "Status"
+  "page.settings-consent.status": "Status",
+  "page.subjects-index.colCode": "Code",
+  "page.subjects-index.colName": "Name",
+  "page.subjects-index.colStatus": "Status",
+  "page.subjects-index.statusActive": "Active",
+  "page.subjects-index.statusArchived": "Archived",
+  "page.subjects-index.searchPlaceholder": "Search subject…",
+  "page.finance-receipts-id.backToBill": "Back to bill"
 }

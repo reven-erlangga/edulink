@@ -42,10 +42,23 @@
     format?: 'currency';
   }
 
-  export type DataRow = Record<string, string | number | undefined> & {
+  export interface DataRowActionForm {
+    action: string;
+    label: string;
+    fields: Record<string, string>;
+    tone?: 'brand' | 'danger';
+  }
+
+  export type DataRow = {
     id: string;
     /** Tautan detail baris (dibuat di server/frontmatter). */
     href?: string;
+    /**
+     * Tombol aksi POST per baris (mis. Arsipkan/Aktifkan/Hapus) — dirender
+     * sebagai form native dengan hidden fields, di kolom Aksi.
+     */
+    actionForm?: DataRowActionForm;
+    [key: string]: string | number | undefined | DataRowActionForm;
   };
 
   type BadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'brand';
@@ -193,7 +206,7 @@
   });
 
   function exportCsv() {
-    const esc = (v: string | number | undefined) => {
+    const esc = (v: unknown) => {
       const s = String(v ?? '');
       return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
     };
@@ -373,7 +386,7 @@
                 {/if}
               </th>
             {/each}
-            {#if hasLinks}
+            {#if hasLinks || rows.some((r) => r.actionForm)}
               <th scope="col">
                 <span class="sr-only">Aksi</span>
               </th>
@@ -418,9 +431,22 @@
                   {/if}
                 </td>
               {/each}
-              {#if hasLinks}
+              {#if hasLinks || row.actionForm}
                 <td class="px-2 py-2.5 text-right">
-                  {#if row.href}
+                  {#if row.actionForm}
+                    <form method="POST" action={row.actionForm.action} class="inline">
+                      {#each Object.entries(row.actionForm.fields) as [k, v] (k)}
+                        <input type="hidden" name={k} value={v} />
+                      {/each}
+                      <button
+                        type="submit"
+                        class={[
+                          'text-xs font-medium hover:underline',
+                          row.actionForm.tone === 'danger' ? 'text-danger-600' : 'text-brand-600',
+                        ]}
+                      >{row.actionForm.label}</button>
+                    </form>
+                  {:else if row.href}
                     <a
                       href={row.href}
                       aria-label={`Detail ${cellText(row, columns[0]!.key)}`}
@@ -445,7 +471,7 @@
                   {totals.some((t) => t.key === col.key) ? totalOf(col.key) : ''}
                 </td>
               {/each}
-              {#if hasLinks}<td></td>{/if}
+              {#if hasLinks || rows.some((r) => r.actionForm)}<td></td>{/if}
             </tr>
           </tfoot>
         {/if}
@@ -494,6 +520,20 @@
                     .join(' · ')}
                 </span>
               </span>
+              {#if row.actionForm}
+                <form method="POST" action={row.actionForm.action} class="shrink-0">
+                  {#each Object.entries(row.actionForm.fields) as [k, v] (k)}
+                    <input type="hidden" name={k} value={v} />
+                  {/each}
+                  <button
+                    type="submit"
+                    class={[
+                      'text-xs font-medium hover:underline',
+                      row.actionForm.tone === 'danger' ? 'text-danger-600' : 'text-brand-600',
+                    ]}
+                  >{row.actionForm.label}</button>
+                </form>
+              {/if}
             </div>
           {/if}
         </li>

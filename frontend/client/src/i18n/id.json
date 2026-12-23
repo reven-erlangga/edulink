@@ -1405,5 +1405,12 @@
   "page.settings-consent.detailTitle": "Detail Consent",
   "page.settings-consent.detailAction": "Lihat detail consent",
   "page.settings-consent.closeDetail": "Tutup detail",
-  "page.settings-consent.status": "Status"
+  "page.settings-consent.status": "Status",
+  "page.subjects-index.colCode": "Kode",
+  "page.subjects-index.colName": "Nama",
+  "page.subjects-index.colStatus": "Status",
+  "page.subjects-index.statusActive": "Aktif",
+  "page.subjects-index.statusArchived": "Arsip",
+  "page.subjects-index.searchPlaceholder": "Cari mata pelajaran…",
+  "page.finance-receipts-id.backToBill": "Kembali ke tagihan"
 }

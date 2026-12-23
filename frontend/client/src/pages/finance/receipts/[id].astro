@@ -32,9 +32,15 @@ const fmtRp = (n: number) => `Rp ${Number(n || 0).toLocaleString('en-US')}`;
   main { max-width: 640px; margin: 2rem auto; padding: 2rem; border: 1px solid #ddd; border-radius: 12px; }
   table { width: 100%; font-size: 14px; border-collapse: collapse; }
   td { padding: 6px 0; border-bottom: 1px solid #eee; }
-  @media print { button { display: none; } main { border: none; margin: 0; } }
+  .topbar { max-width: 640px; margin: 1rem auto 0; display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+  .topbar a { color: #2563eb; text-decoration: none; }
+  @media print { button, .topbar { display: none; } main { border: none; margin: 0; } }
 </style></head>
 <body>
+<nav class="topbar">
+  <span><strong>EduLink</strong> · {orgName}</span>
+  <span><a href={`/finance/bills/${pay.studentBillId}`}>← {STR.backToBill}</a> · <a href="/finance">Keuangan</a></span>
+</nav>
 <main>
   <h1>{orgName}</h1>
   <p>{STR.paymentReceipt} · {pay.id.slice(0, 8)} · {STR.statusWord}: <strong>{pay.status}</strong></p>
