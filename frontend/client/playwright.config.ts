@@ -58,6 +58,8 @@ export default defineConfig({
             CACHE_STORE: 'array',
             SESSION_DRIVER: 'file',
             APP_URL: 'http://127.0.0.1:4322',
+            no_proxy: 'localhost,127.0.0.1',
+            NO_PROXY: 'localhost,127.0.0.1',
           },
         },
       ],

@@ -20,6 +20,7 @@ class FastApi
         }
 
         $res = Http::withToken($token)
+            ->withOptions(['proxy' => ['http' => '', 'https' => '', 'no' => ['localhost', '127.0.0.1']]])
             ->timeout(8)
             ->post((string) config('portal.fastapi_url').'/admin/graphql', [
                 'query' => 'mutation($t: ID!) { tenantCacheInvalidate(tenantId: $t) }',
@@ -40,6 +41,7 @@ class FastApi
         }
 
         $res = Http::withToken($token)
+            ->withOptions(['proxy' => ['http' => '', 'https' => '', 'no' => ['localhost', '127.0.0.1']]])
             ->timeout(8)
             ->post((string) config('portal.fastapi_url').'/admin/graphql', [
                 'query' => 'mutation($t: String!, $ti: String!, $b: String!, $p: Boolean!) { createPlatformAnnouncement(tenantId: $t, title: $ti, body: $b, isPinned: $p) }',
@@ -51,7 +53,8 @@ class FastApi
 
     private function loginToken(): ?string
     {
-        $res = Http::timeout(8)->post(
+        $res = Http::withOptions(['proxy' => ['http' => '', 'https' => '', 'no' => ['localhost', '127.0.0.1']]])
+            ->timeout(8)->post(
             (string) config('portal.fastapi_url').'/admin/graphql',
             [
                 'query' => 'mutation($e: String!, $p: String!) { platformLogin(email: $e, password: $p) }',
