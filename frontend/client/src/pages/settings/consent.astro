@@ -3,7 +3,7 @@ import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
 import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
-import Icon from '@edulink/ui/icons/Icon.svelte';
+import DataTable from '@edulink/ui/organisms/data-table/DataTable.svelte';
 import { fetchMe, shellDataFor } from '@/lib/me';
 import { gql, AT_COOKIE } from '@/lib/gql/server';
 
@@ -15,13 +15,15 @@ if (!accessToken) return Astro.redirect('/auth/login');
 
 const shell = shellDataFor(await fetchMe(accessToken));
 const wantedSchoolId = Astro.url.searchParams.get('schoolId') ?? '';
+const detailId = Astro.url.searchParams.get('detail') ?? '';
 
 const schoolsRes = await gql<{ schools: Array<{ id: string; name: string; code: string }> }>(
   `query { schools { id name code } }`, undefined, accessToken,
 );
 const schools = schoolsRes.data?.schools ?? [];
 // Data selalu per sekolah terpilih (tanpa opsi "semua sekolah"); default sekolah pertama.
-const selectedSchoolId = schools.some((s) => s.id === wantedSchoolId) ? wantedSchoolId : (schools[0]?.id ?? '');
+// Pada mode detail (?detail=<schoolId>) sekolah itu yang dimuat.
+const selectedSchoolId = [detailId, wantedSchoolId].find((id) => id && schools.some((s) => s.id === id)) ?? schools[0]?.id ?? '';
 
 type ConsentRecord = {
   id: string; schoolId: string | null; schoolName: string | null;
@@ -51,147 +53,149 @@ if (res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
 }
 const loadError = res.errors?.[0]?.message ?? '';
 const overview = res.data?.consentOverview ?? null;
-// Detail consent per sekolah (dari tombol ikon di tabel status sekolah).
-const detailSchoolId = Astro.url.searchParams.get('detail') ?? '';
-const detailSchool = detailSchoolId
-  ? (overview?.schools ?? []).find((s) => s.schoolId === detailSchoolId) ?? null
+const fmtDate = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleDateString(locale === 'en' ? 'en-US' : 'id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+
+// Mode detail: halaman Consent per sekolah (URL berbeda ?detail=<schoolId>).
+const detailSchool = detailId
+  ? (overview?.schools ?? []).find((s) => s.schoolId === detailId) ?? null
   : null;
 const detailRecords = detailSchool
   ? (overview?.records ?? []).filter((r) => r.schoolId === detailSchool.schoolId)
   : [];
-const fmtDate = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString(locale === 'en' ? 'en-US' : 'id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
-const cell = 'px-3 py-2 text-sm text-neutral-700';
-const head = 'px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-neutral-500';
+
+// Tabel status consent per sekolah (DataTable reusable).
+const schoolRows = (overview?.schools ?? []).map((s) => ({
+  id: s.schoolId,
+  school: s.schoolName,
+  policyType: 'attendance_voice_policy',
+  policyVersion: s.policyVersion ?? '—',
+  date: fmtDate(s.acceptedAt),
+  status: s.consented ? STR.consented : STR.notConsented,
+  count: s.recordCount,
+  href: `/settings/consent?detail=${s.schoolId}`,
+}));
+const statusTones = {
+  [STR.consented]: 'success' as const,
+  [STR.notConsented]: 'neutral' as const,
+};
+
+// Tabel riwayat persetujuan pada halaman detail (DataTable reusable).
+const detailRows = detailRecords.map((r) => ({
+  id: r.id,
+  date: fmtDate(r.acceptedAt),
+  policyType: r.consentType,
+  policyVersion: r.policyVersion,
+  user: r.userName ?? '—',
+  student: r.studentName ?? '—',
+}));
+
 const __sel0_schoolId = [
     ...schools.map((s: any) => ({ value: String(s.id), label: `${s.name} (${s.code})` })),
   ];
 ---
 
-<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath={Astro.url.pathname} navSections={shell.nav.sections} mobileNav={shell.nav.mobile} user={shell.user}>
+<DashboardShell title={detailSchool ? `${STR.detailTitle} — ${detailSchool.schoolName}` : STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath="/settings/consent" navSections={shell.nav.sections} mobileNav={shell.nav.mobile} user={shell.user}>
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title={STR.title} description={STR.description} crumbs={[{ label: STR.dashboard, href: '/' }, { label: STR.settings, href: '/settings/config' }, { label: STR.title }]} />
-
-    {loadError && <p role="alert" class="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700">{loadError}</p>}
-
-    <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5">
-      <form method="GET" action="/settings/consent" class="flex flex-wrap items-end gap-3">
-        <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">
-          {STR.school}
-          <SelectMenu client:visible label="Sekolah" options={__sel0_schoolId} value={selectedSchoolId || undefined} name="schoolId" searchable placeholder="Pilih sekolah" />
-        </label>
-        <button type="submit" class="h-10 rounded-full border border-neutral-200 px-4 text-sm font-semibold text-brand-700">{STR.show}</button>
-        {overview && <p class="text-xs text-neutral-500">{overview.totalRecords} {STR.total}</p>}
-      </form>
-    </section>
-
-    {overview && (
+    {detailSchool ? (
       <>
-        <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5">
-          <h2 class="text-base font-semibold text-neutral-900">{STR.activePolicies}</h2>
-          <p class="mt-1 text-sm text-neutral-500">{STR.voicePolicy}</p>
-          <div class="mt-3 flex flex-wrap gap-2">
-            {overview.activePolicies.map((p) => (
-              <span class="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs text-neutral-700">
-                <code class="font-mono">{p.consentType}</code> · {STR.policyVersion} <strong>{p.policyVersion}</strong> · {p.recordCount} {STR.recordCount} · {fmtDate(p.latestAcceptedAt)}
-              </span>
-            ))}
-            {overview.activePolicies.length === 0 && <p class="text-sm text-neutral-500">{STR.empty}</p>}
-          </div>
+        <PageHeader
+          title={`${STR.detailTitle} — ${detailSchool.schoolName}`}
+          description={STR.description}
+          crumbs={[{ label: STR.dashboard, href: '/' }, { label: STR.settings, href: '/settings/config' }, { label: STR.title, href: '/settings/consent' }, { label: detailSchool.schoolName }]}
+        />
+        <p class="mt-3 text-sm">
+          <a href="/settings/consent" class="text-brand-700 font-medium hover:underline">← {STR.closeDetail}</a>
+        </p>
+        {loadError && <p role="alert" class="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700">{loadError}</p>}
+        <section class="border-neutral-200 bg-neutral-0 mt-4 rounded-xl border p-5">
+          <h2 class="text-neutral-900 text-base font-semibold">{STR.detailTitle} — {detailSchool.schoolName}</h2>
+          <dl class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div><dt class="text-neutral-500 text-xs">{STR.policyType}</dt><dd class="mt-0.5"><code class="font-mono text-xs">attendance_voice_policy</code></dd></div>
+            <div><dt class="text-neutral-500 text-xs">{STR.policyVersion}</dt><dd class="text-neutral-900 mt-0.5 text-sm font-medium">{detailSchool.policyVersion ?? '—'}</dd></div>
+            <div><dt class="text-neutral-500 text-xs">{STR.status}</dt><dd class="text-neutral-900 mt-0.5 text-sm font-medium">{detailSchool.consented ? STR.consented : STR.notConsented}</dd></div>
+            <div><dt class="text-neutral-500 text-xs">{STR.recordCount}</dt><dd class="text-neutral-900 mt-0.5 text-sm font-medium">{detailRecords.length}</dd></div>
+          </dl>
+        </section>
+        <DataTable
+          class="mt-4"
+          title={`${STR.history} (${detailRows.length})`}
+          columns={[
+            { key: 'date', label: STR.date, sortable: true },
+            { key: 'policyType', label: STR.policyType, sortable: true },
+            { key: 'policyVersion', label: STR.policyVersion, sortable: true },
+            { key: 'user', label: STR.user, sortable: true },
+            { key: 'student', label: STR.student, sortable: true },
+          ]}
+          rows={detailRows}
+          filters={[{ key: 'policyVersion', label: STR.policyVersion, options: [...new Set(detailRows.map((r) => r.policyVersion))].map((v) => ({ value: v, label: v })) }]}
+          showExport
+          showPrint
+          exportFileName={`riwayat-consent-${detailSchool.schoolId}.csv`}
+          searchPlaceholder={`${STR.searchPrefix} ${STR.history.toLowerCase()}…`}
+          emptyMessage={STR.empty}
+          pageSize={8}
+          pageSizeOptions={[8, 10, 25, 50]}
+          client:visible
+        />
+      </>
+    ) : (
+      <>
+        <PageHeader title={STR.title} description={STR.description} crumbs={[{ label: STR.dashboard, href: '/' }, { label: STR.settings, href: '/settings/config' }, { label: STR.title }]} />
+
+        {loadError && <p role="alert" class="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700">{loadError}</p>}
+
+        <section class="border-neutral-200 bg-neutral-0 mt-4 rounded-xl border p-5">
+          <form method="GET" action="/settings/consent" class="flex flex-wrap items-end gap-3">
+            <label class="text-neutral-700 flex flex-col gap-1 text-sm font-medium">
+              {STR.school}
+              <SelectMenu client:visible label="Sekolah" options={__sel0_schoolId} value={selectedSchoolId || undefined} name="schoolId" searchable placeholder="Pilih sekolah" />
+            </label>
+            <button type="submit" class="border-neutral-200 text-brand-700 h-10 rounded-full border px-4 text-sm font-semibold">{STR.show}</button>
+            {overview && <p class="text-neutral-500 text-xs">{overview.totalRecords} {STR.total}</p>}
+          </form>
         </section>
 
-        <section class="mt-4 overflow-x-auto rounded-xl border border-neutral-200 bg-neutral-0">
-          <h2 class="px-5 pt-4 text-base font-semibold text-neutral-900">{STR.schoolStatus}</h2>
-          <table class="mt-2 w-full min-w-[640px]">
-            <thead><tr class="border-b border-neutral-200">
-              <th class={head}>{STR.school}</th><th class={head}>{STR.policyType}</th>
-              <th class={head}>{STR.policyVersion}</th><th class={head}>{STR.date}</th><th class={head}>{STR.recordCount}</th>
-              <th class={head}>{STR.colAction}</th>
-            </tr></thead>
-            <tbody>
-              {overview.schools.map((s) => (
-                <tr class="border-b border-neutral-100 last:border-0">
-                  <td class={cell}>{s.schoolName}</td>
-                  <td class={cell}><code class="font-mono text-xs">attendance_voice_policy</code></td>
-                  <td class={cell}>{s.policyVersion ?? '—'}</td>
-                  <td class={cell}>{fmtDate(s.acceptedAt)}</td>
-                  <td class={cell}>
-                    <span class:list={['rounded-full px-2 py-0.5 text-xs font-semibold', s.consented ? 'bg-emerald-50 text-emerald-700' : 'bg-neutral-100 text-neutral-500']}>
-                      {s.consented ? STR.consented : STR.notConsented} ({s.recordCount})
-                    </span>
-                  </td>
-                  <td class={cell}>
-                    <a
-                      href={`/settings/consent?schoolId=${s.schoolId}&detail=${s.schoolId}`}
-                      aria-label={`${STR.detailAction} — ${s.schoolName}`}
-                      title={STR.detailAction}
-                      class="text-brand-600 hover:text-brand-800 hover:bg-brand-50 inline-flex size-8 items-center justify-center rounded-md transition-colors"
-                    >
-                      <Icon name="eye" class="size-4" />
-                    </a>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-
-        {detailSchool && (
-          <section class="mt-4 overflow-x-auto rounded-xl border border-brand-200 bg-brand-50/40" aria-label={STR.detailTitle}>
-            <div class="flex items-center justify-between px-5 pt-4">
-              <h2 class="text-base font-semibold text-neutral-900">{STR.detailTitle} — {detailSchool.schoolName}</h2>
-              <a href={`/settings/consent?schoolId=${detailSchool.schoolId}`} class="text-xs font-medium text-brand-700 hover:underline">{STR.closeDetail}</a>
-            </div>
-            <dl class="mx-5 mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div><dt class="text-neutral-500 text-xs">{STR.policyType}</dt><dd class="mt-0.5"><code class="font-mono text-xs">attendance_voice_policy</code></dd></div>
-              <div><dt class="text-neutral-500 text-xs">{STR.policyVersion}</dt><dd class="mt-0.5 text-sm font-medium text-neutral-900">{detailSchool.policyVersion ?? '—'}</dd></div>
-              <div><dt class="text-neutral-500 text-xs">{STR.status}</dt><dd class="mt-0.5 text-sm font-medium text-neutral-900">{detailSchool.consented ? STR.consented : STR.notConsented}</dd></div>
-              <div><dt class="text-neutral-500 text-xs">{STR.recordCount}</dt><dd class="mt-0.5 text-sm font-medium text-neutral-900">{detailRecords.length}</dd></div>
-            </dl>
-            <h3 class="px-5 pt-4 text-sm font-semibold text-neutral-900">{STR.history}</h3>
-            <table class="mt-2 w-full min-w-[640px]">
-              <thead><tr class="border-b border-neutral-200">
-                <th class={head}>{STR.date}</th><th class={head}>{STR.policyVersion}</th>
-                <th class={head}>{STR.user}</th><th class={head}>{STR.student}</th>
-              </tr></thead>
-              <tbody>
-                {detailRecords.map((r) => (
-                  <tr class="border-b border-neutral-100 last:border-0">
-                    <td class={cell}>{fmtDate(r.acceptedAt)}</td>
-                    <td class={cell}>{r.policyVersion}</td>
-                    <td class={cell}>{r.userName ?? '—'}</td>
-                    <td class={cell}>{r.studentName ?? '—'}</td>
-                  </tr>
+        {overview && (
+          <>
+            <section class="border-neutral-200 bg-neutral-0 mt-4 rounded-xl border p-5">
+              <h2 class="text-neutral-900 text-base font-semibold">{STR.activePolicies}</h2>
+              <p class="text-neutral-500 mt-1 text-sm">{STR.voicePolicy}</p>
+              <div class="mt-3 flex flex-wrap gap-2">
+                {overview.activePolicies.map((p) => (
+                  <span class="border-neutral-200 bg-neutral-50 text-neutral-700 rounded-full border px-3 py-1 text-xs">
+                    <code class="font-mono">{p.consentType}</code> · {STR.policyVersion} <strong>{p.policyVersion}</strong> · {p.recordCount} {STR.recordCount} · {fmtDate(p.latestAcceptedAt)}
+                  </span>
                 ))}
-                {detailRecords.length === 0 && <tr><td class={cell} colspan="4">{STR.empty}</td></tr>}
-              </tbody>
-            </table>
-          </section>
-        )}
+                {overview.activePolicies.length === 0 && <p class="text-neutral-500 text-sm">{STR.empty}</p>}
+              </div>
+            </section>
 
-        <section class="mt-4 overflow-x-auto rounded-xl border border-neutral-200 bg-neutral-0">
-          <h2 class="px-5 pt-4 text-base font-semibold text-neutral-900">{STR.history}</h2>
-          <table class="mt-2 w-full min-w-[760px]">
-            <thead><tr class="border-b border-neutral-200">
-              <th class={head}>{STR.date}</th><th class={head}>{STR.policyType}</th>
-              <th class={head}>{STR.policyVersion}</th><th class={head}>{STR.user}</th>
-              <th class={head}>{STR.student}</th><th class={head}>{STR.school}</th>
-            </tr></thead>
-            <tbody>
-              {overview.records.map((r) => (
-                <tr class="border-b border-neutral-100 last:border-0">
-                  <td class={cell}>{fmtDate(r.acceptedAt)}</td>
-                  <td class={cell}><code class="font-mono text-xs">{r.consentType}</code></td>
-                  <td class={cell}>{r.policyVersion}</td>
-                  <td class={cell}>{r.userName ?? '—'}</td>
-                  <td class={cell}>{r.studentName ?? '—'}</td>
-                  <td class={cell}>{r.schoolName ?? '—'}</td>
-                </tr>
-              ))}
-              {overview.records.length === 0 && <tr><td class={cell} colspan="6">{STR.empty}</td></tr>}
-            </tbody>
-          </table>
-        </section>
+            <DataTable
+              class="mt-4"
+              title={STR.schoolStatus}
+              columns={[
+                { key: 'school', label: STR.school, sortable: true },
+                { key: 'policyType', label: STR.policyType },
+                { key: 'policyVersion', label: STR.policyVersion, sortable: true },
+                { key: 'date', label: STR.date, sortable: true },
+                { key: 'status', label: STR.status, badge: true, sortable: true },
+                { key: 'count', label: STR.recordCount, numeric: true, sortable: true },
+              ]}
+              rows={schoolRows}
+              tones={statusTones}
+              filters={[{ key: 'status', label: STR.status, options: [{ value: STR.consented, label: STR.consented }, { value: STR.notConsented, label: STR.notConsented }] }]}
+              showExport
+              showPrint
+              exportFileName="status-consent-sekolah.csv"
+              searchPlaceholder={`${STR.searchPrefix} ${STR.school.toLowerCase()}…`}
+              emptyMessage={STR.empty}
+              pageSize={10}
+              pageSizeOptions={[8, 10, 25, 50]}
+              client:visible
+            />
+          </>
+        )}
       </>
     )}
   </div>

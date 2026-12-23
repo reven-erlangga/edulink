@@ -1412,5 +1412,6 @@
   "page.subjects-index.statusActive": "Aktif",
   "page.subjects-index.statusArchived": "Arsip",
   "page.subjects-index.searchPlaceholder": "Cari mata pelajaran…",
-  "page.finance-receipts-id.backToBill": "Kembali ke tagihan"
+  "page.finance-receipts-id.backToBill": "Kembali ke tagihan",
+  "page.settings-consent.searchPrefix": "Cari"
 }

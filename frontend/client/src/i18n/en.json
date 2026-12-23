@@ -1412,5 +1412,6 @@
   "page.subjects-index.statusActive": "Active",
   "page.subjects-index.statusArchived": "Archived",
   "page.subjects-index.searchPlaceholder": "Search subject…",
-  "page.finance-receipts-id.backToBill": "Back to bill"
+  "page.finance-receipts-id.backToBill": "Back to bill",
+  "page.settings-consent.searchPrefix": "Search"
 }
