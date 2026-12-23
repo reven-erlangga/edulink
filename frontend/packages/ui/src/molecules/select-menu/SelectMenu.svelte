@@ -115,6 +115,33 @@
 
   let rootEl: HTMLElement | undefined = $state(undefined);
 
+  /**
+   * Klik di luar dropdown menutup panel. Listener global (bukan overlay
+   * `fixed inset-0` yang bisa tertutup stacking context Topbar/Sidebar).
+   */
+  $effect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (rootEl && target && !rootEl.contains(target)) {
+        open = false;
+        activeIndex = -1;
+      }
+    };
+    const onDocKeydown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        open = false;
+        activeIndex = -1;
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onDocKeydown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onDocKeydown);
+    };
+  });
+
   async function choose(opt: SelectOption) {
     if (opt.disabled) return;
     value = opt.value;
@@ -206,11 +233,6 @@
   </button>
 
   {#if open}
-    <!-- Click-away overlay: cara paling sederhana & aksesibel tanpa portal -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="fixed inset-0 z-10" onclick={() => (open = false)}></div>
-
     <div
       class="border-neutral-200 bg-neutral-0 absolute top-full left-0 z-20 mt-1 w-full min-w-max overflow-hidden rounded-lg border shadow-lg"
     >
