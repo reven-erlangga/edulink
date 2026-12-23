@@ -1413,5 +1413,14 @@
   "page.subjects-index.statusArchived": "Arsip",
   "page.subjects-index.searchPlaceholder": "Cari mata pelajaran…",
   "page.finance-receipts-id.backToBill": "Kembali ke tagihan",
-  "page.settings-consent.searchPrefix": "Cari"
+  "page.settings-consent.searchPrefix": "Cari",
+  "page.settings-config.foundationTitle": "Pengaturan Yayasan",
+  "page.settings-config.foundationDescription": "Konfigurasi tingkat yayasan yang menjadi default untuk semua sekolah. Pengaturan khusus sekolah (lokasi, geofence, persetujuan suara) diatur admin sekolah.",
+  "page.settings-config.schoolDescription": "Konfigurasi khusus sekolah Anda: lokasi & geofence, persetujuan suara, serta aturan presensi & CBT sekolah.",
+  "page.settings-config.tabSchoolAttendance": "Geofence & Presensi",
+  "page.settings-config.foundationScopeNote": "Nilai di bawah berlaku untuk seluruh sekolah di yayasan.",
+  "page.settings-config.schoolScopeNote": "Nilai di bawah khusus sekolah dan menimpa default yayasan:",
+  "page.settings-config.activeSchool": "Sekolah aktif",
+  "page.settings-config.noSchool": "Belum ada sekolah dalam cakupan akun Anda.",
+  "page.settings-config.othersDesc": "Konfigurasi lain yang berlaku pada lingkup ini."
 }

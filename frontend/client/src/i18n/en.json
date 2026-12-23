@@ -1413,5 +1413,14 @@
   "page.subjects-index.statusArchived": "Archived",
   "page.subjects-index.searchPlaceholder": "Search subject…",
   "page.finance-receipts-id.backToBill": "Back to bill",
-  "page.settings-consent.searchPrefix": "Search"
+  "page.settings-consent.searchPrefix": "Search",
+  "page.settings-config.foundationTitle": "Foundation Settings",
+  "page.settings-config.foundationDescription": "Foundation-level configuration used as the default for all schools. School-specific settings (location, geofence, voice consent) are managed by the school admin.",
+  "page.settings-config.schoolDescription": "Configuration specific to your school: location & geofence, voice consent, and attendance & CBT rules.",
+  "page.settings-config.tabSchoolAttendance": "Geofence & Attendance",
+  "page.settings-config.foundationScopeNote": "Values below apply to every school in the foundation.",
+  "page.settings-config.schoolScopeNote": "Values below are specific to the school and override foundation defaults:",
+  "page.settings-config.activeSchool": "Active school",
+  "page.settings-config.noSchool": "No school in your account scope yet.",
+  "page.settings-config.othersDesc": "Other configuration effective at this scope."
 }

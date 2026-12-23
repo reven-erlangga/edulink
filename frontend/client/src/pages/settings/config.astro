@@ -16,7 +16,20 @@ if (!accessToken) return Astro.redirect('/auth/login');
 
 const me = await fetchMe(accessToken);
 const shell = shellDataFor(me);
-const canOrgBranding = (me?.permissions ?? []).includes('org.config.update');
+const permissions = new Set(me?.permissions ?? []);
+const roleNames = new Set((me?.roles ?? []).map((r) => r.role));
+// Peran org (yayasan) vs peran sekolah. Owner/admin/treasurer = yayasan.
+const isFoundation = roleNames.has('owner') || roleNames.has('admin') || roleNames.has('treasurer') || permissions.has('org.config.update');
+const isSchoolAdmin = !isFoundation && (roleNames.has('principal') || permissions.has('school.config.update'));
+if (!isFoundation && !isSchoolAdmin) return Astro.redirect('/settings/profile');
+const viewMode: 'foundation' | 'school' = isFoundation ? 'foundation' : 'school';
+
+// Pengaturan yayasan tidak memilih sekolah — ?schoolId= diabaikan (redirect ke URL bersih).
+if (viewMode === 'foundation' && Astro.url.searchParams.has('schoolId')) {
+  return Astro.redirect('/settings/config', 302);
+}
+
+const canOrgBranding = viewMode === 'foundation' && permissions.has('org.config.update');
 const dpaRes = canOrgBranding
   ? await gql<{ dpaStatus?: { accepted: boolean; version: string; documentHash: string; acceptedAt: string | null; acceptedByName: string | null } }>(
       `query { dpaStatus { accepted version documentHash acceptedAt acceptedByName } }`, undefined, accessToken,
@@ -26,13 +39,17 @@ const dpa = dpaRes?.data?.dpaStatus ?? null;
 const activeTab = Astro.url.searchParams.get('tab') === 'others' ? 'others' : 'attendance';
 const err = Astro.url.searchParams.get('error') ?? '';
 const ok = Astro.url.searchParams.get('ok') ?? '';
-const wantedSchoolId = Astro.url.searchParams.get('schoolId') ?? '';
 
 const schoolsRes = await gql<{ schools: Array<{ id: string; name: string; code: string }> }>(
   `query { schools { id name code } }`, undefined, accessToken,
 );
 const schools = schoolsRes.data?.schools ?? [];
-const selectedSchoolId = schools.some((s) => s.id === wantedSchoolId) ? wantedSchoolId : '';
+const wantedSchoolId = Astro.url.searchParams.get('schoolId') ?? '';
+// Yayasan: tidak ada sekolah terpilih. Sekolah: default sekolah pertama dalam cakupan admin.
+const selectedSchoolId = viewMode === 'school'
+  ? (schools.some((s) => s.id === wantedSchoolId) ? wantedSchoolId : (schools[0]?.id ?? ''))
+  : '';
+const selectedSchool = schools.find((s) => s.id === selectedSchoolId) ?? null;
 
 const Q = `query($s: ID) {
   configSettings(schoolId: $s) {
@@ -44,8 +61,15 @@ const res = await gql<{ configSettings?: any[] }>(Q, { s: selectedSchoolId || nu
 if (res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
   return Astro.redirect('/auth/login');
 }
-const settings = res.data?.configSettings ?? [];
+const rawSettings = (res.data?.configSettings ?? []) as Setting[];
 const loadError = res.errors?.[0]?.message ?? '';
+
+// Tampilkan hanya key yang relevan dengan peran: yayasan = scope organization,
+// admin sekolah = scope school (override khusus sekolahnya).
+const settings = rawSettings.filter((s) => {
+  const scopes = s.scopes ?? [];
+  return viewMode === 'foundation' ? scopes.includes('organization') : scopes.includes('school');
+});
 
 type GeofenceClass = {
   classId: string; className: string; roomName: string | null;
@@ -58,7 +82,7 @@ type GeofenceData = {
 };
 let geofence: GeofenceData | null = null;
 let geoLoadError = '';
-if (selectedSchoolId) {
+if (viewMode === 'school' && selectedSchoolId) {
   const geoRes = await gql<{ attendanceGeofenceSettings?: GeofenceData }>(
     `query($s: ID!) {
       attendanceGeofenceSettings(schoolId: $s) {
@@ -76,7 +100,7 @@ if (selectedSchoolId) {
 type VoiceConsent = { schoolId: string; consented: boolean; policyVersion: string | null; acceptedAt: string | null };
 let voiceConsent: VoiceConsent | null = null;
 let consentError = '';
-if (selectedSchoolId) {
+if (viewMode === 'school' && selectedSchoolId) {
   const consentRes = await gql<{ attendanceVoiceConsent?: VoiceConsent }>(
     `query($s: ID!) { attendanceVoiceConsent(schoolId: $s) { schoolId consented policyVersion acceptedAt } }`,
     { s: selectedSchoolId },
@@ -91,10 +115,16 @@ type Setting = {
   label: string; group: string; valueType: string; allowedValues: string[] | null;
   minValue: number | null; maxValue: number | null; scopes: string[] | null;
 };
-const list = settings as Setting[];
+const list = settings;
 const attendance = list.filter((s) => s.group === 'Attendance' || s.group === 'CBT');
 const others = list.filter((s) => s.group !== 'Attendance' && s.group !== 'CBT');
-const editableScope = selectedSchoolId ? 'school' : 'organization';
+const visibleSettings = activeTab === 'attendance' ? attendance : others;
+const editableScope = viewMode === 'foundation' ? 'organization' : 'school';
+const pageTitle = viewMode === 'foundation' ? STR.foundationTitle : STR.title;
+const pageDescription = viewMode === 'foundation' ? STR.foundationDescription : STR.schoolDescription;
+const scopeNote = viewMode === 'foundation'
+  ? STR.foundationScopeNote
+  : `${STR.schoolScopeNote} ${selectedSchool?.name ?? '—'}.`;
 
 function parseJson(text: string): any {
   try { return JSON.parse(text); } catch { return text; }
@@ -104,9 +134,9 @@ function scopeLabel(scope: string): string {
   if (scope === 'school') return STR.selectedSchool;
   return scope;
 }
-const tabQs = selectedSchoolId ? `&schoolId=${selectedSchoolId}` : '';
+const tabQs = viewMode === 'school' && selectedSchoolId ? `&schoolId=${selectedSchoolId}` : '';
 const tabItems = [
-  { value: 'attendance', label: STR.tabAttendance, href: `/settings/config?tab=attendance${tabQs}` },
+  { value: 'attendance', label: viewMode === 'foundation' ? STR.tabAttendance : STR.tabSchoolAttendance, href: `/settings/config?tab=attendance${tabQs}` },
   { value: 'others', label: STR.tabOthers, href: `/settings/config?tab=others${tabQs}` },
 ];
 
@@ -117,33 +147,47 @@ function displayValue(s: Setting): string {
   return String(v);
 }
 const __sel0_schoolId = [
-    { value: '', label: STR.foundationDefault },
     ...schools.map((s: any) => ({ value: String(s.id), label: `${s.name} (${s.code})` })),
   ];
 ---
 
-<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath={Astro.url.pathname} navSections={shell.nav.sections} mobileNav={shell.nav.mobile} user={shell.user}>
+<DashboardShell title={pageTitle} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath={Astro.url.pathname} navSections={shell.nav.sections} mobileNav={shell.nav.mobile} user={shell.user}>
   <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
-    <PageHeader title={STR.title} description={STR.description} crumbs={[{ label: STR.dashboard, href: '/' }, { label: STR.settings }]} />
+    <PageHeader
+      title={pageTitle}
+      description={pageDescription}
+      crumbs={viewMode === 'foundation'
+        ? [{ label: STR.dashboard, href: '/' }, { label: STR.settings }]
+        : [{ label: STR.dashboard, href: '/' }, { label: STR.settings, href: '/settings/config' }, { label: selectedSchool?.name ?? STR.title }]}
+    />
 
     {err && <p role="alert" class="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700 dark:bg-danger-900/30 dark:text-danger-300">{err}</p>}
     {ok === '1' && <p role="status" class="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{STR.saved}</p>}
     {loadError && <p role="alert" class="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700">{loadError}</p>}
 
-    <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5">
-      <form method="GET" action="/settings/config" class="flex flex-wrap items-end gap-3">
-        <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">
-          {STR.applyTo}
-          <SelectMenu client:visible label="Sekolah" options={__sel0_schoolId} value={selectedSchoolId || undefined} name="schoolId" searchable placeholder="Pilih sekolah" />
-        </label>
-        <button type="submit" class="h-10 rounded-full border border-neutral-200 px-4 text-sm font-semibold text-brand-700">{STR.show}</button>
-        <p class="text-xs text-neutral-500">
-          {selectedSchoolId ? STR.effectiveSchool : STR.effectiveFoundation}
-        </p>
-      </form>
-    </section>
+    <!-- SEKOLAH: pilih sekolah hanya bila admin punya >1 sekolah dalam cakupan -->
+    {viewMode === 'school' && schools.length > 1 && (
+      <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5">
+        <form method="GET" action="/settings/config" class="flex flex-wrap items-end gap-3">
+          <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">
+            {STR.applyTo}
+            <SelectMenu client:visible label="Sekolah" options={__sel0_schoolId} value={selectedSchoolId || undefined} name="schoolId" searchable placeholder="Pilih sekolah" />
+          </label>
+          <button type="submit" class="h-10 rounded-full border border-neutral-200 px-4 text-sm font-semibold text-brand-700">{STR.show}</button>
+        </form>
+      </section>
+    )}
+    {viewMode === 'school' && schools.length === 1 && selectedSchool && (
+      <p class="mt-3 inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
+        {STR.activeSchool}: {selectedSchool.name}
+      </p>
+    )}
+    {viewMode === 'school' && !selectedSchool && (
+      <p class="mt-3 rounded-lg bg-neutral-100 px-3 py-2 text-sm text-neutral-600">{STR.noSchool}</p>
+    )}
 
-    {canOrgBranding && (
+    <!-- YAYASAN: logo & DPA -->
+    {viewMode === 'foundation' && canOrgBranding && (
       <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5 md:p-6">
         <h2 class="text-base font-semibold text-neutral-900">{STR.logoTitle}</h2>
         <p class="mt-1 text-xs text-neutral-500">{STR.logoDesc}</p>
@@ -165,7 +209,7 @@ const __sel0_schoolId = [
       </section>
     )}
 
-    {canOrgBranding && dpa && (
+    {viewMode === 'foundation' && canOrgBranding && dpa && (
       <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5 md:p-6">
         <h2 class="text-base font-semibold text-neutral-900">{STR.dpaTitle} · v{dpa.version}</h2>
         <p class="mt-1 text-xs text-neutral-500">{STR.dpaDesc}</p>
@@ -188,142 +232,141 @@ const __sel0_schoolId = [
       </section>
     )}
 
-    <div class="mt-4">
-      <TabBar items={tabItems} value={activeTab} label={STR.title} client:visible />
+    <p class="mt-4 text-xs text-neutral-500">{scopeNote}</p>
+
+    <div class="mt-3">
+      <TabBar items={tabItems} value={activeTab} label={pageTitle} client:visible />
     </div>
 
-    {activeTab === 'attendance' && (<>
-    <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5 md:p-6">
-      <h2 class="text-base font-semibold text-neutral-900">{STR.geofenceTitle}</h2>
-      <p class="mt-1 text-xs text-neutral-500">
-        {STR.geofenceDesc}
-      </p>
-      {!selectedSchoolId && (
-        <p class="mt-3 rounded-lg bg-neutral-100 px-3 py-2 text-xs text-neutral-600">
-          {STR.chooseSchoolGeo}
-        </p>
-      )}
-      {selectedSchoolId && geoLoadError && (
-        <p role="alert" class="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700">{geoLoadError}</p>
-      )}
-      {selectedSchoolId && !geoLoadError && geofence && (
-        <>
-          <form method="POST" action="/api/settings/geofence" class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <input type="hidden" name="intent" value="school" />
-            <input type="hidden" name="schoolId" value={selectedSchoolId} />
-            <input type="hidden" name="filterSchoolId" value={selectedSchoolId} />
-            <label class="flex flex-col gap-1 text-xs font-medium text-neutral-600">{STR.schoolLat}
-              <input name="latitude" type="number" step="0.000001" min="-90" max="90" value={geofence.latitude ?? ''} placeholder="-6.200000" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm font-mono" />
-            </label>
-            <label class="flex flex-col gap-1 text-xs font-medium text-neutral-600">{STR.schoolLng}
-              <input name="longitude" type="number" step="0.000001" min="-180" max="180" value={geofence.longitude ?? ''} placeholder="106.800000" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm font-mono" />
-            </label>
-            <label class="flex flex-col gap-1 text-xs font-medium text-neutral-600">{STR.radiusDefault}
-              <input name="radiusM" type="number" min="10" max="5000" step="1" value={geofence.radiusM ?? ''} placeholder="100" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm" />
-            </label>
-            <div class="flex flex-wrap items-end gap-2">
-              <button type="button" data-geo-here class="h-10 rounded-full border border-neutral-200 px-3 text-xs font-semibold text-brand-700">{STR.useCurrentLocation}</button>
-              <button type="submit" class="btn-primary-pill">{STR.save}</button>
-            </div>
-            <p data-geo-status class="text-xs text-neutral-500 sm:col-span-2 lg:col-span-4" role="status"></p>
-          </form>
-
-          {geofence.classes.length > 0 && (
-            <div class="mt-5">
-              <h3 class="text-sm font-semibold text-neutral-900">{STR.classOverride}</h3>
-              <div class="mt-2 space-y-2">
-                {geofence.classes.map((cls) => (
-                  <form method="POST" action="/api/settings/geofence" class="rounded-xl border border-neutral-200 p-3">
-                    <input type="hidden" name="intent" value="class" />
-                    <input type="hidden" name="schoolId" value={selectedSchoolId} />
-                    <input type="hidden" name="filterSchoolId" value={selectedSchoolId} />
-                    <input type="hidden" name="classId" value={cls.classId} />
-                    <p class="text-sm font-semibold text-neutral-900">{cls.className}</p>
-                    <div class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-                      <label class="flex flex-col gap-1 text-[11px] font-medium text-neutral-600">{STR.roomName}
-                        <input name="roomName" type="text" maxlength="120" value={cls.roomName ?? ''} placeholder={STR.roomPlaceholder} class="h-9 rounded-lg border border-neutral-200 bg-neutral-0 px-2 text-sm" />
-                      </label>
-                      <label class="flex flex-col gap-1 text-[11px] font-medium text-neutral-600">{STR.latitude}
-                        <input name="latitude" type="number" step="0.000001" min="-90" max="90" value={cls.latitude ?? ''} placeholder={STR.overridePlaceholder} class="h-9 rounded-lg border border-neutral-200 bg-neutral-0 px-2 text-sm font-mono" />
-                      </label>
-                      <label class="flex flex-col gap-1 text-[11px] font-medium text-neutral-600">{STR.longitude}
-                        <input name="longitude" type="number" step="0.000001" min="-180" max="180" value={cls.longitude ?? ''} placeholder={STR.overridePlaceholder} class="h-9 rounded-lg border border-neutral-200 bg-neutral-0 px-2 text-sm font-mono" />
-                      </label>
-                      <label class="flex flex-col gap-1 text-[11px] font-medium text-neutral-600">{STR.radiusM}
-                        <input name="radiusM" type="number" min="10" max="5000" step="1" value={cls.radiusM ?? ''} placeholder={STR.radiusDefaultPlaceholder} class="h-9 rounded-lg border border-neutral-200 bg-neutral-0 px-2 text-sm" />
-                      </label>
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <button type="button" data-geo-here class="h-9 rounded-full border border-neutral-200 px-2.5 text-[11px] font-semibold text-brand-700">{STR.myLocation}</button>
-                        <button type="submit" class="h-9 rounded-full bg-brand-600 px-3 text-xs font-semibold text-white">{STR.save}</button>
-                      </div>
-                    </div>
-                    <p data-geo-status class="mt-1 text-[11px] text-neutral-500" role="status"></p>
-                  </form>
-                ))}
-              </div>
-            </div>
+    {activeTab === 'attendance' && viewMode === 'school' && (
+      <>
+        <!-- Geofence hanya untuk admin sekolah -->
+        <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5 md:p-6">
+          <h2 class="text-base font-semibold text-neutral-900">{STR.geofenceTitle}</h2>
+          <p class="mt-1 text-xs text-neutral-500">{STR.geofenceDesc}</p>
+          {!selectedSchoolId && (
+            <p class="mt-3 rounded-lg bg-neutral-100 px-3 py-2 text-xs text-neutral-600">{STR.chooseSchoolGeo}</p>
           )}
-        </>
-      )}
-    </section>
+          {selectedSchoolId && geoLoadError && (
+            <p role="alert" class="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700">{geoLoadError}</p>
+          )}
+          {selectedSchoolId && !geoLoadError && geofence && (
+            <>
+              <form method="POST" action="/api/settings/geofence" class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <input type="hidden" name="intent" value="school" />
+                <input type="hidden" name="schoolId" value={selectedSchoolId} />
+                <input type="hidden" name="filterSchoolId" value={selectedSchoolId} />
+                <label class="flex flex-col gap-1 text-xs font-medium text-neutral-600">{STR.schoolLat}
+                  <input name="latitude" type="number" step="0.000001" min="-90" max="90" value={geofence.latitude ?? ''} placeholder="-6.200000" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 font-mono text-sm" />
+                </label>
+                <label class="flex flex-col gap-1 text-xs font-medium text-neutral-600">{STR.schoolLng}
+                  <input name="longitude" type="number" step="0.000001" min="-180" max="180" value={geofence.longitude ?? ''} placeholder="106.800000" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 font-mono text-sm" />
+                </label>
+                <label class="flex flex-col gap-1 text-xs font-medium text-neutral-600">{STR.radiusDefault}
+                  <input name="radiusM" type="number" min="10" max="5000" step="1" value={geofence.radiusM ?? ''} placeholder="100" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm" />
+                </label>
+                <div class="flex flex-wrap items-end gap-2">
+                  <button type="button" data-geo-here class="h-10 rounded-full border border-neutral-200 px-3 text-xs font-semibold text-brand-700">{STR.useCurrentLocation}</button>
+                  <button type="submit" class="btn-primary-pill">{STR.save}</button>
+                </div>
+                <p data-geo-status class="text-xs text-neutral-500 sm:col-span-2 lg:col-span-4" role="status"></p>
+              </form>
 
-    <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5 md:p-6">
-      <h2 class="text-base font-semibold text-neutral-900">{STR.voiceTitle}</h2>
-      <p class="mt-1 text-xs text-neutral-500">
-        {STR.voiceDesc1}
-        <code class="font-mono">attendance.voice_require_consent</code> {STR.voiceDesc2}
-        <code class="font-mono">consent_records</code> {STR.voiceDesc3}
-      </p>
-      {!selectedSchoolId && (
-        <p class="mt-3 rounded-lg bg-neutral-100 px-3 py-2 text-xs text-neutral-600">
-          {STR.chooseSchoolVoice}
-        </p>
-      )}
-      {selectedSchoolId && consentError && (
-        <p role="alert" class="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700">{consentError}</p>
-      )}
-      {selectedSchoolId && !consentError && (
-        <div class="mt-4 space-y-3">
-          {voiceConsent?.consented ? (
-            <div class="flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-              <span class="font-semibold">{STR.recorded}</span>
-              <span class="text-xs">{STR.versionWord} {voiceConsent.policyVersion ?? '—'}</span>
-              {voiceConsent.acceptedAt && (
-                <span class="text-xs text-emerald-700">· {new Date(voiceConsent.acceptedAt).toLocaleString(locale === 'en' ? 'en-US' : 'id-ID')}</span>
+              {geofence.classes.length > 0 && (
+                <div class="mt-5">
+                  <h3 class="text-sm font-semibold text-neutral-900">{STR.classOverride}</h3>
+                  <div class="mt-2 space-y-2">
+                    {geofence.classes.map((cls) => (
+                      <form method="POST" action="/api/settings/geofence" class="rounded-xl border border-neutral-200 p-3">
+                        <input type="hidden" name="intent" value="class" />
+                        <input type="hidden" name="schoolId" value={selectedSchoolId} />
+                        <input type="hidden" name="filterSchoolId" value={selectedSchoolId} />
+                        <input type="hidden" name="classId" value={cls.classId} />
+                        <p class="text-sm font-semibold text-neutral-900">{cls.className}</p>
+                        <div class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                          <label class="flex flex-col gap-1 text-[11px] font-medium text-neutral-600">{STR.roomName}
+                            <input name="roomName" type="text" maxlength="120" value={cls.roomName ?? ''} placeholder={STR.roomPlaceholder} class="h-9 rounded-lg border border-neutral-200 bg-neutral-0 px-2 text-sm" />
+                          </label>
+                          <label class="flex flex-col gap-1 text-[11px] font-medium text-neutral-600">{STR.latitude}
+                            <input name="latitude" type="number" step="0.000001" min="-90" max="90" value={cls.latitude ?? ''} placeholder={STR.overridePlaceholder} class="h-9 rounded-lg border border-neutral-200 bg-neutral-0 px-2 font-mono text-sm" />
+                          </label>
+                          <label class="flex flex-col gap-1 text-[11px] font-medium text-neutral-600">{STR.longitude}
+                            <input name="longitude" type="number" step="0.000001" min="-180" max="180" value={cls.longitude ?? ''} placeholder={STR.overridePlaceholder} class="h-9 rounded-lg border border-neutral-200 bg-neutral-0 px-2 font-mono text-sm" />
+                          </label>
+                          <label class="flex flex-col gap-1 text-[11px] font-medium text-neutral-600">{STR.radiusM}
+                            <input name="radiusM" type="number" min="10" max="5000" step="1" value={cls.radiusM ?? ''} placeholder={STR.radiusDefaultPlaceholder} class="h-9 rounded-lg border border-neutral-200 bg-neutral-0 px-2 text-sm" />
+                          </label>
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <button type="button" data-geo-here class="h-9 rounded-full border border-neutral-200 px-2.5 text-[11px] font-semibold text-brand-700">{STR.myLocation}</button>
+                            <button type="submit" class="h-9 rounded-full bg-brand-600 px-3 text-xs font-semibold text-white">{STR.save}</button>
+                          </div>
+                        </div>
+                        <p data-geo-status class="mt-1 text-[11px] text-neutral-500" role="status"></p>
+                      </form>
+                    ))}
+                  </div>
+                </div>
               )}
-            </div>
-          ) : (
-            <div class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              {STR.noConsent}
+            </>
+          )}
+        </section>
+
+        <!-- Persetujuan suara hanya untuk admin sekolah -->
+        <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5 md:p-6">
+          <h2 class="text-base font-semibold text-neutral-900">{STR.voiceTitle}</h2>
+          <p class="mt-1 text-xs text-neutral-500">
+            {STR.voiceDesc1}
+            <code class="font-mono">attendance.voice_require_consent</code> {STR.voiceDesc2}
+            <code class="font-mono">consent_records</code> {STR.voiceDesc3}
+          </p>
+          {!selectedSchoolId && (
+            <p class="mt-3 rounded-lg bg-neutral-100 px-3 py-2 text-xs text-neutral-600">{STR.chooseSchoolVoice}</p>
+          )}
+          {selectedSchoolId && consentError && (
+            <p role="alert" class="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700">{consentError}</p>
+          )}
+          {selectedSchoolId && !consentError && (
+            <div class="mt-4 space-y-3">
+              {voiceConsent?.consented ? (
+                <div class="flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                  <span class="font-semibold">{STR.recorded}</span>
+                  <span class="text-xs">{STR.versionWord} {voiceConsent.policyVersion ?? '—'}</span>
+                  {voiceConsent.acceptedAt && (
+                    <span class="text-xs text-emerald-700">· {new Date(voiceConsent.acceptedAt).toLocaleString(locale === 'en' ? 'en-US' : 'id-ID')}</span>
+                  )}
+                </div>
+              ) : (
+                <div class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{STR.noConsent}</div>
+              )}
+              <form method="POST" action="/api/settings/voice-consent" class="flex flex-wrap items-end gap-2">
+                <input type="hidden" name="schoolId" value={selectedSchoolId} />
+                <input type="hidden" name="filterSchoolId" value={selectedSchoolId} />
+                <label class="flex flex-col gap-1 text-xs font-medium text-neutral-600">{STR.policyVersion}
+                  <input name="policyVersion" type="text" maxlength="30" value={voiceConsent?.policyVersion ?? 'v1'} class="h-10 w-40 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm" placeholder="Isi di sini…" />
+                </label>
+                <button type="submit" class="btn-primary-pill">{voiceConsent?.consented ? STR.rerecordConsent : STR.recordConsent}</button>
+              </form>
             </div>
           )}
-          <form method="POST" action="/api/settings/voice-consent" class="flex flex-wrap items-end gap-2">
-            <input type="hidden" name="schoolId" value={selectedSchoolId} />
-            <input type="hidden" name="filterSchoolId" value={selectedSchoolId} />
-            <label class="flex flex-col gap-1 text-xs font-medium text-neutral-600">{STR.policyVersion}
-              <input name="policyVersion" type="text" maxlength="30" value={voiceConsent?.policyVersion ?? 'v1'} class="h-10 w-40 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm" placeholder="Isi di sini…" />
-            </label>
-            <button type="submit" class="btn-primary-pill">
-              {voiceConsent?.consented ? STR.rerecordConsent : STR.recordConsent}
-            </button>
-          </form>
-        </div>
-      )}
-    </section>
+        </section>
+      </>
+    )}
 
     <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-5 md:p-6">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-base font-semibold text-neutral-900">{STR.attendanceTitle}</h2>
+        <h2 class="text-base font-semibold text-neutral-900">
+          {activeTab === 'attendance' ? STR.attendanceTitle : STR.othersTitle}
+        </h2>
         <span class="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">
-          {STR.scopePrefix} {editableScope === 'school' ? STR.selectedSchool : STR.foundation}
+          {STR.scopePrefix} {viewMode === 'foundation' ? STR.foundation : STR.selectedSchool}
         </span>
       </div>
       <p class="mt-1 text-xs text-neutral-500">
-        {STR.attendanceDesc}
+        {activeTab === 'attendance' ? STR.attendanceDesc : STR.othersDesc}
       </p>
 
       <div class="mt-4 space-y-3">
-        {attendance.map((s) => {
+        {visibleSettings.map((s) => {
           const current = parseJson(s.valueJson);
           const id = `cfg-${s.key}`;
           return (
@@ -375,31 +418,11 @@ const __sel0_schoolId = [
             </div>
           );
         })}
-        {attendance.length === 0 && <p class="text-sm text-neutral-500">{STR.noAttendanceKeys}</p>}
+        {visibleSettings.length === 0 && (
+          <p class="text-sm text-neutral-500">{activeTab === 'attendance' ? STR.noAttendanceKeys : STR.noOtherKeys}</p>
+        )}
       </div>
     </section>
-    </>)}
-
-    {activeTab === 'others' && (
-    <section class="mt-4 rounded-xl border border-neutral-200 bg-neutral-0 p-6">
-      <h2 class="text-base font-semibold text-neutral-900">{STR.othersTitle}</h2>
-      <div class="mt-3 divide-y divide-neutral-100">
-        {others.map((s) => (
-          <div class="flex flex-col justify-between gap-2 py-3 sm:flex-row sm:items-center">
-            <div>
-              <p class="font-mono text-xs font-semibold text-neutral-900">{s.key}</p>
-              {s.description && <p class="text-xs text-neutral-500">{s.description}</p>}
-            </div>
-            <div class="flex items-center gap-2">
-              <code class="rounded bg-neutral-100 px-2 py-1 font-mono text-xs text-neutral-800">{displayValue(s)}</code>
-              <span class="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-900/40 dark:text-brand-200">{scopeLabel(s.scope)}</span>
-            </div>
-          </div>
-        ))}
-        {others.length === 0 && <p class="mt-3 text-sm text-neutral-500">{STR.noOtherKeys}</p>}
-      </div>
-    </section>
-    )}
   </div>
 </DashboardShell>
 
