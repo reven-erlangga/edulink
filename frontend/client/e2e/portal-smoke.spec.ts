@@ -50,7 +50,7 @@ test('operator mengirim pengumuman ke yayasan', async ({ page }) => {
 
   await page.getByRole('textbox', { name: /Judul pengumuman/ }).fill(`E2E SaaS ${Date.now()}`);
   await page.getByRole('textbox', { name: /Isi pengumuman/ }).fill('Pengumuman e2e dari SaaS admin.');
-  await page.getByRole('button', { name: /Kirim Pengumuman|Submit/i }).last().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Submit' }).click();
 
   await expect(page.getByText(/Pengumuman terkirim ke admin yayasan/)).toBeVisible({ timeout: 20_000 });
 });
