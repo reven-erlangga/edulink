@@ -4,6 +4,9 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
+  // Backend e2e satu worker (uvicorn) — paralel penuh membuat request portal
+  // (PHP→FastAPI) kelaparan dan flaky. Batasi konkurensi.
+  workers: 2,
   projects: [
     {
       name: 'client',
