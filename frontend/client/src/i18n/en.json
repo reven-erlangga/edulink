@@ -1400,5 +1400,10 @@
   "page.announcements-index.audStudent": "Students",
   "page.announcements-index.audParent": "Parents",
   "page.announcements-index.audTeacher": "Teachers",
-  "page.announcements-index.audAll": "Everyone"
+  "page.announcements-index.audAll": "Everyone",
+  "page.settings-consent.colAction": "Action",
+  "page.settings-consent.detailTitle": "Consent Detail",
+  "page.settings-consent.detailAction": "View consent detail",
+  "page.settings-consent.closeDetail": "Close detail",
+  "page.settings-consent.status": "Status"
 }

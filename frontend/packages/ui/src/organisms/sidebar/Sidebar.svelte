@@ -180,9 +180,51 @@
     }, flyDuration + 30);
   }
 
+  // Simpan posisi scroll menu utama setiap scroll — agar klik menu (navigasi
+  // halaman) tidak me-reset sidebar ke atas. Hanya menu utama (bukan drill).
+  // Event scroll inisialisasi (scrollTop=0) di jendela restore diabaikan agar
+  // tidak menimpa posisi tersimpan sebelum sempat dipulihkan.
+  let restoreGuardUntil = 0;
+  $effect(() => {
+    const vp = scrollViewport;
+    if (!vp) return;
+    const save = () => {
+      if (drillKey !== null || Date.now() < restoreGuardUntil) return;
+      // Nilai 0 dari inisialisasi viewport tidak menimpa posisi tersimpan;
+      // tanpa simpanan, restore memang default ke atas (0).
+      if (vp.scrollTop === 0) return;
+      try {
+        localStorage.setItem(SCROLL_STORAGE_KEY, String(vp.scrollTop));
+      } catch {
+        /* abaikan */
+      }
+    };
+    vp.addEventListener('scroll', save, { passive: true });
+    return () => vp.removeEventListener('scroll', save);
+  });
+
+  function restoreMainScroll() {
+    if (!scrollViewport || drillKey !== null) return;
+    let saved = 0;
+    try {
+      saved = Number(localStorage.getItem(SCROLL_STORAGE_KEY)) || 0;
+    } catch {
+      /* abaikan */
+    }
+    restoreGuardUntil = Date.now() + 800;
+    if (saved > 0) {
+      scrollViewport.scrollTop = saved;
+      requestAnimationFrame(() => {
+        if (scrollViewport) scrollViewport.scrollTop = saved;
+      });
+    }
+  }
+
   onMount(() => {
+    void tick().then(restoreMainScroll);
     const syncPath = () => {
       currentPath = window.location.pathname;
+      void tick().then(restoreMainScroll);
     };
     document.addEventListener('astro:after-swap', syncPath);
     window.addEventListener('popstate', syncPath);
@@ -218,7 +260,11 @@
         ];
         for (const cand of candidates) {
           if (!cand.href || !matchesPath(cand.href)) continue;
-          const score = (currentPath === cand.href ? 1000 : 0) + cand.href.length;
+          // Anak (child) menang seri atas induknya yang href-nya sama
+          // (mis. Subjects → Subject List sama-sama /subjects): yang tampil
+          // di drill-view adalah child, jadi child yang harus ter-highlight.
+          const isChild = cand.key !== item.key;
+          const score = (currentPath === cand.href ? 1000 : 0) + cand.href.length + (isChild ? 0.5 : 0);
           if (score > bestScore) {
             bestScore = score;
             bestKey = cand.key;

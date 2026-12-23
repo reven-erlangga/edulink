@@ -49,10 +49,10 @@
 
   <!-- Judul + aksi -->
   <div class="flex flex-wrap items-start justify-between gap-3">
-    <div class="min-w-0">
-      <h1 class="text-neutral-900 text-xl font-bold tracking-tight md:text-2xl">{title}</h1>
+    <div class="min-w-0 flex-1 basis-56">
+      <h1 class="text-neutral-900 text-lg font-bold tracking-tight break-words sm:text-xl md:text-2xl">{title}</h1>
       {#if description}
-        <p class="text-neutral-500 mt-1 text-xs">{description}</p>
+        <p class="text-neutral-500 mt-1 max-w-2xl text-xs leading-relaxed line-clamp-2 sm:text-sm">{description}</p>
       {/if}
     </div>
 

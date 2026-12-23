@@ -98,8 +98,6 @@ export const SCHOOL_ADMIN_NAV: NavSection[] = [
     key: 'communication',
     label: 'Communication',
     items: [
-      { key: 'messages', label: 'Messages', href: '/messages', icon: 'announcements' },
-      { key: 'notifications', label: 'Notifications', href: '/notifications', icon: 'bell', badge: 4 },
     ],
   },
   {
@@ -119,7 +117,6 @@ export const SCHOOL_ADMIN_MOBILE: MobileNavItem[] = [
   { key: 'attendance', label: 'Attendance', href: '/attendance', iconName: 'attendance' },
   { key: 'students', label: 'Students', href: '/students', iconName: 'students' },
   { key: 'reports', label: 'Reports', href: '/reports', iconName: 'reports' },
-  { key: 'notifications', label: 'Notifications', href: '/notifications', iconName: 'bell', badge: 4 },
 ];
 
 /** Menu sections for `teacher`. */
@@ -143,8 +140,6 @@ export const TEACHER_NAV: NavSection[] = [
       { key: 'videos', label: 'Video Pembelajaran', href: '/videos', icon: 'content' },
       { key: 'materials', label: 'Materi Ajar', href: '/materials', icon: 'content' },
       { key: 'assignments', label: 'Assignments', href: '/assignments', icon: 'content', badge: 4 },
-      { key: 'messages', label: 'Messages', href: '/messages', icon: 'announcements' },
-      { key: 'notifications', label: 'Notifications', href: '/notifications', icon: 'bell' },
     ],
   },
 ];
@@ -207,7 +202,6 @@ export const ORG_OWNER_MOBILE: MobileNavItem[] = [
   { key: 'schools', label: 'Schools', href: '/schools', iconName: 'school' },
   { key: 'finance', label: 'Finance', href: '/finance', iconName: 'dollar' },
   { key: 'reports', label: 'Reports', href: '/reports', iconName: 'reports' },
-  { key: 'notifications', label: 'Notifications', href: '/notifications', iconName: 'bell' },
 ];
 
 /** Menu sections for `student`. */
@@ -228,8 +222,6 @@ export const STUDENT_NAV: NavSection[] = [
     label: 'Student Life',
     items: [
       { key: 'assignments', label: 'Assignments', href: '/assignments', icon: 'content' },
-      { key: 'messages', label: 'Messages', href: '/messages', icon: 'announcements' },
-      { key: 'notifications', label: 'Notifications', href: '/notifications', icon: 'bell', badge: 2 },
     ],
   },
 ];
@@ -260,8 +252,6 @@ export const PARENT_NAV: NavSection[] = [
     key: 'communication',
     label: 'Communication',
     items: [
-      { key: 'messages', label: 'Messages', href: '/messages', icon: 'announcements' },
-      { key: 'notifications', label: 'Notifications', href: '/notifications', icon: 'bell' },
     ],
   },
 ];

@@ -36,16 +36,21 @@ async function boot(): Promise<void> {
   updateSW = registerSW({
     immediate: true,
     onNeedRefresh() {
-      void import('framework7-svelte').then(({ f7 }) => {
-        f7?.toast
-          .create({
-            text: 'Versi baru tersedia.',
-            closeButton: true,
-            closeButtonText: 'Muat ulang',
-            closeTimeout: 0,
-            on: { close: () => void updateSW(true) },
-          })
-          .open();
+      // Toast reusable design system (bukan toast Framework7 bawaan).
+      void import('@edulink/ui/molecules/toast/Toast.svelte').then(({ default: Toast }) => {
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        mount(Toast, {
+          target: host,
+          props: {
+            type: 'info',
+            title: 'Versi baru tersedia.',
+            position: 'bottom-center',
+            duration: 0,
+            closeLabel: 'Muat ulang',
+            onClose: () => void updateSW(true),
+          },
+        });
       });
     },
   });

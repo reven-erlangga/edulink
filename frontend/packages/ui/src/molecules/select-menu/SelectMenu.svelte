@@ -179,7 +179,7 @@
     onclick={() => (open = !open)}
     onkeydown={onKeydown}
     class={[
-      'text-neutral-700 hover:bg-neutral-50 flex w-full items-center gap-2 rounded-md border',
+      'text-neutral-700 hover:bg-neutral-50 flex w-full items-center gap-2 rounded-lg border px-3',
       'border-neutral-200 bg-neutral-0 text-neutral-900 transition-colors duration-(--duration-fast) disabled:cursor-not-allowed',
       'disabled:bg-neutral-50 disabled:text-neutral-400',
       HEIGHTS[size],

@@ -1,6 +1,6 @@
 ---
 import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
-import SelectMenu from '@edulink/ui/molecules/select-menu/SelectMenu.svelte';
+import TabBar from '@edulink/ui/molecules/tab-bar/TabBar.svelte';
 import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import { fetchMe, shellDataFor } from '@/lib/me';
@@ -24,6 +24,9 @@ const res = await gql<{
   };
 }>(`query { paymentGatewaySettings { provider environment merchantId clientKey hasServerKey serverKeyMasked isActive verifiedAt lastError webhookPath } }`, undefined, accessToken);
 const s = res.data?.paymentGatewaySettings;
+// Tab environment: sandbox/production sebagai tab (bukan dropdown).
+const envParamRaw = Astro.url.searchParams.get('env') ?? '';
+const currentEnv = envParamRaw === 'sandbox' || envParamRaw === 'production' ? envParamRaw : (s?.environment ?? 'sandbox');
 const denied = res.errors?.[0]?.extensions?.code === 'PERMISSION_DENIED';
 const webhookUrl = s ? `${apiBase}${s.webhookPath}` : '';
 ---
@@ -42,13 +45,21 @@ const webhookUrl = s ? `${apiBase}${s.webhookPath}` : '';
             <span class="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">Midtrans</span>
             <span class={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-neutral-100 text-neutral-600'}`}>{s.isActive ? STR.active : STR.inactive}</span>
             <span class={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.verifiedAt ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{s.verifiedAt ? STR.verified : STR.notVerified}</span>
-            <span class="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-semibold uppercase text-neutral-600">{s.environment}</span>
+            <span class="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-semibold uppercase text-neutral-600">{currentEnv}</span>
           </div>
 
+          <TabBar
+            class="mt-4"
+            label={STR.environment}
+            value={currentEnv}
+            items={[
+              { value: 'sandbox', label: 'Sandbox', href: '?env=sandbox' },
+              { value: 'production', label: 'Production', href: '?env=production' },
+            ]}
+          />
+
           <form method="POST" action="/api/settings/integrations" class="mt-5 grid gap-4 sm:grid-cols-2">
-            <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">{STR.environment}
-              <SelectMenu client:visible label={STR.environment} options={[{ value: 'sandbox', label: 'Sandbox' }, { value: 'production', label: 'Production' }]} value={s.environment} name="environment" placeholder={STR.environment} />
-            </label>
+            <input type="hidden" name="environment" value={currentEnv} />
             <label class="flex flex-col gap-1 text-sm font-medium text-neutral-700">{STR.merchantIdOptional}
               <input name="merchantId" value={s.merchantId ?? ''} placeholder="G123456789" class="h-10 rounded-lg border border-neutral-200 bg-neutral-0 px-3 text-sm" />
             </label>

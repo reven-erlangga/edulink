@@ -1400,5 +1400,10 @@
   "page.announcements-index.audStudent": "Siswa",
   "page.announcements-index.audParent": "Orang Tua",
   "page.announcements-index.audTeacher": "Guru",
-  "page.announcements-index.audAll": "Semua"
+  "page.announcements-index.audAll": "Semua",
+  "page.settings-consent.colAction": "Aksi",
+  "page.settings-consent.detailTitle": "Detail Consent",
+  "page.settings-consent.detailAction": "Lihat detail consent",
+  "page.settings-consent.closeDetail": "Tutup detail",
+  "page.settings-consent.status": "Status"
 }

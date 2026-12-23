@@ -38,6 +38,9 @@ importers:
       '@edulink/mobile-core':
         specifier: workspace:*
         version: link:../../packages/mobile-core
+      '@edulink/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       framework7:
         specifier: ^9.4.0
         version: 9.4.0
@@ -75,6 +78,9 @@ importers:
       '@edulink/mobile-core':
         specifier: workspace:*
         version: link:../../packages/mobile-core
+      '@edulink/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       framework7:
         specifier: ^9.4.0
         version: 9.4.0
