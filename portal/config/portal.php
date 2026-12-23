@@ -11,7 +11,7 @@ return [
     'provisioning_template_db' => env('PROVISIONING_TEMPLATE_DB', 'edulink_tenant_template'),
 
     // FastAPI (backend) — PC-5: invalidasi cache tenant saat suspend/activate
-    'fastapi_url' => env('PORTAL_PLATFORM_API_URL', 'http://localhost:8100'),
+    'fastapi_url' => env('PORTAL_PLATFORM_API_URL', 'http://127.0.0.1:8100'),
     'fastapi_admin_email' => env('PORTAL_PLATFORM_API_EMAIL', 'super@edulink.id'),
     'fastapi_admin_password' => env('PORTAL_PLATFORM_API_PASSWORD', 'platform-password'),
 
