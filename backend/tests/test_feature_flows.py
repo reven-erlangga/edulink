@@ -139,8 +139,8 @@ async def test_finance_assessment_communications_flows(monkeypatch):
         assert "errors" not in notifs, notifs
         if notifs["data"]["notifications"]:
             nid = notifs["data"]["notifications"][0]["id"]
-            mr = await _gql("mutation($n:ID!){ markNotificationRead(notificationId:$n){ id } }", tok, {"n": nid})
-            assert "errors" not in mr, mr
+            mr = await _gql("mutation($n:ID!){ markNotificationRead(notificationId:$n) }", tok, {"n": nid})
+            assert "errors" not in mr and mr["data"]["markNotificationRead"] is True, mr
         hits = await _gql("query($q:String!){ globalSearch(q:$q){ entity title } }", tok, {"q": "Flow"})
         assert "errors" not in hits, hits
         dash = await _gql("query{ dashboardSummary { totalStudents } }", tok)
