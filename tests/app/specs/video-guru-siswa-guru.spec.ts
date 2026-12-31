@@ -1,5 +1,5 @@
-import { test } from '@e2e-dev/web';
-import { expect } from 'e2e';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,7 @@ import { join } from 'node:path';
  * Jalankan: pnpm exec e2e run tests/video-guru-siswa-guru.e2e.ts   (atau: pnpm test:e2e)
  */
 
-const BACKEND = process.env.EDULINK_BACKEND_URL ?? 'http://localhost:8101/graphql';
+const BACKEND = process.env.EDULINK_BACKEND_URL ?? 'http://localhost:8100/graphql';
 const API_ORIGIN = new URL(BACKEND).origin;
 const SUBDOMAIN = 'demo';
 const PWD = 'demo-password';
@@ -93,10 +93,10 @@ function ensureApiVideo(): Promise<SharedVideo> {
   return sharedPromise;
 }
 
-async function bodyIncludes(browser: any, text: string, timeoutMs = 30_000): Promise<boolean> {
+async function bodyIncludes(page: any, text: string, timeoutMs = 30_000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const found = await browser
+    const found = await page
       .evaluate((t: string) => document.body?.innerText?.includes(t) ?? false, text)
       .catch(() => false);
     if (found) return true;
@@ -105,11 +105,11 @@ async function bodyIncludes(browser: any, text: string, timeoutMs = 30_000): Pro
   return false;
 }
 
-async function loginViaUi(browser: any, email: string) {
-  await browser.goto('/auth/login');
-  await browser.locator('input[name="identifier"]').fill(email);
-  await browser.locator('input[name="password"]').fill(PWD);
-  await browser.locator('button[type="submit"]').click();
+async function loginViaUi(page: any, email: string) {
+  await page.goto('/auth/login');
+  await page.locator('input[name="identifier"]').fill(email);
+  await page.locator('input[name="password"]').fill(PWD);
+  await page.locator('button[type="submit"]').click();
   // Redirect pasca-login (guru → PWA guru, siswa → PWA siswa); cookie berlaku untuk host yang sama.
   await new Promise((r) => setTimeout(r, 2_000));
 }
@@ -154,25 +154,25 @@ test('API guru: upload video → HLS tersegmentasi siap & bisa diambil', async (
   }
 });
 
-test('browser guru: daftar video menampilkan video hasil upload API', async ({ app, browser }) => {
+test('page guru: daftar video menampilkan video hasil upload API', async ({ page }) => {
   const video = await ensureApiVideo();
-  await loginViaUi(browser, 'guru@demo.sch.id');
-  await browser.goto('/videos');
-  const listed = await bodyIncludes(browser, video.title);
+  await loginViaUi(page, 'guru@demo.sch.id');
+  await page.goto('/videos');
+  const listed = await bodyIncludes(page, video.title);
   if (!listed) throw new Error(`judul "${video.title}" tidak muncul di /videos`);
-  const ready = await bodyIncludes(browser, 'Siap', 5_000);
+  const ready = await bodyIncludes(page, 'Siap', 5_000);
   if (!ready) throw new Error('badge status Siap tidak ditemukan di kartu video');
 });
 
-test('browser guru: upload lewat formulir UI sampai siap', async ({ browser }) => {
+test('page guru: upload lewat formulir UI sampai siap', async ({ page }) => {
   const video = await ensureApiVideo();
-  await loginViaUi(browser, 'guru@demo.sch.id');
-  await browser.goto('/videos');
+  await loginViaUi(page, 'guru@demo.sch.id');
+  await page.goto('/videos');
 
   const uiTitle = `Video UI E2E ${MARK}`;
-  await browser.locator('input[maxlength="200"]').fill(uiTitle);
+  await page.locator('input[maxlength="200"]').fill(uiTitle);
   // Lightpanda CDP tidak mengimplementasikan selectOption Playwright — set nilai via DOM + event.
-  const classSet = await browser.evaluate((classId: string) => {
+  const classSet = await page.evaluate((classId: string) => {
     const sel = document.querySelector('form select') as HTMLSelectElement | null;
     if (!sel) return false;
     sel.value = classId;
@@ -181,13 +181,13 @@ test('browser guru: upload lewat formulir UI sampai siap', async ({ browser }) =
     return sel.value === classId;
   }, video.classId);
   if (!classSet) throw new Error('tidak bisa memilih kelas pada formulir upload');
-  await browser.locator('input[type="file"]').setInputFiles(fixtureVideo());
-  await browser.locator('form button[type="submit"]').click();
+  await page.locator('input[type="file"]').setInputFiles(fixtureVideo());
+  await page.locator('form button[type="submit"]').click();
 
-  const appeared = await bodyIncludes(browser, uiTitle, 60_000);
+  const appeared = await bodyIncludes(page, uiTitle, 60_000);
   if (!appeared) throw new Error(`video UI "${uiTitle}" tidak muncul setelah upload`);
   // UI mem-poll status; tunggu badge berubah dari Transcode… menjadi Siap.
-  const ready = await bodyIncludes(browser, 'Siap', 60_000);
+  const ready = await bodyIncludes(page, 'Siap', 60_000);
   if (!ready) throw new Error('video hasil upload UI tidak mencapai status Siap dalam 60 dtk');
 
   // Catat id video B untuk cleanup dari API.
@@ -197,25 +197,25 @@ test('browser guru: upload lewat formulir UI sampai siap', async ({ browser }) =
   if (found) uploadedIds.push(found.id);
 });
 
-test('browser siswa: embed memuat pemutar HLS video guru', async ({ browser }) => {
+test('page siswa: embed memuat pemutar HLS video guru', async ({ page }) => {
   const video = await ensureApiVideo();
-  await loginViaUi(browser, 'siswa@demo.sch.id');
+  await loginViaUi(page, 'siswa@demo.sch.id');
 
   // Mulai tunggu respons master.m3u8 sebelum navigasi, lalu buka embed publik.
-  const masterResponse = browser
+  const masterResponse = page
     .waitForResponse(/master\.m3u8/, { timeout: 20_000 })
     .then((r: any) => r.status())
     .catch(() => null);
-  await browser.goto(`/embed/video/${video.id}`);
+  await page.goto(`/embed/video/${video.id}`);
   const status = await masterResponse;
 
-  const hasPlayer = await browser.evaluate(() => {
+  const hasPlayer = await page.evaluate(() => {
     const el = document.querySelector('video');
     return !!el;
   });
   if (!hasPlayer) throw new Error('elemen <video> tidak ditemukan di embed');
 
-  // Lightpanda tidak punya MSE, jadi hls.js menyatakan browser tidak mendukung HLS dan
+  // Lightpanda tidak punya MSE, jadi hls.js menyatakan page tidak mendukung HLS dan
   // master.m3u8 tidak pernah diminta dari halaman. Itu keterbatasan engine, bukan aplikasi:
   // kebenaran streaming dibuktikan di fase API (master→rendition→segmen 200).
   // Di sini cukup buktikan embed siswa terpasang dengan benar untuk video yang ready:
@@ -224,7 +224,7 @@ test('browser siswa: embed memuat pemutar HLS video guru', async ({ browser }) =
   if (metaRes.status !== 200 || meta.status !== 'ready') {
     throw new Error(`meta embed tidak ready: ${metaRes.status} ${JSON.stringify(meta).slice(0, 200)}`);
   }
-  const body = await browser.evaluate(() => document.body?.innerText ?? '');
+  const body = await page.evaluate(() => document.body?.innerText ?? '');
   if (body.includes('tidak ditemukan') || body.includes('sedang diproses')) {
     throw new Error(`embed menampilkan fallback salah: ${body.slice(0, 200)}`);
   }

@@ -18,8 +18,11 @@ from app.domains.tenant.services.academics import (
 )
 from app.domains.tenant.services.scope import pinned_session
 from app.features.attendance.api.types import (  # noqa: F401
+    AttendanceAttachmentInput,
+    AttendanceAttachmentType,
     AttendanceCheckinInfoGql,
     AttendanceCheckinResultGql,
+    AttendanceHistoryType,
     AttendanceItemInput,
     AttendanceLiveGql,
     AttendanceLiveStudentGql,
@@ -27,24 +30,130 @@ from app.features.attendance.api.types import (  # noqa: F401
     AttendanceRecordType,
     AttendanceSessionType,
     OfflineAttendanceItemInput,
+    StudentAttendanceSessionType,
     SyncAttendanceResultType,
 )
 from app.features.attendance.infrastructure import repository as att_repo
 from app.features.attendance.infrastructure.helpers import (  # noqa: F401
     _att_activate_checkin,
+    _att_attachment_obj,
     _att_cfg,
     _att_class_access,
+    _att_history_obj,
     _att_session_obj,
     _iso,
     _notify_attendance_push,
 )
+from app.features.attendance.services.rules import (
+    AttendanceRuleError,
+    edit_requires_reason,
+    lesson_period_bounds,
+    parse_arrived_at,
+    resolve_arrived_at,
+    resolve_edit_reason,
+)
 from app.shared.context import TenantContext
-from app.shared.graphql_ids import gid
+from app.shared.graphql_ids import gid, gid_opt
+from app.shared.history import (
+    MODEL_ATTENDANCE_ATTACHMENT,
+    MODEL_ATTENDANCE_RECORD,
+    MODEL_ATTENDANCE_SESSION,
+    build_meta,
+    diff_changes,
+    record_history,
+)
 
 
-async def _fetch_session_obj(conn: AsyncConnection, session_id: str | uuid.UUID) -> AttendanceSessionType | None:
+async def _fetch_session_obj(
+    conn: AsyncConnection, session_id: str | uuid.UUID
+) -> AttendanceSessionType | None:
     row = await att_repo.fetch_session_row(conn, session_id)
     return _att_session_obj(row) if row else None
+
+
+async def _att_attachment_map(
+    conn: AsyncConnection, record_ids: list[str]
+) -> dict[str, list[AttendanceAttachmentType]]:
+    rows = await att_repo.fetch_attachments_for_records(conn, record_ids)
+    out: dict[str, list[AttendanceAttachmentType]] = {}
+    for row in rows:
+        key = str(row["record_id"])
+        out.setdefault(key, []).append(_att_attachment_obj(row))
+    return out
+
+
+async def _att_history_map(
+    conn: AsyncConnection, record_ids: list[str]
+) -> dict[str, list[AttendanceHistoryType]]:
+    rows = await att_repo.fetch_histories_for_models(conn, MODEL_ATTENDANCE_RECORD, record_ids)
+    out: dict[str, list[AttendanceHistoryType]] = {}
+    for row in rows:
+        key = str(row["model_id"])
+        out.setdefault(key, []).append(_att_history_obj(row))
+    return out
+
+
+async def _student_attendance_objs(
+    conn: AsyncConnection, rows: list[dict[str, Any]]
+) -> list[StudentAttendanceSessionType]:
+    record_ids = [str(r["record_id"]) for r in rows if r.get("record_id")]
+    att_map = await _att_attachment_map(conn, record_ids)
+    hist_map = await _att_history_map(conn, record_ids)
+    out: list[StudentAttendanceSessionType] = []
+    for r in rows:
+        rid = str(r["record_id"]) if r.get("record_id") else None
+        status = r.get("record_status") or (
+            "hadir" if r.get("checked_in_at") and r.get("checkin_method") else None
+        )
+        arrived = r.get("arrived_at") or r.get("checked_in_at")
+        out.append(StudentAttendanceSessionType(
+            session_id=gid(r["session_id"]),
+            record_id=gid(rid) if rid else None,
+            session_date=str(r["session_date"]),
+            class_id=gid(r["class_id"]),
+            class_name=r.get("class_name"),
+            subject_id=gid_opt(r.get("subject_id")) if r.get("subject_id") else None,
+            subject_name=r.get("subject_name"),
+            start_time=r.get("start_time"),
+            end_time=r.get("end_time"),
+            room=r.get("room"),
+            teacher_name=r.get("teacher_name"),
+            period_start_at=_iso(r.get("period_start_at")),
+            period_end_at=_iso(r.get("period_end_at")),
+            status=status,
+            note=r.get("note"),
+            source=r.get("source") or r.get("checkin_method"),
+            arrived_at=_iso(arrived),
+            checked_in_at=_iso(r.get("checked_in_at")),
+            checkin_method=r.get("checkin_method"),
+            attachments=att_map.get(rid or "", []),
+            history=hist_map.get(rid or "", []),
+        ))
+    return out
+
+
+async def _build_record_objs(
+    conn: AsyncConnection,
+    rows: Any,
+    *,
+    with_history: bool = True,
+) -> list[AttendanceRecordType]:
+    rows_list = list(rows)
+    record_ids = [str(r[0]) for r in rows_list]
+    att_map = await _att_attachment_map(conn, record_ids)
+    hist_map = await _att_history_map(conn, record_ids) if with_history else {}
+    result: list[AttendanceRecordType] = []
+    for r in rows_list:
+        rid = str(r[0])
+        result.append(AttendanceRecordType(
+            id=gid(r[0]), session_id=gid(r[1]), student_id=gid(r[2]),
+            status=r[3], note=r[4], source=str(r[5] or "manual"),
+            arrived_at=_iso(r[6]) if len(r) > 6 else None,
+            edited_at=_iso(r[7]) if len(r) > 7 else None,
+            attachments=att_map.get(rid, []),
+            history=hist_map.get(rid, []),
+        ))
+    return result
 
 
 
@@ -65,10 +174,122 @@ class AttendanceQuery:
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_READ)
         engine = ctx.db
+        roles = set(access.roles)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
-            rows = await att_repo.fetch_attendance_records(conn, session_id)
-        return [AttendanceRecordType(id=gid(r[0]), session_id=gid(r[1]),
-                student_id=gid(r[2]), status=r[3], note=r[4], source=str(r[5] or "manual")) for r in rows]
+            allowed: list[str] | None = None
+            if "parent" in roles or "student" in roles:
+                scope_sql, scope_params = access.students_scope()
+                allowed = await att_repo.fetch_scoped_student_ids(conn, scope_sql, scope_params)
+            rows = await att_repo.fetch_attendance_records(conn, session_id, allowed)
+            objs = await _build_record_objs(conn, rows)
+        return objs
+
+    @strawberry.field
+    async def attendance_record_history(
+        self, info: "strawberry.Info", record_id: strawberry.ID
+    ) -> list[AttendanceHistoryType]:
+        """Change history for one attendance record (including edit reasons)."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.ATTENDANCE_READ)
+        engine = ctx.db
+        roles = set(access.roles)
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            rec = await att_repo.fetch_record_full(conn, record_id)
+            if rec is None:
+                raise GraphQLError("record tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            if "parent" in roles or "student" in roles:
+                scope_sql, scope_params = access.students_scope()
+                ok = await att_repo.fetch_student_in_scope(conn, rec["student_id"], scope_sql, scope_params)
+                if ok is None:
+                    raise GraphQLError("record tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            else:
+                await _att_class_access(conn, access, rec["class_id"])
+            rows = await att_repo.fetch_histories_for_models(
+                conn, MODEL_ATTENDANCE_RECORD, [str(rec["id"])]
+            )
+        return [_att_history_obj(r) for r in rows]
+
+    @strawberry.field
+    async def student_attendance(
+        self,
+        info: "strawberry.Info",
+        student_id: strawberry.ID | None = None,
+        from_date: str | None = None,
+        to_date: str | None = None,
+    ) -> list[StudentAttendanceSessionType]:
+        """Per-lesson attendance for a student/parent (arrival time & attachments included)."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.ATTENDANCE_READ)
+        roles = set(access.roles)
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            target_id = str(student_id) if student_id else None
+            if "student" in roles and target_id is None:
+                me = await att_repo.fetch_student_by_user_id(conn, access.user_id)
+                if me is None:
+                    raise GraphQLError("Akun siswa tidak ditemukan", extensions={"code": "NOT_FOUND"})
+                target_id = str(me["id"])
+            if target_id is None:
+                raise GraphQLError("studentId wajib diisi", extensions={"code": "BAD_REQUEST"})
+            if "parent" in roles or "student" in roles:
+                scope_sql, scope_params = access.students_scope()
+                ok = await att_repo.fetch_student_in_scope(conn, target_id, scope_sql, scope_params)
+                if ok is None:
+                    raise GraphQLError("siswa tidak ditemukan/out-of-scope", extensions={"code": "NOT_FOUND"})
+            rows = await att_repo.fetch_student_attendance_list(
+                conn, target_id, from_date, to_date
+            )
+            out = await _student_attendance_objs(conn, rows)
+        return out
+
+    @strawberry.field
+    async def student_attendance_detail(
+        self,
+        info: "strawberry.Info",
+        session_id: strawberry.ID,
+        student_id: strawberry.ID | None = None,
+    ) -> StudentAttendanceSessionType:
+        """Detail of one attendance session for a student/parent detail page."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.ATTENDANCE_READ)
+        roles = set(access.roles)
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            candidates: list[str] = []
+            if student_id:
+                candidates = [str(student_id)]
+            elif "student" in roles:
+                me = await att_repo.fetch_student_by_user_id(conn, access.user_id)
+                if me is None:
+                    raise GraphQLError("Akun siswa tidak ditemukan", extensions={"code": "NOT_FOUND"})
+                candidates = [str(me["id"])]
+            elif "parent" in roles:
+                # Parent opens a detail link without ?child=: resolve from linked children.
+                candidates = await att_repo.fetch_guardian_student_ids(conn, access.user_id)
+            if not candidates:
+                raise GraphQLError("studentId wajib diisi", extensions={"code": "BAD_REQUEST"})
+            if "parent" in roles or "student" in roles:
+                scope_sql, scope_params = access.students_scope()
+                scoped: list[str] = []
+                for cid in candidates:
+                    ok = await att_repo.fetch_student_in_scope(conn, cid, scope_sql, scope_params)
+                    if ok is not None:
+                        scoped.append(cid)
+                candidates = scoped
+                if not candidates:
+                    raise GraphQLError("siswa tidak ditemukan/out-of-scope", extensions={"code": "NOT_FOUND"})
+            for cid in candidates:
+                rows = await att_repo.fetch_student_attendance_list(
+                    conn, cid, session_id=session_id
+                )
+                if rows:
+                    objs = await _student_attendance_objs(conn, rows)
+                    if objs:
+                        return objs[0]
+            raise GraphQLError("presensi tidak ditemukan", extensions={"code": "NOT_FOUND"})
     @strawberry.field
     async def attendance_session(self, info: "strawberry.Info", session_id: strawberry.ID) -> AttendanceSessionType:
         ctx: TenantContext = info.context
@@ -293,15 +514,21 @@ class AttendanceMutation:
         self, info: "strawberry.Info", class_id: strawberry.ID,
         session_date: str, subject_id: strawberry.ID | None = None,
         checkin_enabled: bool = False, checkin_mode: str = "manual",
+        timetable_slot_id: strawberry.ID | None = None,
     ) -> AttendanceSessionType:
-        """US-20: get-or-create daily session (idempotent per class+date+subject)."""
+        """US-20: get-or-create daily session (idempotent per class+date+subject/slot).
+
+        When `timetableSlotId` is provided (or exactly one timetable slot
+        matches the class+teacher on that day), the session binds the slot and
+        stores the lesson period (`periodStartAt`/`periodEndAt`).
+        """
         from datetime import date as _date
 
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_WRITE)
         try:
-            _date.fromisoformat(session_date)
+            session_day = _date.fromisoformat(session_date)
         except ValueError:
             raise GraphQLError("session_date must be YYYY-MM-DD", extensions={"code": "BAD_REQUEST"}) from None
         engine = ctx.db
@@ -309,14 +536,83 @@ class AttendanceMutation:
             cls = await att_repo.fetch_class_school(conn, class_id)
             if cls is None or uuid.UUID(str(cls[0])) not in access.accessible_schools:
                 raise GraphQLError("class not found/out of scope", extensions={"code": "NOT_FOUND"})
-            existing = await att_repo.fetch_existing_session(conn, class_id, session_date, subject_id)
+            # Validate teacher access to the class (except org-level/principal).
+            await _att_class_access(conn, access, class_id)
+
+            slot: dict[str, Any] | None = None
+            if timetable_slot_id:
+                slot = await att_repo.fetch_timetable_slot(conn, timetable_slot_id)
+                if slot is None or str(slot["class_id"]) != str(class_id):
+                    raise GraphQLError("slot jadwal tidak ditemukan di kelas ini", extensions={"code": "BAD_REQUEST"})
+                roles = set(access.roles)
+                if not (access.has_org_role or "principal" in roles):
+                    if slot.get("teacher_id") and str(slot["teacher_id"]) != str(access.user_id):
+                        raise GraphQLError("Bukan guru pada slot jadwal ini", extensions={"code": "PERMISSION_DENIED"})
+            else:
+                candidates = await att_repo.fetch_class_day_slots(conn, class_id, session_day.weekday())
+                if subject_id:
+                    candidates = [c for c in candidates if str(c.get("subject_id")) == str(subject_id)]
+                if not (access.has_org_role or "principal" in set(access.roles)):
+                    mine = [c for c in candidates if str(c.get("teacher_id") or "") == str(access.user_id)]
+                    if mine:
+                        candidates = mine
+                if len(candidates) == 1:
+                    slot = candidates[0]
+            if slot is not None and subject_id is None and slot.get("subject_id"):
+                subject_id = gid(slot["subject_id"])
+            period_start = None
+            period_end = None
+            if slot is not None:
+                tz_name = await att_repo.fetch_school_timezone(conn, slot["school_id"])
+                try:
+                    period_start, period_end = lesson_period_bounds(
+                        session_date, slot["start_time"], slot["end_time"], tz_name
+                    )
+                except AttendanceRuleError as exc:
+                    raise GraphQLError(str(exc), extensions={"code": exc.code}) from exc
+
+            existing = await att_repo.fetch_existing_session(
+                conn, class_id, session_date, subject_id, slot["id"] if slot else None
+            )
             if existing is not None:
                 sid = existing[0]
+                raw_existing = await att_repo.fetch_session_raw(conn, sid)
+                if (
+                    slot is not None
+                    and raw_existing is not None
+                    and raw_existing.get("period_end_at") is None
+                ):
+                    await att_repo.update_session_schedule(
+                        conn,
+                        session_id=sid,
+                        timetable_slot_id=slot["id"],
+                        period_start_at=period_start,
+                        period_end_at=period_end,
+                    )
             else:
                 sid = uuid.uuid4()
                 await att_repo.insert_attendance_session(
                     conn, session_pk=sid, class_id=class_id, subject_id=subject_id,
                     session_date=session_date, recorded_by=access.user_id,
+                    timetable_slot_id=slot["id"] if slot else None,
+                    period_start_at=period_start, period_end_at=period_end,
+                )
+                await record_history(
+                    conn,
+                    organization_id=access.organization_id,
+                    school_id=cls[0],
+                    model_type=MODEL_ATTENDANCE_SESSION,
+                    model_id=sid,
+                    action="created",
+                    actor_user_id=access.user_id,
+                    changes={"after": {
+                        "classId": str(class_id), "subjectId": str(subject_id) if subject_id else None,
+                        "sessionDate": session_date,
+                        "timetableSlotId": str(slot["id"]) if slot else None,
+                        "periodStartAt": period_start.isoformat() if period_start else None,
+                        "periodEndAt": period_end.isoformat() if period_end else None,
+                    }},
+                    meta=build_meta(None),
                 )
             opened_info = None
             if checkin_enabled:
@@ -353,15 +649,20 @@ class AttendanceMutation:
         self, info: "strawberry.Info", session_id: strawberry.ID,
         items: list[AttendanceItemInput],
         source: str = "manual",
+        reason: str | None = None,
     ) -> bool:
-        """US-20: bulk submit one screen (defaults handled client-side).
-        Rules: note required for izin/alpa; empty submit allowed only if
-        attendance.allow_empty_submit; re-submit within edit window; locked after
-        (banner + ask admin, US-20 AC8) unless ATTENDANCE_OVERRIDE."""
+        """US-20: bulk submit from one screen.
+
+        Rules:
+        - `note` is required for izin/alpa; empty submit follows config.
+        - Edits during the lesson are free; after the lesson (`periodEndAt`)
+          `reason` is required. Every change + reason is written to
+          `model_histories` (morph, `meta.reason`) so repeated edits with
+          different reasons all leave a trail.
+        """
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_WRITE)
-        from datetime import datetime as _dt
         from datetime import timezone as _tz
 
         valid = {"hadir", "terlambat", "sakit", "izin", "alpa"}
@@ -380,27 +681,19 @@ class AttendanceMutation:
                 raise GraphQLError(
                     "source item tidak valid", extensions={"code": "BAD_REQUEST"})
         engine = ctx.db
+        now = datetime.now(_tz.utc)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             sess = await att_repo.fetch_session_for_submit(conn, session_id)
             if sess is None or uuid.UUID(str(sess[0])) not in access.accessible_schools:
                 raise GraphQLError("session not found/out of scope", extensions={"code": "NOT_FOUND"})
-            if sess[2] == "submitted" and sess[3] is not None:
-                # US-20 AC4/AC8: re-submit allowed within edit window only
-                try:
-                    from app.services.config import ConfigContext as _CCtx
-                    from app.services.config import make_service as _mk
-                    from app.services.config_repo import SqlConfigRepo as _Repo
-
-                    _svc = _mk(_Repo(engine))
-                    window_h = int(await _svc.resolve(
-                        _CCtx(organization_id=str(access.organization_id)), "attendance.edit_window_hours"))
-                except Exception:
-                    window_h = 24
-                sub = sess[3]
-                age_h = (_dt.now(_tz.utc) - sub).total_seconds() / 3600 if sub.tzinfo else 9999
-                if age_h > window_h and Permission.ATTENDANCE_OVERRIDE not in access.permissions:
-                    raise GraphQLError(
-                        "session locked — ask an admin (override required)", extensions={"code": "PRECONDITION_FAILED"})
+            await _att_class_access(conn, access, sess[1])
+            requires_reason = edit_requires_reason(now, sess[5], sess[3])
+            try:
+                clean_reason = resolve_edit_reason(
+                    requires_reason=requires_reason, reason=reason
+                )
+            except AttendanceRuleError as exc:
+                raise GraphQLError(str(exc), extensions={"code": exc.code}) from exc
             if not items:
                 try:
                     from app.services.config import ConfigContext as _CCtx2
@@ -414,13 +707,66 @@ class AttendanceMutation:
                     allow_empty = True
                 if not allow_empty:
                     raise GraphQLError("empty submit not allowed", extensions={"code": "BAD_REQUEST"})
+            existing_rows = await att_repo.fetch_existing_records_full(conn, session_id)
+            existing_map = {str(r["student_id"]): r for r in existing_rows}
             for it in items:
+                student_key = str(it.student_id)
+                before = existing_map.get(student_key)
+                try:
+                    provided_arrival = parse_arrived_at(it.arrived_at)
+                except AttendanceRuleError as exc:
+                    raise GraphQLError(str(exc), extensions={"code": exc.code}) from exc
+                arrived_at = resolve_arrived_at(it.status, provided_arrival, now)
+                item_source = (it.source or src).strip().lower() if it.source else src
+                record_id = before["id"] if before else uuid.uuid4()
                 await att_repo.upsert_submit_record(
-                    conn, record_id=uuid.uuid4(), session_id=session_id, student_id=it.student_id,
-                    status=it.status, note=(it.note or None),
-                    source=(it.source or src).strip().lower() if it.source else src,
+                    conn, record_id=record_id, session_id=session_id, student_id=it.student_id,
+                    status=it.status, note=(it.note or None), source=item_source,
+                    arrived_at=arrived_at, edited_by=access.user_id, edited_at=now,
                 )
+                before_state = (
+                    {
+                        "status": before["status"], "note": before.get("note"),
+                        "source": before.get("source"),
+                        "arrivedAt": _iso(before.get("arrived_at")),
+                    }
+                    if before is not None else None
+                )
+                after_state = {
+                    "status": it.status, "note": (it.note or None),
+                    "source": item_source, "arrivedAt": _iso(arrived_at),
+                }
+                changes = diff_changes(before_state, after_state) if before_state is not None else {"after": after_state}
+                if before is None or changes or clean_reason:
+                    await record_history(
+                        conn,
+                        organization_id=access.organization_id,
+                        school_id=sess[0],
+                        model_type=MODEL_ATTENDANCE_RECORD,
+                        model_id=record_id,
+                        action="created" if before is None else "updated",
+                        actor_user_id=access.user_id,
+                        changes=changes or {"after": after_state},
+                        meta=build_meta(
+                            clean_reason,
+                            sessionId=str(session_id),
+                            studentId=student_key,
+                            source=item_source,
+                        ),
+                    )
             await att_repo.mark_session_submitted(conn, session_id)
+            if sess[2] == "submitted" or clean_reason:
+                await record_history(
+                    conn,
+                    organization_id=access.organization_id,
+                    school_id=sess[0],
+                    model_type=MODEL_ATTENDANCE_SESSION,
+                    model_id=session_id,
+                    action="updated",
+                    actor_user_id=access.user_id,
+                    changes={"before": {"status": sess[2]}, "after": {"status": "submitted"}},
+                    meta=build_meta(clean_reason, source=src, count=len(items)),
+                )
             await conn.commit()
         from app.domains.tenant.services import audit as _audit
 
@@ -447,8 +793,11 @@ class AttendanceMutation:
     async def record_attendance(
         self, info: "strawberry.Info", session_id: strawberry.ID,
         student_id: strawberry.ID, status: str, note: str | None = None,
+        arrived_at: str | None = None, reason: str | None = None,
     ) -> bool:
         """Single-record path (kept for compat) — same rules as bulk submit."""
+        from datetime import timezone as _tz
+
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_WRITE)
@@ -457,32 +806,165 @@ class AttendanceMutation:
         if status in ("izin", "alpa") and not (note or "").strip():
             raise GraphQLError("note required for izin/alpa", extensions={"code": "BAD_REQUEST"})
         engine = ctx.db
+        now = datetime.now(_tz.utc)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
-            sess = await att_repo.fetch_session_for_record(conn, session_id)
+            sess = await att_repo.fetch_session_for_submit(conn, session_id)
             if sess is None or uuid.UUID(str(sess[0])) not in access.accessible_schools:
                 raise GraphQLError("session not found/out of scope", extensions={"code": "NOT_FOUND"})
-            if sess[1] == "submitted" and Permission.ATTENDANCE_OVERRIDE not in access.permissions:
-                try:
-                    from app.services.config import ConfigContext as _CCtx
-                    from app.services.config import make_service as _mk
-                    from app.services.config_repo import SqlConfigRepo as _Repo
-
-                    _svc = _mk(_Repo(engine))
-                    window_h = int(await _svc.resolve(
-                        _CCtx(organization_id=str(access.organization_id)), "attendance.edit_window_hours"))
-                except Exception:
-                    window_h = 24
-                from datetime import datetime as _dt
-                from datetime import timezone as _tz
-
-                sub = sess[2]
-                age_h = (_dt.now(_tz.utc) - sub).total_seconds() / 3600 if sub and sub.tzinfo else 9999
-                if age_h > window_h:
-                    raise GraphQLError(
-                        "session locked — ask an admin (override required)", extensions={"code": "PRECONDITION_FAILED"})
+            await _att_class_access(conn, access, sess[1])
+            requires_reason = edit_requires_reason(now, sess[5], sess[3])
+            try:
+                clean_reason = resolve_edit_reason(requires_reason=requires_reason, reason=reason)
+                provided_arrival = parse_arrived_at(arrived_at)
+            except AttendanceRuleError as exc:
+                raise GraphQLError(str(exc), extensions={"code": exc.code}) from exc
+            existing_rows = await att_repo.fetch_existing_records_full(conn, session_id)
+            before = next((r for r in existing_rows if str(r["student_id"]) == str(student_id)), None)
+            record_id = before["id"] if before else uuid.uuid4()
+            arrival = resolve_arrived_at(status, provided_arrival, now)
             await att_repo.upsert_record(
-                conn, record_id=uuid.uuid4(), session_id=session_id, student_id=student_id,
-                status=status, note=note,
+                conn, record_id=record_id, session_id=session_id, student_id=student_id,
+                status=status, note=note, arrived_at=arrival,
+                edited_by=access.user_id, edited_at=now,
+            )
+            before_state = (
+                {"status": before["status"], "note": before.get("note"),
+                 "arrivedAt": _iso(before.get("arrived_at"))}
+                if before is not None else None
+            )
+            after_state = {"status": status, "note": (note or None), "arrivedAt": _iso(arrival)}
+            changes = diff_changes(before_state, after_state) if before_state is not None else {"after": after_state}
+            if before is None or changes or clean_reason:
+                await record_history(
+                    conn,
+                    organization_id=access.organization_id,
+                    school_id=sess[0],
+                    model_type=MODEL_ATTENDANCE_RECORD,
+                    model_id=record_id,
+                    action="created" if before is None else "updated",
+                    actor_user_id=access.user_id,
+                    changes=changes or {"after": after_state},
+                    meta=build_meta(clean_reason, sessionId=str(session_id), studentId=str(student_id)),
+                )
+            await conn.commit()
+        return True
+
+    @strawberry.mutation
+    async def add_attendance_attachment(
+        self, info: "strawberry.Info", record_id: strawberry.ID,
+        storage_key: str, file_name: str | None = None,
+        mime_type: str | None = None, size_bytes: int | None = None,
+        reason: str | None = None,
+    ) -> AttendanceAttachmentType:
+        """Attach an evidence photo/file (e.g. late letter) to a record."""
+        from datetime import timezone as _tz
+
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.ATTENDANCE_WRITE)
+        key = (storage_key or "").strip()
+        if not key or ".." in key or not key.startswith("attendance/"):
+            raise GraphQLError(
+                "storageKey tidak valid (harus hasil unggahan attendance/)",
+                extensions={"code": "BAD_REQUEST"},
+            )
+        engine = ctx.db
+        now = datetime.now(_tz.utc)
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            rec = await att_repo.fetch_record_full(conn, record_id)
+            if rec is None or uuid.UUID(str(rec["school_id"])) not in access.accessible_schools:
+                raise GraphQLError("record tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            await _att_class_access(conn, access, rec["class_id"])
+            sess = await att_repo.fetch_session_for_submit(conn, rec["session_id"])
+            requires_reason = edit_requires_reason(now, sess[5] if sess else None, sess[3] if sess else None)
+            try:
+                clean_reason = resolve_edit_reason(requires_reason=requires_reason, reason=reason)
+            except AttendanceRuleError as exc:
+                raise GraphQLError(str(exc), extensions={"code": exc.code}) from exc
+            att_id = uuid.uuid4()
+            await att_repo.insert_attachment(
+                conn, attachment_id=att_id,
+                organization_id=access.organization_id, school_id=rec["school_id"],
+                record_id=record_id, storage_key=key, file_name=file_name,
+                mime_type=mime_type, size_bytes=size_bytes, uploaded_by=access.user_id,
+            )
+            await record_history(
+                conn,
+                organization_id=access.organization_id,
+                school_id=rec["school_id"],
+                model_type=MODEL_ATTENDANCE_ATTACHMENT,
+                model_id=att_id,
+                action="created",
+                actor_user_id=access.user_id,
+                changes={"after": {"recordId": str(record_id), "storageKey": key, "fileName": file_name}},
+                meta=build_meta(clean_reason, recordId=str(record_id)),
+            )
+            await record_history(
+                conn,
+                organization_id=access.organization_id,
+                school_id=rec["school_id"],
+                model_type=MODEL_ATTENDANCE_RECORD,
+                model_id=record_id,
+                action="updated",
+                actor_user_id=access.user_id,
+                changes={"after": {"attachmentId": str(att_id), "fileName": file_name, "storageKey": key}},
+                meta=build_meta(clean_reason, sessionId=str(rec["session_id"])),
+            )
+            await conn.commit()
+            rows = await att_repo.fetch_attachments_for_records(conn, [str(record_id)])
+            row = next((r for r in rows if str(r["id"]) == str(att_id)), None)
+        if row is None:
+            raise GraphQLError("gagal menyimpan lampiran", extensions={"code": "INTERNAL"})
+        return _att_attachment_obj(row)
+
+    @strawberry.mutation
+    async def delete_attendance_attachment(
+        self, info: "strawberry.Info", attachment_id: strawberry.ID,
+        reason: str | None = None,
+    ) -> bool:
+        from datetime import timezone as _tz
+
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.ATTENDANCE_WRITE)
+        engine = ctx.db
+        now = datetime.now(_tz.utc)
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            att = await att_repo.fetch_attachment(conn, attachment_id)
+            if att is None:
+                raise GraphQLError("lampiran tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            rec = await att_repo.fetch_record_full(conn, att["record_id"])
+            if rec is None:
+                raise GraphQLError("record tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            await _att_class_access(conn, access, rec["class_id"])
+            sess = await att_repo.fetch_session_for_submit(conn, rec["session_id"])
+            requires_reason = edit_requires_reason(now, sess[5] if sess else None, sess[3] if sess else None)
+            try:
+                clean_reason = resolve_edit_reason(requires_reason=requires_reason, reason=reason)
+            except AttendanceRuleError as exc:
+                raise GraphQLError(str(exc), extensions={"code": exc.code}) from exc
+            await att_repo.soft_delete_attachment(conn, attachment_id)
+            await record_history(
+                conn,
+                organization_id=access.organization_id,
+                school_id=att["school_id"],
+                model_type=MODEL_ATTENDANCE_ATTACHMENT,
+                model_id=attachment_id,
+                action="deleted",
+                actor_user_id=access.user_id,
+                changes={"before": {"recordId": str(att["record_id"]), "storageKey": att["storage_key"]}},
+                meta=build_meta(clean_reason, recordId=str(att["record_id"])),
+            )
+            await record_history(
+                conn,
+                organization_id=access.organization_id,
+                school_id=att["school_id"],
+                model_type=MODEL_ATTENDANCE_RECORD,
+                model_id=att["record_id"],
+                action="updated",
+                actor_user_id=access.user_id,
+                changes={"before": {"attachmentId": str(attachment_id), "storageKey": att["storage_key"]}},
+                meta=build_meta(clean_reason, sessionId=str(att["session_id"])),
             )
             await conn.commit()
         return True
@@ -648,7 +1130,9 @@ class AttendanceMutation:
                     already_checked_in=True,
                 )
             await att_repo.upsert_checkin_record(
-                conn, record_id=uuid.uuid4(), session_id=session_id, student_id=me["id"], status=status, source=method_n,
+                conn, record_id=uuid.uuid4(), session_id=session_id, student_id=me["id"],
+                status=status, source=method_n,
+                arrived_at=now if status in ("hadir", "terlambat") else None,
             )
             checked_iso = _iso(inserted[1]) or now.isoformat()
             await conn.commit()

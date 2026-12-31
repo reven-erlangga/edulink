@@ -6,7 +6,7 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const APP_DIRS = { teacher: 'frontend/app/teacher', education: 'frontend/app/education' };
 const CLIENT_DIR = 'frontend/client';
 const UI_DIR = 'frontend/packages/ui';
@@ -1240,7 +1240,7 @@ test('Objective: Fase 2 presensi — push check-in + geofence, deep link siswa, 
   assert.match(tenant, /async def attendance_checkin_info/, 'query info check-in siswa');
   assert.match(tenant, /session_mode not in \("qr", "both"\)/, 'mode QR guard');
   assert.match(tenant, /"method": method_n/, 'simpan method qr/push');
-  assert.match(tenant, /"src": source\}/, 'source qr/push');
+  assert.match(tenant, /"src": source/, 'source qr/push');
   // Test backend Fase 2 (mock schedule_push)
   const testFile = read('backend/tests/test_attendance_qr_geofence.py');
   for (const token of ['fake_schedule_push', 'push_calls', 'attendance.push_checkin_enabled', 'method:\\"push\\"', 'attendanceCheckinInfo', 'push_dup']) {

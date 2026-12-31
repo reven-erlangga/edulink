@@ -41,7 +41,7 @@ fakeWindow.clearTimeout = clearTimeout;
 globalThis.window = fakeWindow;
 globalThis.document = fakeDocument;
 
-const { startExamProctor } = await import('../../frontend/packages/mobile-core/src/exam-proctor.ts');
+const { startExamProctor } = await import('../../../frontend/packages/mobile-core/src/exam-proctor.ts');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const sent = [];

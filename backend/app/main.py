@@ -219,6 +219,61 @@ def create_app() -> FastAPI:
             "size": len(raw),
         }
 
+    @application.post("/uploads/attendance")
+    async def upload_attendance_attachment(request: Request) -> dict:
+        """Upload attendance evidence photo (e.g. late letter) — Bearer + attendance.write."""
+        from app.api.graphql.guards import require_permission
+        from app.api.graphql.tenant import TenantContext
+        from app.core.permissions import Permission
+
+        try:
+            body = await request.json()
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail="Body JSON tidak valid") from exc
+        ctx = TenantContext(request)
+        try:
+            access = await ctx.authenticate()
+            require_permission(access, Permission.ATTENDANCE_WRITE)
+        except Exception as exc:  # noqa: BLE001
+            code = (getattr(exc, "extensions", None) or {}).get("code")
+            status_code = 401 if code in ("UNAUTHENTICATED", "TOKEN_INVALID", "TOKEN_EXPIRED") else 403
+            raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+        data_url = str(body.get("dataUrl") or "")
+        m = re.match(r"^data:image/(png|jpeg|jpg|webp);base64,(.+)$", data_url, re.S)
+        if not m:
+            raise HTTPException(status_code=400, detail="Format gambar harus PNG/JPEG/WebP")
+        try:
+            raw = base64.b64decode(m.group(2), validate=True)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail="Data gambar rusak") from exc
+        if not raw or len(raw) > 5 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Ukuran gambar maksimal 5 MB")
+        if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+            ext, mime = "png", "image/png"
+        elif raw.startswith(b"\xff\xd8\xff"):
+            ext, mime = "jpg", "image/jpeg"
+        elif len(raw) > 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+            ext, mime = "webp", "image/webp"
+        else:
+            raise HTTPException(status_code=400, detail="Isi file bukan gambar PNG/JPEG/WebP yang valid")
+        raw_name = str(body.get("name") or "bukti-presensi")[:180].strip() or "bukti-presensi"
+        safe_name = re.sub(r"[^A-Za-z0-9._ -]", "_", raw_name).strip() or "bukti-presensi"
+        key = f"attendance/{uuid.uuid4().hex}.{ext}"
+        try:
+            from app.services.storage import StorageError, get_storage
+
+            get_storage().put_bytes(key, raw, mime, "public, max-age=86400")
+        except StorageError as exc:
+            raise HTTPException(status_code=503, detail="Penyimpanan file sedang tidak tersedia") from exc
+        base = (settings().public_base_url or str(request.base_url)).rstrip("/")
+        return {
+            "url": f"{base}/media/object/{key}",
+            "key": key,
+            "name": safe_name,
+            "mime": mime,
+            "size": len(raw),
+        }
+
     @application.post("/attendance/voice")
     async def attendance_voice(request: Request) -> dict:
         """Presensi suara guru (plans/31 §8): STT lokal ringan + parser roster.

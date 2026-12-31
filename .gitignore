@@ -58,3 +58,9 @@ coverage/
 .agents/
 .claude/
 .cursor/
+.e2e/smart-report.html
+.e2e/test-history.json
+.e2e/test-history.runs/
+.e2e/attachments/
+.e2e/traces/
+tests/.e2e/

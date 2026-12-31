@@ -274,11 +274,18 @@ def context_period_bounds(context: dict[str, Any]) -> tuple[date | None, date | 
     return None, None
 
 
-def attendance_href(class_id: str, date_iso: str, session_id: str | None = None) -> str:
+def attendance_href(
+    class_id: str,
+    date_iso: str,
+    session_id: str | None = None,
+    slot_id: str | None = None,
+) -> str:
     """Tautan tindak lanjut kartu pelajaran → halaman presensi kelas."""
     q = f"classId={class_id}&date={date_iso}"
     if session_id:
         q += f"&sessionId={session_id}"
+    if slot_id:
+        q += f"&slotId={slot_id}"
     return f"/attendance?{q}"
 
 
@@ -340,7 +347,7 @@ def compute_next_lesson(
             "starting_soon": state == "upcoming" and 0 <= minutes_until <= lead,
             "lead_minutes": lead,
             "session_id": session_id,
-            "href": attendance_href(slot.class_id, date_iso, session_id),
+            "href": attendance_href(slot.class_id, date_iso, session_id, slot.slot_id),
         }
 
     # 1) Hari ini: ongoing dulu, lalu upcoming terdekat.
