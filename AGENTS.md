@@ -103,6 +103,33 @@ Dua app **tidak pernah** import source satu sama lain (tidak ada `../client/` da
 13. Authorization is enforced in the API (RLS + permissions), never in the frontend.
 14. No PII in logs, in analytics events, or in error messages.
 
+### Language & collaboration
+15. **English for engineering communication.** Assistant responses, code,
+    identifiers, comments, test names, branch names, commit messages, PR
+    titles/bodies, and technical documentation are written in English.
+    Indonesian is reserved for user-facing UI copy and i18n strings (rule 8).
+16. **Conventional commits.** Commit and PR titles use
+    `<type>(<scope>): <summary>` in English, e.g.
+    `feat(attendance): schedule-based attendance workflow`.
+17. **PR format.** Every PR body is in English and follows this structure:
+
+    ```markdown
+    ## Summary
+    - What changed and why.
+
+    ## Changes
+    - Key changes grouped by area.
+
+    ## Verification
+    - Commands/tests run and their results.
+
+    ## Notes
+    - Risks, migrations, follow-ups (optional).
+    ```
+
+    Keep the PR title/body updated when follow-up commits change scope, and
+    always use the base branch explicitly requested by the user.
+
 ---
 
 ## Commands

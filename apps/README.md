@@ -1,0 +1,99 @@
+# EduLink Backend Apps
+
+Target backend services for the microservice migration:
+
+**6 domain services + 1 GraphQL Gateway = 7 deployables**
+
+See [`catalog.yaml`](./catalog.yaml) for the machine-readable catalog and
+[`../backend/MICROSERVICE_MIGRATION.md`](../backend/MICROSERVICE_MIGRATION.md) for the migration plan.
+
+```text
+apps/
+├── gateway/                # G0 GraphQL Gateway
+├── identity_core/          # S1 Identity & Core
+├── academic/               # S2 Academic
+├── attendance_cbt/         # S3 Attendance & CBT
+├── school_admin/           # S4 School Admin
+├── communication_media/    # S5 Communication & Media
+└── platform/               # S6 Platform
+```
+
+Existing code stays in `backend/app/` until each domain is extracted. Do not
+duplicate implementations in both locations.
+
+## Boundaries and Data Owners
+
+| ID | Service | Owns | Does not own |
+|---|---|---|---|
+| S1 | Identity & Core | Auth, sessions, users, RBAC, organizations, schools, settings, config, audit | Academic, attendance, billing, chat, media processing |
+| S2 | Academic | Academic periods, classes, subjects, enrollments, timetable, assessments, grades, report cards, assignments, learning content metadata | Credentials, attendance records, exam attempts |
+| S3 | Attendance & CBT | Attendance sessions/records/check-ins, exams, attempts, answers, proctoring | Student master data, grades, media storage |
+| S4 | School Admin | Students, guardians, teachers, activation codes, PPDB, staff operations, finance, bills, payments | Auth/session tables, academic grading, chat/notifications |
+| S5 | Communication & Media | Notifications, announcements, chat, push, uploads, storage, media processing, speech, PDF | User/student master data, billing, exam answers |
+| S6 | Platform | Platform admin auth, `/admin/graphql`, tenant catalog, provisioning, billing gates, platform audit | Tenant business tables except through contracts |
+| G0 | GraphQL Gateway | Public GraphQL composition, auth/tenant forwarding, rate limits, tracing | Business data |
+
+## Data Ownership Rules
+
+1. Every table has exactly one owning service.
+2. No service writes directly to another service's tables.
+3. Cross-service reads use internal APIs, events, or explicitly owned read models.
+4. Cross-service references use immutable UUIDs, not cross-database foreign keys.
+5. Tenant data services enforce RLS; the gateway never bypasses tenant context.
+6. Platform data (`edulink_platform`) is owned by S6 and isolated from tenant data.
+7. Shared libraries contain contracts and helpers only, never business data access.
+
+## Shared Contracts
+
+| Contract | Owner | Consumers |
+|---|---|---|
+| Auth verification, sessions, RBAC, permissions | S1 | Gateway, S2-S6 |
+| Tenant resolution and catalog | S6 | Gateway, S1-S5 |
+| User, school, and config lookup | S1 | S2-S6 |
+| Student, guardian, teacher lookup | S4 | S2, S3, S5 |
+| Class and enrollment lookup | S2 | S3, S4, S5 |
+| Audit event ingestion | S1 | S2-S6 |
+| Notification dispatch | S5 | S2, S3, S4, S6 |
+| Object storage and media processing | S5 | S2, S4 |
+
+## Extraction Order
+
+1. Phase 0: discovery and boundary confirmation
+2. Phase 1: shared library and service template
+3. Phase 2: GraphQL Gateway
+4. Phase 3: data separation readiness
+5. S1 Identity & Core
+6. S4 School Admin (People first, then Finance/Operations)
+7. S2 Academic
+8. S3 Attendance & CBT
+9. S5 Communication & Media
+10. S6 Platform
+11. Cutover, cleanup, decommission monolith
+
+## Service Stack Options
+
+Each service may use one of the following stacks. Pick one stack per service,
+record it in that service's `README.md`, and keep the service structure
+feature-driven.
+
+| Language | Framework | Structure convention |
+|---|---|---|
+| Go | Kratos (`go-kratos/kratos`) | Follow the generated Kratos layout (`cmd/`, `api/`, `configs/`, `internal/{biz,data,service,server}/`, `third_party/`). Group each feature inside the generated layers under its feature name. |
+| Python | FastAPI + Strawberry (same stack as current backend) | Follow the existing feature-driven backend layout: `app/features/<feature>/{api,services,infrastructure}` plus `app/shared/` for the kernel. |
+| Rust | Rocket (`rocket.rs`) | Follow the Rocket starter layout (`Cargo.toml`, `src/main.rs`, `src/routes.rs`, etc.) and group feature modules under `src/features/<feature>/`. |
+| Java | Spring Boot | Follow the generated Maven/Gradle layout and group feature packages under `src/main/java/<base_package>/<feature>/` with `controller`, `service`, `repository`, `entity`, and `dto` packages inside each feature. |
+
+## Feature-Driven Folder Rules
+
+1. If the framework or its generator provides a standard folder structure, follow
+   that structure first. Do not fight the framework scaffold.
+2. Organize business code by feature or domain, not by technical layer at the
+   top level. A feature owns its API, application logic, and persistence code.
+3. Technical layers such as `api/`, `service/`, or `repository/` exist inside a
+   feature, or where the framework requires a global layer.
+4. Shared code belongs in an explicit shared/kernel module. Do not create a
+   generic `utils/` dumping ground.
+5. Every service must keep its `README.md` updated with its chosen stack,
+   feature list, owned data, and external contracts.
+6. A service must not import source code from another service. Cross-service
+   communication uses contracts, HTTP, or events only.
