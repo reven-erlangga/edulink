@@ -10,6 +10,7 @@
     type VoiceParseResult,
     type VoiceStatus,
   } from '../../attendance-voice';
+  import { portalToBody } from '../../navigation/portal';
 
   interface Labels {
     title: string;
@@ -539,6 +540,7 @@
 <div
   class="att-sheet-backdrop"
   role="presentation"
+  use:portalToBody
   onclick={(e: MouseEvent) => { if (e.target === e.currentTarget && !isBusy) close(); }}
 >
   <div class="att-sheet voice-sheet" role="dialog" aria-modal="true" aria-labelledby="att-voice-title">

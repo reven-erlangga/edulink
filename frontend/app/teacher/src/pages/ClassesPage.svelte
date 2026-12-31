@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Page } from 'framework7-svelte';
-  import { initialsOf } from '@edulink/mobile-core';
+  import { initialsOf, portalToBody } from '@edulink/mobile-core';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
@@ -301,7 +301,7 @@
     {/if}
 
     {#if actStudent}
-      <div class="att-sheet-backdrop" role="presentation" onclick={(e: MouseEvent) => { if (e.target === e.currentTarget) actStudent = null; }}>
+      <div class="att-sheet-backdrop" role="presentation" use:portalToBody onclick={(e: MouseEvent) => { if (e.target === e.currentTarget) actStudent = null; }}>
         <div class="att-sheet" role="dialog" aria-modal="true" aria-label={t('activation.issue')}>
           <div class="att-sheet-head">
             <div style="min-width:0;flex:1">

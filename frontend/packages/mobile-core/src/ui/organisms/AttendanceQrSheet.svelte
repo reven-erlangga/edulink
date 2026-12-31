@@ -10,6 +10,7 @@
     type AttendanceQrToken,
     type AttendanceSessionInfo,
   } from '../../attendance-checkin';
+  import { portalToBody } from '../../navigation/portal';
 
   interface Labels {
     title: string;
@@ -159,6 +160,7 @@
 <div
   class="att-sheet-backdrop"
   role="presentation"
+  use:portalToBody
   onclick={(e: MouseEvent) => { if (e.target === e.currentTarget) onClose(); }}
 >
   <div class="att-sheet" role="dialog" aria-modal="true" aria-labelledby="att-qr-title">

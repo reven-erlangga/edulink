@@ -14,6 +14,7 @@
     getExamAttemptStatus,
     getMyExam,
     isExamFullscreen,
+    portalToBody,
     proctorEventKey,
     recordExamProctorEvent,
     recordExamProctorEventKeepalive,
@@ -711,7 +712,7 @@
   {/if}
 
   {#if showSubmitConfirm && attempt}
-    <div class="att-sheet-backdrop exam-modal-backdrop" role="presentation" onclick={(e: MouseEvent) => { if (e.target === e.currentTarget && !submitting) showSubmitConfirm = false; }}>
+    <div class="att-sheet-backdrop exam-modal-backdrop" role="presentation" use:portalToBody onclick={(e: MouseEvent) => { if (e.target === e.currentTarget && !submitting) showSubmitConfirm = false; }}>
       <div class="att-sheet exam-modal" role="dialog" aria-modal="true" aria-labelledby="exam-submit-title">
         <h2 id="exam-submit-title" class="att-sheet-title">{t('exam.submit_confirm_title')}</h2>
         <p class="att-sheet-sub">{t('exam.submit_confirm_body')}</p>
@@ -729,7 +730,7 @@
   {/if}
 
   {#if warning}
-    <div class="att-sheet-backdrop exam-modal-backdrop" role="presentation">
+    <div class="att-sheet-backdrop exam-modal-backdrop" role="presentation" use:portalToBody>
       <div class="att-sheet exam-modal" role="alertdialog" aria-modal="true" aria-labelledby="exam-warning-title">
         <div class="exam-warning-head">
           <span class="exam-warning-icon" aria-hidden="true">!</span>

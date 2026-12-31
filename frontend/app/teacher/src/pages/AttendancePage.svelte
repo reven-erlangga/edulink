@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
-  import { tabLink } from '@edulink/mobile-core';
+  import { portalToBody, tabLink } from '@edulink/mobile-core';
   import AttendanceQrSheet from '@edulink/mobile-core/ui/organisms/AttendanceQrSheet.svelte';
   import VoiceAttendanceSheet from '@edulink/mobile-core/ui/organisms/VoiceAttendanceSheet.svelte';
   import { startAttendanceCheckin, type AttendanceCheckinMode, type AttendanceLiveStudent, type AttendanceSessionInfo, type VoiceApplyItem } from '@edulink/mobile-core';
@@ -574,7 +574,7 @@
     >{qrBusy ? t('att.qr_loading') : t('att.checkin_start')}</button>
   </div>
 
-  <div style="padding-bottom:220px">
+  <div style="padding-bottom:148px">
     <Block strong inset class="edu-form-card">
       <div class="edu-field-label"><span class="edu-field-label-text">{t('att.class')}</span>
         <select aria-label={t('att.class')} class="edu-field" value={classId} onchange={(e: Event) => void onClassChange((e.target as HTMLSelectElement).value)}>
@@ -686,6 +686,7 @@
     <div
       class="att-sheet-backdrop"
       role="presentation"
+      use:portalToBody
       onclick={(e: MouseEvent) => { if (e.target === e.currentTarget) modeOpen = false; }}
     >
       <div class="att-sheet" role="dialog" aria-modal="true" aria-labelledby="att-mode-title">
