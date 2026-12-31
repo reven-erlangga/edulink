@@ -379,6 +379,7 @@
   "exam.result_your_answer": "Jawaban Anda",
   "exam.result_correct_answer": "Jawaban benar",
   "home.learn_section": "Belajar",
+  "home.student_menu": "Menu Belajar",
   "home.menu_assignments": "Tugas",
   "home.menu_videos": "Video Pembelajaran",
   "home.menu_announcements": "Pengumuman",
@@ -449,5 +450,11 @@
   "assignments.offline_pending": "{count} submisi menunggu kirim di perangkat ini",
   "assignments.offline_synced": "{count} submisi offline terkirim.",
   "exam.answer_queued": "Offline — jawaban tersimpan di perangkat, menunggu kirim.",
-  "bills.prepare": "Siapkan pembayaran…"
+  "bills.prepare": "Siapkan pembayaran…",
+  "auth.title": "Masuk",
+  "auth.in_progress": "Menyelesaikan login…",
+  "auth.incomplete": "Login belum selesai",
+  "auth.wait": "Sebentar, kami menyiapkan beranda Anda.",
+  "auth.retry": "Coba masuk lagi",
+  "auth.failed": "Login gagal diselesaikan. Silakan coba lagi."
 }

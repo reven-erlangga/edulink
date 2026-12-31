@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Block, Button, Page } from 'framework7-svelte';
-  import { gql } from '@edulink/mobile-core';
+  import { gql, toast } from '@edulink/mobile-core';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import { CONFIG } from '../lib/config';
   import { getMe, type MeInfo } from '../lib/data';
@@ -12,8 +12,6 @@
   let email = $state('');
   let loaded = $state(false);
   let saving = $state(false);
-  let msg = $state('');
-  let msgKind = $state<'ok' | 'err'>('ok');
 
   onMount(async () => {
     const me: MeInfo | null = await getMe().catch(() => null);
@@ -24,9 +22,8 @@
   });
 
   async function save(): Promise<void> {
-    msg = '';
-    if (!fullName.trim()) { msg = t('settings_profile.name_required'); msgKind = 'err'; return; }
-    if (phone.trim().length > 30) { msg = t('settings_profile.phone_max'); msgKind = 'err'; return; }
+    if (!fullName.trim()) { toast.error(t('settings_profile.name_required')); return; }
+    if (phone.trim().length > 30) { toast.error(t('settings_profile.phone_max')); return; }
     saving = true;
     try {
       const res = await gql<{ updateMyProfile: { fullName: string; phone: string | null } | null }>(
@@ -34,11 +31,10 @@
         `mutation($n: String, $p: String) { updateMyProfile(fullName: $n, phone: $p) { userId fullName email phone photoUrl roles { role schoolId } permissions } }`,
         { n: fullName.trim(), p: phone.trim() },
       );
-      if (!res.updateMyProfile) { msg = t('settings_profile.save_failed'); msgKind = 'err'; }
-      else { fullName = res.updateMyProfile.fullName; phone = res.updateMyProfile.phone ?? ''; msg = t('settings_profile.saved'); msgKind = 'ok'; }
+      if (!res.updateMyProfile) { toast.error(t('settings_profile.save_failed')); }
+      else { fullName = res.updateMyProfile.fullName; phone = res.updateMyProfile.phone ?? ''; toast.success(t('settings_profile.saved')); }
     } catch (e) {
-      msg = e instanceof Error ? e.message : t('settings_profile.save_error');
-      msgKind = 'err';
+      toast.error(e instanceof Error ? e.message : t('settings_profile.save_error'));
     }
     saving = false;
   }
@@ -47,11 +43,6 @@
 <Page>
   <PageHeader title={t('settings_profile.title')} subtitle={t('settings_profile.subtitle')} backHref="/profile" />
   <div class="page-body" style="padding-bottom:132px">
-    {#if msg}
-      <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : 'edu-banner-ok'}" role={msgKind === 'err' ? 'alert' : 'status'}>
-        <span class="edu-banner-dot" aria-hidden="true"></span><span>{msg}</span>
-      </div>
-    {/if}
     {#if !loaded}
       <div class="edu-form-card edu-form-stack" aria-busy="true" aria-label={t('common.loading')}>
         {#each Array(3) as _, i}

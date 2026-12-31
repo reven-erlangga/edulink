@@ -1,25 +1,38 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Page } from 'framework7-svelte';
+  import { Button, Page } from 'framework7-svelte';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
-  import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
+  import { handleCallback, startLogin } from '@edulink/mobile-core';
+  import { CONFIG } from '../lib/config';
   import { t } from '../lib/i18n.svelte';
-  onMount(() => {
-    let next = '/';
+
+  let error = $state('');
+
+  onMount(async () => {
     try {
-      const saved = sessionStorage.getItem('edulink_login_next');
-      sessionStorage.removeItem('edulink_login_next');
-      if (saved && saved.startsWith('/') && !saved.startsWith('//') && !saved.startsWith('/auth/')) next = saved;
+      await handleCallback(CONFIG);
+      let next = '/';
+      try {
+        const saved = sessionStorage.getItem('edulink_login_next');
+        sessionStorage.removeItem('edulink_login_next');
+        if (saved && saved.startsWith('/') && !saved.startsWith('//') && !saved.startsWith('/auth/')) next = saved;
+      } catch {
+        /* abaikan */
+      }
+      window.location.replace(next);
     } catch {
-      /* abaikan */
+      error = t('auth.failed');
     }
-    window.location.replace(next);
   });
 </script>
+
 <Page>
-  <PageHeader title={t('callback.title')} />
-  <div class="chat-page-body" aria-busy="true" aria-label={t('callback.redirecting')}>
-    <div class="list-gap"><div class="edu-skeleton" style="height:96px"></div></div>
-    <EmptyState title={t('callback.redirecting')} body={t('callback.wait')} icon="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8" />
-  </div>
+  <PageHeader title={t('auth.title')} />
+  <section class="edu-hero" style="margin-top:8px;text-align:center" aria-label={t('auth.title')}>
+    <p class="edu-hero-name" style="font-size:19px">{error ? t('auth.incomplete') : t('auth.in_progress')}</p>
+    <p class="edu-hero-sub">{error || t('auth.wait')}</p>
+    {#if error}
+      <div style="margin-top:16px"><Button fill large color="white" style="color:var(--f7-theme-color)" onclick={() => startLogin(CONFIG)}>{t('auth.retry')}</Button></div>
+    {/if}
+  </section>
 </Page>

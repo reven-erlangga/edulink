@@ -104,9 +104,12 @@ const fmtTime = (iso: string | null) =>
 
         <div class="min-h-0 flex-1 divide-y divide-neutral-100 overflow-y-auto overscroll-contain" data-scroll-region="room-list">
           {rooms.length === 0 && (
-            <div class="p-5">
+            <div class="flex h-full flex-col items-center justify-center gap-2 px-4 py-10 text-center" role="status">
+              <span class="flex size-12 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400" aria-hidden="true">
+                <Icon name="chat" size="lg" />
+              </span>
               <p class="text-sm font-semibold text-neutral-800">{STR.noRooms}</p>
-              <p class="mt-1 text-xs text-neutral-500">{STR.noRoomsBody}</p>
+              <p class="max-w-xs text-xs text-neutral-500">{STR.noRoomsBody}</p>
             </div>
           )}
           {rooms.map((room) => (
@@ -149,7 +152,17 @@ const fmtTime = (iso: string | null) =>
             </div>
 
             <div class="mt-4 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pr-1" data-scroll-region="messages">
-              {messages.length === 0 && <p class="text-xs text-neutral-500">{STR.noMessages}</p>}
+              {messages.length === 0 && (
+                <div class="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-10 text-center" role="status">
+                  <span class="flex size-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600" aria-hidden="true">
+                    <Icon name="chat" size="lg" />
+                  </span>
+                  <div>
+                    <p class="text-sm font-semibold text-neutral-800">{STR.noMessages}</p>
+                    <p class="mt-1 text-xs text-neutral-500">{STR.noMessagesBody}</p>
+                  </div>
+                </div>
+              )}
               {messages.map((m) => (
                 <div class:list={['flex items-start gap-2.5 max-w-md', m.mine && 'self-end']}>
                   {!m.mine && (
@@ -167,8 +180,11 @@ const fmtTime = (iso: string | null) =>
             </div>
           </>
         ) : (
-          <div class="flex flex-1 items-center justify-center">
-            <p class="text-sm text-neutral-500">{STR.selectRoom}</p>
+          <div class="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center" role="status">
+            <span class="flex size-14 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400" aria-hidden="true">
+              <Icon name="chat" size="lg" />
+            </span>
+            <p class="max-w-xs text-sm font-medium text-neutral-500">{STR.selectRoom}</p>
           </div>
         )}
       </div>

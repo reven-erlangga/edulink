@@ -2,6 +2,7 @@
 <script lang="ts">
   import { fmtFileSize, fmtShortDateTime, initialsOf } from '../../format';
   import { ApiError } from '../../api';
+  import { toast } from '../../toast.svelte';
   import {
     CHAT_ACCEPT,
     CHAT_ALLOWED_MIME,
@@ -56,7 +57,6 @@
   }: Props = $props();
 
   let draft = $state('');
-  let error = $state('');
   let busy = $state(false);
   let listEl: HTMLDivElement | undefined = $state();
   let fileInput = $state<HTMLInputElement>();
@@ -67,11 +67,60 @@
   const locked = $derived(busy || sending);
   const canSend = $derived((draft.trim().length > 0 || selectedFile !== null) && !locked);
 
+  let didInitialScroll = false;
+  let firstMessageId = '';
+  let lastMessageKey = '';
+  let previousScrollHeight = 0;
+
+  function prefersReducedMotion(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  }
+
   $effect(() => {
-    void messages.length;
-    void messages[messages.length - 1]?.id;
-    void messages[messages.length - 1]?.attachments?.length;
-    if (listEl) listEl.scrollTop = listEl.scrollHeight;
+    const count = messages.length;
+    const firstId = messages[0]?.id ?? '';
+    const last = messages[count - 1];
+    const lastKey = `${last?.id ?? ''}:${last?.attachments?.length ?? 0}`;
+    const el = listEl;
+    if (!el) return;
+    if (count === 0) {
+      didInitialScroll = false;
+      firstMessageId = '';
+      lastMessageKey = '';
+      previousScrollHeight = 0;
+      return;
+    }
+    const wasInitialized = didInitialScroll;
+    const prevFirstId = firstMessageId;
+    const prevLastKey = lastMessageKey;
+    firstMessageId = firstId;
+    lastMessageKey = lastKey;
+    if (!wasInitialized) {
+      didInitialScroll = true;
+      el.scrollTop = el.scrollHeight;
+      previousScrollHeight = el.scrollHeight;
+      return;
+    }
+    // Memuat pesan lama (prepend): jaga posisi baca pengguna, jangan lompat ke bawah.
+    if (prevFirstId && firstId !== prevFirstId && lastKey === prevLastKey) {
+      const delta = el.scrollHeight - previousScrollHeight;
+      if (delta > 0) el.scrollTop += delta;
+      previousScrollHeight = el.scrollHeight;
+      return;
+    }
+    previousScrollHeight = el.scrollHeight;
+    if (lastKey === prevLastKey) return;
+    // Pesan baru: gulir halus ke bawah agar animasi bubble masuk terasa mulus.
+    requestAnimationFrame(() => {
+      if (!listEl) return;
+      const top = listEl.scrollHeight;
+      if (prefersReducedMotion()) listEl.scrollTop = top;
+      else listEl.scrollTo({ top, behavior: 'smooth' });
+    });
   });
 
   $effect(() => {
@@ -89,17 +138,16 @@
   }
 
   function onFileChange(e: Event): void {
-    error = '';
     const input = e.target as HTMLInputElement;
     const f = input.files?.[0] ?? null;
     if (!f) return;
     if (!CHAT_ALLOWED_MIME.has(f.type)) {
-      error = fileUnsupportedText;
+      toast.error(fileUnsupportedText);
       input.value = '';
       return;
     }
     if (f.size > MAX_CHAT_FILE_BYTES) {
-      error = fileTooLargeText;
+      toast.error(fileTooLargeText);
       input.value = '';
       return;
     }
@@ -110,14 +158,13 @@
   async function submit(): Promise<void> {
     const body = draft.trim();
     if ((!body && !selectedFile) || locked) return;
-    error = '';
     busy = true;
     let attachment: ChatAttachment | null = null;
     if (selectedFile) {
       try {
         attachment = await uploadChatAttachment(selectedFile);
       } catch (e) {
-        error = e instanceof ApiError ? e.message || uploadFailedText : uploadFailedText;
+        toast.error(e instanceof ApiError ? e.message || uploadFailedText : uploadFailedText);
         busy = false;
         return;
       }
@@ -125,13 +172,13 @@
     try {
       const ok = await onSend(body, attachment);
       if (ok === false) {
-        error = failedText;
+        toast.error(failedText);
       } else {
         draft = '';
         clearAttachment();
       }
     } catch {
-      error = failedText;
+      toast.error(failedText);
     }
     busy = false;
   }
@@ -215,7 +262,6 @@
       {/each}
     {/if}
   </div>
-  {#if error}<p class="chat-error" role="alert">{error}</p>{/if}
   <form class="chat-composer" onsubmit={(e) => { e.preventDefault(); void submit(); }}>
     {#if selectedFile}
       <div class="chat-attach-preview">

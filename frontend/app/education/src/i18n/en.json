@@ -380,6 +380,7 @@
   "exam.result_your_answer": "Your answer",
   "exam.result_correct_answer": "Correct answer",
   "home.learn_section": "Learning",
+  "home.student_menu": "Learning Menu",
   "home.menu_assignments": "Assignments",
   "home.menu_videos": "Learning Videos",
   "home.menu_announcements": "Announcements",
@@ -449,5 +450,11 @@
   "assignments.offline_queued": "Offline — your submission is saved on this device and will be sent automatically.",
   "assignments.offline_pending": "{count} submission(s) waiting to send on this device",
   "assignments.offline_synced": "{count} offline submission(s) sent.",
-  "exam.answer_queued": "Offline — answer saved on this device, waiting to send."
+  "exam.answer_queued": "Offline — answer saved on this device, waiting to send.",
+  "auth.title": "Sign in",
+  "auth.in_progress": "Signing you in…",
+  "auth.incomplete": "Sign-in not completed",
+  "auth.wait": "Just a moment, we're preparing your home screen.",
+  "auth.retry": "Try signing in again",
+  "auth.failed": "Sign-in could not be completed. Please try again."
 }

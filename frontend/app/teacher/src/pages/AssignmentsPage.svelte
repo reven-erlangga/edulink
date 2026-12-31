@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Page } from 'framework7-svelte';
-  import { assignmentQueue, canRetry, fmtShortDateTime, getAccessToken, gql, refreshTokens, retryBackoffMs, type AssignmentCreatePayload } from '@edulink/mobile-core';
+  import { assignmentQueue, canRetry, fmtShortDateTime, getAccessToken, gql, refreshTokens, retryBackoffMs, toast, type AssignmentCreatePayload } from '@edulink/mobile-core';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
@@ -19,8 +19,6 @@
   let loaded = $state(false);
   let failed = $state(false);
   let tab = $state<'tugas' | 'materi'>('tugas');
-  let msg = $state('');
-  let msgKind = $state<'ok' | 'err'>('ok');
   let busy = $state(false);
 
   // form tugas
@@ -107,23 +105,19 @@
     }
     await refreshPendingAssignments();
     if (synced > 0) {
-      msg = t('asg.offline_synced', { count: synced });
-      msgKind = 'ok';
+      toast.success(t('asg.offline_synced', { count: synced }));
       await load();
     }
   }
 
   async function createAssignment(): Promise<void> {
-    msg = '';
     if (!aClassId || !aTitle.trim()) {
-      msg = t('asg.err_required');
-      msgKind = 'err';
+      toast.error(t('asg.err_required'));
       return;
     }
     const ms = Number(aMax);
     if (!Number.isFinite(ms) || ms <= 0 || ms > 1000) {
-      msg = t('asg.err_max');
-      msgKind = 'err';
+      toast.error(t('asg.err_max'));
       return;
     }
     busy = true;
@@ -139,8 +133,7 @@
       if (navigator.onLine) {
         await postAssignment(payload);
         aTitle = ''; aDescription = ''; aDue = ''; aFile = null;
-        msg = t('asg.notice_created');
-        msgKind = 'ok';
+        toast.success(t('asg.notice_created'));
         await load();
       } else {
         await assignmentQueue.add({
@@ -149,21 +142,17 @@
         });
         await refreshPendingAssignments();
         aTitle = ''; aDescription = ''; aDue = ''; aFile = null;
-        msg = t('asg.offline_queued');
-        msgKind = 'ok';
+        toast.info(t('asg.offline_queued'));
       }
     } catch (e) {
-      msg = e instanceof Error ? e.message : t('asg.err_create');
-      msgKind = 'err';
+      toast.error(e instanceof Error ? e.message : t('asg.err_create'));
     }
     busy = false;
   }
 
   async function createMaterial(): Promise<void> {
-    msg = '';
     if (!mClassId || !mTitle.trim()) {
-      msg = t('asg.err_material_required');
-      msgKind = 'err';
+      toast.error(t('asg.err_material_required'));
       return;
     }
     busy = true;
@@ -176,12 +165,10 @@
       mTitle = '';
       mDescription = '';
       mUrl = '';
-      msg = t('asg.notice_material');
-      msgKind = 'ok';
+      toast.success(t('asg.notice_material'));
       await load();
     } catch (e) {
-      msg = e instanceof Error ? e.message : t('asg.err_material');
-      msgKind = 'err';
+      toast.error(e instanceof Error ? e.message : t('asg.err_material'));
     }
     busy = false;
   }
@@ -190,11 +177,9 @@
     try {
       await gql(CONFIG as never, `mutation($id: ID!) { deleteMaterial(materialId: $id) }`, { id });
       materials = materials.filter((m) => m.id !== id);
-      msg = t('asg.notice_deleted');
-      msgKind = 'ok';
+      toast.success(t('asg.notice_deleted'));
     } catch {
-      msg = t('asg.err_delete');
-      msgKind = 'err';
+      toast.error(t('asg.err_delete'));
     }
   }
 
@@ -215,11 +200,6 @@
       <LoadError message={t('asg.err_load')} onRetry={load} />
     {/if}
 
-    {#if msg}
-      <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : 'edu-banner-ok'}" role="status">
-        <span class="edu-banner-dot" aria-hidden="true"></span><span>{msg}</span>
-      </div>
-    {/if}
 
     <div class="tab-pill-row" role="tablist" aria-label="Jenis konten">
       <button type="button" class="tab-pill" class:active={tab === 'tugas'} aria-pressed={tab === 'tugas'} onclick={() => (tab = 'tugas')}>{t('asg.tab_assignments', { count: assignments.length })}</button>

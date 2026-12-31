@@ -4,7 +4,7 @@
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
-  import { canRetry, fmtDateTime, getAccessToken, gql, refreshTokens, retryBackoffMs, submissionQueue, type SubmissionQueueItem } from '@edulink/mobile-core';
+  import { canRetry, fmtDateTime, getAccessToken, gql, refreshTokens, retryBackoffMs, submissionQueue, toast, type SubmissionQueueItem } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
   import { getMe, getMyChildren, getMyEnrollments, getStudentDashboard, resolveEducationRole, type ChildItem } from '../lib/data';
   import { t } from '../lib/i18n.svelte';
@@ -32,8 +32,6 @@
   let loaded = $state(false);
   let failed = $state(false);
   let busy = $state(false);
-  let msg = $state('');
-  let msgKind = $state<'ok' | 'err'>('ok');
   let content = $state('');
   let file = $state<File | null>(null);
   let pendingSubs = $state(0);
@@ -141,17 +139,14 @@
     }
     await refreshPendingSubs();
     if (synced > 0) {
-      msg = t('assignments.offline_synced', { count: synced });
-      msgKind = 'ok';
+      toast.success(t('assignments.offline_synced', { count: synced }));
       await load();
     }
   }
 
   async function submit(): Promise<void> {
-    msg = '';
     if (!content.trim() && !file) {
-      msg = t('assignments.err_content_required');
-      msgKind = 'err';
+      toast.error(t('assignments.err_content_required'));
       return;
     }
     busy = true;
@@ -166,8 +161,7 @@
         await postSubmission(item);
         content = '';
         file = null;
-        msg = t('assignments.notice_submitted');
-        msgKind = 'ok';
+        toast.success(t('assignments.notice_submitted'));
         await load();
       } else {
         throw new Error('offline');
@@ -178,14 +172,12 @@
         await refreshPendingSubs();
         content = '';
         file = null;
-        msg = t('assignments.offline_queued');
-        msgKind = 'ok';
+        toast.info(t('assignments.offline_queued'));
       } else {
         // Gagal lain (server menolak): tetap antrekan agar tidak hilang, pesan jujur.
         await submissionQueue.add(item).catch(() => {});
         await refreshPendingSubs();
-        msg = e instanceof Error ? e.message : t('assignments.err_submit_failed');
-        msgKind = 'err';
+        toast.error(e instanceof Error ? e.message : t('assignments.err_submit_failed'));
       }
     }
     busy = false;
@@ -208,11 +200,6 @@
 <Page>
   <PageHeader title={assignment?.title ?? t('assignments.title')} subtitle={t('assignments.subtitle')} backHref="/assignments" />
   <div class="page-body" style="padding-bottom:132px">
-    {#if msg}
-      <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : 'edu-banner-ok'}" role={msgKind === 'err' ? 'alert' : 'status'}>
-        <span class="edu-banner-dot" aria-hidden="true"></span><span>{msg}</span>
-      </div>
-    {/if}
 
     {#if failed}
       <LoadError message={t('assignments.detail_load_failed')} onRetry={() => void load()} />

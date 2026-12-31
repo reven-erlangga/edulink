@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Page } from 'framework7-svelte';
-  import { fmtDateTime, fmtFileSize, getAccessToken, gql, refreshTokens } from '@edulink/mobile-core';
+  import { fmtDateTime, fmtFileSize, getAccessToken, gql, refreshTokens, toast } from '@edulink/mobile-core';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
@@ -39,8 +39,6 @@
   let loaded = $state(false);
   let failed = $state(false);
   let busy = $state(false);
-  let msg = $state('');
-  let msgKind = $state<'ok' | 'err'>('ok');
   let title = $state('');
   let description = $state('');
   let classId = $state('');
@@ -82,20 +80,16 @@
   }
 
   async function upload(): Promise<void> {
-    msg = '';
     if (!title.trim()) {
-      msg = t('videos.err_title');
-      msgKind = 'err';
+      toast.error(t('videos.err_title'));
       return;
     }
     if (!classId) {
-      msg = t('videos.err_class');
-      msgKind = 'err';
+      toast.error(t('videos.err_class'));
       return;
     }
     if (!file) {
-      msg = t('videos.err_file');
-      msgKind = 'err';
+      toast.error(t('videos.err_file'));
       return;
     }
     busy = true;
@@ -119,12 +113,10 @@
       title = '';
       description = '';
       file = null;
-      msg = t('videos.notice_uploaded');
-      msgKind = 'ok';
+      toast.success(t('videos.notice_uploaded'));
       await load(true);
     } catch (e) {
-      msg = e instanceof Error ? e.message : t('videos.err_upload');
-      msgKind = 'err';
+      toast.error(e instanceof Error ? e.message : t('videos.err_upload'));
     }
     busy = false;
   }
@@ -144,11 +136,6 @@
   <div style="padding-bottom:132px">
     {#if failed}
       <LoadError message={t('videos.err_load')} onRetry={() => void load()} />
-    {/if}
-    {#if msg}
-      <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : 'edu-banner-ok'}" role="status">
-        <span class="edu-banner-dot" aria-hidden="true"></span><span>{msg}</span>
-      </div>
     {/if}
 
     <div class="inline-form">

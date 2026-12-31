@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Block, Button, Page } from 'framework7-svelte';
-  import { gql } from '@edulink/mobile-core';
+  import { gql, toast } from '@edulink/mobile-core';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import { CONFIG } from '../lib/config';
   import { getMe, type MeInfo } from '../lib/data';
@@ -12,8 +12,6 @@
   let email = $state('');
   let loaded = $state(false);
   let saving = $state(false);
-  let msg = $state('');
-  let msgKind = $state<'ok' | 'err'>('ok');
 
   onMount(async () => {
     const me: MeInfo | null = await getMe().catch(() => null);
@@ -24,15 +22,12 @@
   });
 
   async function save(): Promise<void> {
-    msg = '';
     if (!fullName.trim()) {
-      msg = t('setprof.err_name');
-      msgKind = 'err';
+      toast.error(t('setprof.err_name'));
       return;
     }
     if (phone.trim().length > 30) {
-      msg = t('setprof.err_phone');
-      msgKind = 'err';
+      toast.error(t('setprof.err_phone'));
       return;
     }
     saving = true;
@@ -43,17 +38,14 @@
         { n: fullName.trim(), p: phone.trim() },
       );
       if (!res.updateMyProfile) {
-        msg = t('setprof.err_save');
-        msgKind = 'err';
+        toast.error(t('setprof.err_save'));
       } else {
         fullName = res.updateMyProfile.fullName;
         phone = res.updateMyProfile.phone ?? '';
-        msg = t('setprof.notice_ok');
-        msgKind = 'ok';
+        toast.success(t('setprof.notice_ok'));
       }
     } catch (e) {
-      msg = e instanceof Error ? e.message : t('setprof.err_conn');
-      msgKind = 'err';
+      toast.error(e instanceof Error ? e.message : t('setprof.err_conn'));
     }
     saving = false;
   }
@@ -63,11 +55,6 @@
   <PageHeader title={t('setprof.title')} subtitle={t('setprof.subtitle')} backHref="/profile" />
 
   <div style="padding-bottom:132px">
-    {#if msg}
-      <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : 'edu-banner-ok'}" role={msgKind === 'err' ? 'alert' : 'status'}>
-        <span class="edu-banner-dot" aria-hidden="true"></span><span>{msg}</span>
-      </div>
-    {/if}
 
     {#if !loaded}
       <div class="edu-form-card edu-form-stack" aria-busy="true" aria-label={t('setprof.loading')}>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Page } from 'framework7-svelte';
-  import { fmtDateTime, fmtFileSize, getAccessToken, gql, refreshTokens } from '@edulink/mobile-core';
+  import { fmtDateTime, fmtFileSize, getAccessToken, gql, refreshTokens, toast } from '@edulink/mobile-core';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
@@ -38,8 +38,6 @@
   let loaded = $state(false);
   let failed = $state(false);
   let busy = $state(false);
-  let msg = $state('');
-  let msgKind = $state<'ok' | 'err'>('ok');
   let title = $state('');
   let description = $state('');
   let url = $state('');
@@ -95,20 +93,16 @@
   }
 
   async function create(): Promise<void> {
-    msg = '';
     if (!title.trim()) {
-      msg = t('materials.err_title_required');
-      msgKind = 'err';
+      toast.error(t('materials.err_title_required'));
       return;
     }
     if (!classId) {
-      msg = t('materials.err_class_required');
-      msgKind = 'err';
+      toast.error(t('materials.err_class_required'));
       return;
     }
     if (!file && !url.trim() && !videoId) {
-      msg = t('materials.err_content_required');
-      msgKind = 'err';
+      toast.error(t('materials.err_content_required'));
       return;
     }
     busy = true;
@@ -137,12 +131,10 @@
       subjectId = '';
       videoId = '';
       file = null;
-      msg = t('materials.notice_saved');
-      msgKind = 'ok';
+      toast.success(t('materials.notice_saved'));
       await load();
     } catch (e) {
-      msg = e instanceof Error ? e.message : t('materials.err_save_failed');
-      msgKind = 'err';
+      toast.error(e instanceof Error ? e.message : t('materials.err_save_failed'));
     }
     busy = false;
   }
@@ -153,8 +145,7 @@
       await gql(CONFIG as never, `mutation($id: ID!) { deleteMaterial(materialId: $id) }`, { id });
       items = items.filter((i) => i.id !== id);
     } catch (e) {
-      msg = e instanceof Error ? e.message : t('materials.err_delete_failed');
-      msgKind = 'err';
+      toast.error(e instanceof Error ? e.message : t('materials.err_delete_failed'));
     }
   }
 
@@ -167,11 +158,6 @@
   <div style="padding-bottom:132px">
     {#if failed}
       <LoadError message={t('materials.load_failed')} onRetry={() => void load()} />
-    {/if}
-    {#if msg}
-      <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : 'edu-banner-ok'}" role="status">
-        <span class="edu-banner-dot" aria-hidden="true"></span><span>{msg}</span>
-      </div>
     {/if}
 
     <div class="inline-form">

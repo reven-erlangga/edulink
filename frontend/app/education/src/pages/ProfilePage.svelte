@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Page } from 'framework7-svelte';
-  import { getAccessToken, gql, logout } from '@edulink/mobile-core';
+  import { getAccessToken, gql, logout, toast } from '@edulink/mobile-core';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import PeriodChip from '../components/PeriodChip.svelte';
   import ThemeToggle from '@edulink/mobile-core/ui/atoms/ThemeToggle.svelte';
@@ -14,8 +14,6 @@
   let me = $state<MeInfo | null>(null);
   let loadFailed = $state(false);
   let uploading = $state(false);
-  let photoMsg = $state('');
-  let photoMsgKind = $state<'ok' | 'err'>('ok');
   let fileInput: HTMLInputElement | undefined = $state(undefined);
 
   const initials = $derived(
@@ -44,7 +42,12 @@
 
   /** Kompres gambar di canvas (maks 256px, JPEG) lalu unggah ke backend. */
   async function compressToDataUrl(file: File): Promise<string> {
-    const bitmap = await createImageBitmap(file);
+    let bitmap: ImageBitmap;
+    try {
+      bitmap = await createImageBitmap(file);
+    } catch {
+      throw new Error('Gambar tidak dapat dibaca. Pilih gambar lain.');
+    }
     const scale = Math.min(1, 256 / Math.max(bitmap.width, bitmap.height));
     const w = Math.max(1, Math.round(bitmap.width * scale));
     const h = Math.max(1, Math.round(bitmap.height * scale));
@@ -62,10 +65,8 @@
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
-    photoMsg = '';
     if (!file.type.startsWith('image/')) {
-      photoMsg = 'File harus berupa gambar (JPG/PNG/WebP).';
-      photoMsgKind = 'err';
+      toast.error('File harus berupa gambar (JPG/PNG/WebP).');
       input.value = '';
       return;
     }
@@ -81,7 +82,16 @@
         },
         body: JSON.stringify({ dataUrl }),
       });
-      if (!up.ok) throw new Error(`upload ${up.status}`);
+      if (!up.ok) {
+        let detail = '';
+        try {
+          const err = (await up.json()) as { detail?: string };
+          detail = err?.detail ?? '';
+        } catch {
+          /* pakai pesan bawaan */
+        }
+        throw new Error(detail || `Gagal mengunggah foto (HTTP ${up.status}).`);
+      }
       const { url } = (await up.json()) as { url: string };
       const res = await gql<{
         updateMyProfile: { userId: string; fullName: string; email: string; phone: string | null; photoUrl: string | null; roles: Array<{ role: string; schoolId: string | null }>; permissions: string[] } | null;
@@ -90,13 +100,11 @@
         `mutation($p: String) { updateMyProfile(photoUrl: $p) { userId fullName email phone photoUrl roles { role schoolId } permissions } }`,
         { p: url },
       );
-      if (!res.updateMyProfile) throw new Error('gagal menyimpan foto');
+      if (!res.updateMyProfile) throw new Error('Gagal menyimpan foto profil.');
       me = { ...res.updateMyProfile };
-      photoMsg = 'Foto profil diperbarui.';
-      photoMsgKind = 'ok';
-    } catch {
-      photoMsg = 'Gagal mengganti foto. Periksa koneksi lalu coba lagi.';
-      photoMsgKind = 'err';
+      toast.success('Foto profil diperbarui.');
+    } catch (e) {
+      toast.error(e instanceof Error && e.message ? e.message : 'Gagal mengganti foto. Periksa koneksi lalu coba lagi.');
     }
     uploading = false;
     input.value = '';
@@ -144,9 +152,6 @@
         </span>
         <h1 class="prof-name">{me.fullName}</h1>
         <p class="prof-sub">{roleText || 'Pengguna EduLink'}</p>
-        {#if photoMsg}
-          <p class="prof-photo-msg" data-kind={photoMsgKind} role={photoMsgKind === 'err' ? 'alert' : 'status'}>{photoMsg}</p>
-        {/if}
       </section>
 
       <div class="prof-info">

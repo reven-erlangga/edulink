@@ -3,6 +3,7 @@
   import { App, View, f7ready } from 'framework7-svelte';
   import { routes } from './routes';
   import TabBar from './components/TabBar.svelte';
+  import MobileToastHost from '@edulink/mobile-core/ui/organisms/MobileToastHost.svelte';
   import { armDetailBackGuard, consumeNavAnim, installDetailBackGuard } from '@edulink/mobile-core';
   let offline = $state(typeof navigator !== 'undefined' ? !navigator.onLine : false);
 
@@ -117,3 +118,4 @@
 </App>
 <!-- Di luar <App>: tidak ikut transform transisi halaman F7 sama sekali. -->
 <TabBar />
+<MobileToastHost />

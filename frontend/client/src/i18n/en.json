@@ -724,6 +724,7 @@
   "page.messages-index.loadFailed": "Conversations could not be loaded.",
   "page.messages-index.monitoringNote": "Admin monitoring — conversations are read-only here. Replies happen in the teacher / education apps.",
   "page.messages-index.noMessages": "No messages yet",
+  "page.messages-index.noMessagesBody": "Messages started in this room will appear here.",
   "page.messages-index.noRooms": "No chat rooms yet",
   "page.messages-index.noRoomsBody": "Class chat rooms appear here after teachers start conversations.",
   "page.messages-index.pageTitle": "Messages & Communication",

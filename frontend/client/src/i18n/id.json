@@ -724,6 +724,7 @@
   "page.messages-index.loadFailed": "Percakapan belum bisa dimuat.",
   "page.messages-index.monitoringNote": "Pemantauan admin — percakapan hanya dibaca di sini. Balasan dilakukan di aplikasi guru / education.",
   "page.messages-index.noMessages": "Belum ada pesan",
+  "page.messages-index.noMessagesBody": "Percakapan yang dimulai di ruang ini akan tampil di sini.",
   "page.messages-index.noRooms": "Belum ada ruang chat",
   "page.messages-index.noRoomsBody": "Ruang chat kelas akan tampil di sini setelah guru memulai percakapan.",
   "page.messages-index.pageTitle": "Pesan & Komunikasi",

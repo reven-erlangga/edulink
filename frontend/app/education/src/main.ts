@@ -5,7 +5,7 @@ import { mount } from 'svelte';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.svelte';
 import { CONFIG, VAPID_PUBLIC_KEY } from './lib/config';
-import { ensureSession, initPush, initTelemetry, installRootBackTrap, setApiConfig, startLogin } from '@edulink/mobile-core';
+import { ensureSession, initPush, initTelemetry, installRootBackTrap, setApiConfig, startLogin, toast } from '@edulink/mobile-core';
 import '@edulink/mobile-core/styles/native.css';
 
 import { initTheme } from '@edulink/mobile-core';
@@ -46,21 +46,10 @@ async function boot(): Promise<void> {
   updateSW = registerSW({
     immediate: true,
     onNeedRefresh() {
-      // Toast reusable design system (bukan toast Framework7 bawaan).
-      void import('@edulink/ui/molecules/toast/Toast.svelte').then(({ default: Toast }) => {
-        const host = document.createElement('div');
-        document.body.appendChild(host);
-        mount(Toast, {
-          target: host,
-          props: {
-            type: 'info',
-            title: 'Versi baru tersedia.',
-            position: 'bottom-center',
-            duration: 0,
-            closeLabel: 'Muat ulang',
-            onClose: () => void updateSW(true),
-          },
-        });
+      toast.info('Versi baru tersedia.', {
+        duration: 0,
+        actionLabel: 'Muat ulang',
+        onAction: () => void updateSW(true),
       });
     },
   });

@@ -76,7 +76,7 @@
         </a>
       </div>
     {/if}
-    {#if isParent && children.length > 0}
+    {#if isParent && children.length > 1}
       <h2 class="page-section">{t('common.pick_child')}</h2>
       <div class="dash-chips" style="margin:0 16px 6px">
         {#each children as c (c.id)}
