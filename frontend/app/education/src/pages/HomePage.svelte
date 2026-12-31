@@ -120,8 +120,8 @@
     {/if}
 
     {#if isParent}
-      <h2 class="dash-section">{t('home.parent_pick')}</h2>
-      {#if children.length > 0}
+      {#if children.length > 1}
+        <h2 class="dash-section">{t('home.parent_pick')}</h2>
         <div class="dash-chips">
           {#each children as c (c.id)}
             <button
@@ -147,7 +147,7 @@
           </div>
         </div>
         <h2 class="dash-section">{t('home.parent_menu')}</h2>
-        <nav class="dash-quick" aria-label={t('home.parent_menu')}>
+        <nav class="dash-quick dash-quick-4" aria-label={t('home.parent_menu')}>
           <a class="prevent-router dash-quick-card" href={`/attendance?child=${selectedChild.id}`} onclick={(e: Event) => tabLink(e, `/attendance?child=${selectedChild.id}`)}>
             <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span>
             {t('home.quick_attendance')}
@@ -176,27 +176,23 @@
             <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
             {t('home.menu_extracurriculars')}
           </a>
-          <a class="prevent-router dash-quick-card" href={`/announcements?child=${selectedChild.id}`} onclick={(e: Event) => tabLink(e, `/announcements?child=${selectedChild.id}`)}>
-            <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8M13.7 21a2 2 0 0 1-3.4 0"/></svg></span>
-            {t('home.menu_announcements')}
-          </a>
           <a class="prevent-router dash-quick-card" href={chatHref} onclick={(e: Event) => tabLink(e, chatHref)}>
             <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
-            {t('home.quick_groups')}{#if chatUnread > 0} ({chatUnread}){/if}
+            {t('home.quick_groups')}{#if chatUnread > 0}<span class="dash-quick-badge" aria-label={`${chatUnread} belum dibaca`}>{chatUnread > 99 ? '99+' : chatUnread}</span>{/if}
           </a>
         </nav>
         <h2 class="dash-section">{t('home.chart_section')}</h2>
         {#if !loaded}
-          <div class="dash-chart-card" aria-busy="true"><div class="edu-skeleton" style="height:14px;width:180px;border-radius:999px"></div><div class="edu-skeleton" style="height:170px;margin-top:8px"></div></div>
+          <div class="dash-chart-card" aria-busy="true"><div class="edu-skeleton" style="height:14px;width:180px;border-radius:999px"></div><div class="edu-skeleton" style="height:148px;margin-top:8px"></div></div>
         {:else if hasChartData}
           <div class="dash-chart-card">
             <div class="dash-chart-head">
               <span class="dash-chart-sub">{chartMode === 'grades' ? t('home.chart_grades') : t('home.chart_attendance')}</span>
             </div>
-            <ActivityBarChart data={chartData} unit={chartMode === 'grades' ? t('home.chart_unit') : ''} ariaLabel={t('home.chart_section')} height={176} />
+            <ActivityBarChart data={chartData} unit={chartMode === 'grades' ? t('home.chart_unit') : ''} ariaLabel={t('home.chart_section')} height={148} />
           </div>
         {:else}
-          <EmptyState title={t('home.chart_empty_title')} body={t('home.chart_empty_body')} icon="M4 20V11M10 20V5M16 20v-7M21 20H3" />
+          <EmptyState compact title={t('home.chart_empty_title')} body={t('home.chart_empty_body')} icon="M4 20V11M10 20V5M16 20v-7M21 20H3" />
         {/if}
       {:else if loaded && !loadError}
         <EmptyState title={t('home.parent_no_child_title')} body={t('home.parent_no_child_body')} icon="M17 20h5v-2a4 4 0 0 0-3-3.87M9 20H4v-2a4 4 0 0 1 3-3.87m6-1.13a4 4 0 1 0-4-8 4 4 0 0 0 4 8z" />
@@ -227,73 +223,55 @@
         </div>
       </div>
 
+      <h2 class="dash-section">{t('home.student_menu')}</h2>
+      <a class="prevent-router dash-exam-card" href="/exams" onclick={(e: Event) => tabLink(e, '/exams')}>
+        <span class="dash-exam-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span>
+        <span class="dash-exam-body">
+          <span class="dash-exam-title">{t('exam.title')}</span>
+          <span class="dash-exam-sub">{t('exam.subtitle_student')}</span>
+        </span>
+        <span class="dash-chip dash-chip-primary">{t('home.exams_badge')}</span>
+      </a>
+      <nav class="dash-quick" aria-label={t('home.student_menu')}>
+        <a class="prevent-router dash-quick-card" href="/assignments" onclick={(e: Event) => tabLink(e, '/assignments')}>
+          <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 11l3 3 8-8M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span>
+          {t('home.menu_assignments')}
+        </a>
+        <a class="prevent-router dash-quick-card" href="/videos" onclick={(e: Event) => tabLink(e, '/videos')}>
+          <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 8.5v7l6-3.5-6-3.5ZM21 8H3v8h18V8Z"/></svg></span>
+          {t('home.menu_videos')}
+        </a>
+        <a class="prevent-router dash-quick-card" href="/materials" onclick={(e: Event) => tabLink(e, '/materials')}>
+          <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5m-1.4-9.4a2 2 0 1 1 2.8 2.8L12 15l-4 1 1-4 8.6-8.4Z"/></svg></span>
+          {t('home.menu_materials')}
+        </a>
+        <a class="prevent-router dash-quick-card" href="/extracurriculars" onclick={(e: Event) => tabLink(e, '/extracurriculars')}>
+          <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+          {t('home.menu_extracurriculars')}
+        </a>
+        <a class="prevent-router dash-quick-card" href="/announcements" onclick={(e: Event) => tabLink(e, '/announcements')}>
+          <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8M13.7 21a2 2 0 0 1-3.4 0"/></svg></span>
+          {t('home.menu_announcements')}
+        </a>
+        <a class="prevent-router dash-quick-card" href={chatHref} onclick={(e: Event) => tabLink(e, chatHref)}>
+          <span class="dash-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+          {t('home.quick_groups')}{#if chatUnread > 0}<span class="dash-quick-badge" aria-label={`${chatUnread} belum dibaca`}>{chatUnread > 99 ? '99+' : chatUnread}</span>{/if}
+        </a>
+      </nav>
+
       <h2 class="dash-section">{t('home.chart_section')}</h2>
       {#if !loaded}
-        <div class="dash-chart-card" aria-busy="true"><div class="edu-skeleton" style="height:14px;width:180px;border-radius:999px"></div><div class="edu-skeleton" style="height:170px;margin-top:8px"></div></div>
+        <div class="dash-chart-card" aria-busy="true"><div class="edu-skeleton" style="height:14px;width:180px;border-radius:999px"></div><div class="edu-skeleton" style="height:148px;margin-top:8px"></div></div>
       {:else if hasChartData}
         <div class="dash-chart-card">
           <div class="dash-chart-head">
             <span class="dash-chart-sub">{chartMode === 'grades' ? t('home.chart_grades') : t('home.chart_attendance')}</span>
           </div>
-          <ActivityBarChart data={chartData} unit={chartMode === 'grades' ? t('home.chart_unit') : ''} ariaLabel={t('home.chart_section')} height={176} />
+          <ActivityBarChart data={chartData} unit={chartMode === 'grades' ? t('home.chart_unit') : ''} ariaLabel={t('home.chart_section')} height={148} />
         </div>
       {:else}
         <EmptyState title={t('home.chart_empty_title')} body={t('home.chart_empty_body')} icon="M4 20V11M10 20V5M16 20v-7M21 20H3" />
       {/if}
-
-      <h2 class="dash-section">{t('home.exams_section')}</h2>
-      <div class="dash-list">
-        <a class="prevent-router edu-card exam-card" href="/exams" onclick={(e: Event) => tabLink(e, '/exams')}>
-          <span class="edu-card-head">
-            <span class="edu-card-title">{t('exam.title')}</span>
-            <span class="dash-chip dash-chip-primary">{t('home.exams_badge')}</span>
-          </span>
-          <span class="edu-card-meta"><span class="edu-meta-item">{t('exam.subtitle_student')}</span></span>
-        </a>
-      </div>
-
-      <h2 class="dash-section">{t('home.learn_section')}</h2>
-      <div class="dash-list">
-        <a class="prevent-router edu-card" href="/assignments" onclick={(e: Event) => tabLink(e, '/assignments')}>
-          <span class="edu-card-head">
-            <span class="edu-card-title">{t('home.menu_assignments')}</span>
-          </span>
-          <span class="edu-card-meta"><span class="edu-meta-item">{t('assignments.subtitle')}</span></span>
-        </a>
-        <a class="prevent-router edu-card" href="/videos" onclick={(e: Event) => tabLink(e, '/videos')}>
-          <span class="edu-card-head">
-            <span class="edu-card-title">{t('home.menu_videos')}</span>
-          </span>
-          <span class="edu-card-meta"><span class="edu-meta-item">{t('videos.subtitle')}</span></span>
-        </a>
-        <a class="prevent-router edu-card" href="/materials" onclick={(e: Event) => tabLink(e, '/materials')}>
-          <span class="edu-card-head">
-            <span class="edu-card-title">{t('home.menu_materials')}</span>
-          </span>
-          <span class="edu-card-meta"><span class="edu-meta-item">{t('materials.subtitle')}</span></span>
-        </a>
-        <a class="prevent-router edu-card" href="/extracurriculars" onclick={(e: Event) => tabLink(e, '/extracurriculars')}>
-          <span class="edu-card-head">
-            <span class="edu-card-title">{t('home.menu_extracurriculars')}</span>
-          </span>
-          <span class="edu-card-meta"><span class="edu-meta-item">{t('extracurriculars.subtitle')}</span></span>
-        </a>
-        <a class="prevent-router edu-card" href="/announcements" onclick={(e: Event) => tabLink(e, '/announcements')}>
-          <span class="edu-card-head">
-            <span class="edu-card-title">{t('home.menu_announcements')}</span>
-          </span>
-          <span class="edu-card-meta"><span class="edu-meta-item">{t('announcements.subtitle')}</span></span>
-        </a>
-      </div>
-
-      <h2 class="dash-section">{t('home.quick_groups')}</h2>
-      <div class="dash-list">
-        <a class="prevent-router edu-card group-card" href={chatHref} onclick={(e: Event) => tabLink(e, chatHref)}>
-          <span class="edu-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
-          <span class="edu-card-body"><span class="edu-card-title" style="display:block;margin:0">{t('groups.title')}</span><span class="edu-card-text" style="margin:2px 0 0">{t('groups.subtitle')}</span></span>
-          {#if chatUnread > 0}<span class="group-unread">{chatUnread}</span>{/if}
-        </a>
-      </div>
 
       <h2 class="dash-section">{t('home.schedule_today')}</h2>
       {#if student.schedule_today.length > 0}

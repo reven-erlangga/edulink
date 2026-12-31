@@ -96,7 +96,7 @@
                 <span class="edu-card-title" style="display:block;margin:0">{r.className}</span>
                 <span class="edu-card-text" style="margin:2px 0 0">{r.lastMessage || t('groups.no_message')}</span>
               </span>
-              {#if r.unreadCount > 0}<span class="group-unread" aria-label={t('groups.unread', { count: r.unreadCount })}>{r.unreadCount}</span>{/if}
+              {#if r.unreadCount > 0}<span class="group-unread" aria-label={t('groups.unread', { count: r.unreadCount })}>{r.unreadCount > 99 ? '99+' : r.unreadCount}</span>{/if}
               <span class="roster-chevron" aria-hidden="true">›</span>
             </a>
           {/each}

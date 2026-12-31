@@ -67,7 +67,7 @@
               <span class="edu-card-text" style="margin:2px 0 0">{r.lastMessage || t('groups.last_message')}</span>
               {#if role === 'parent' && r.childName}<span class="dash-chip" style="margin-top:5px">{r.childName}</span>{/if}
             </span>
-            {#if r.unreadCount > 0}<span class="group-unread" aria-label={`${r.unreadCount} unread`}>{r.unreadCount}</span>{/if}
+            {#if r.unreadCount > 0}<span class="group-unread" aria-label={`${r.unreadCount} unread`}>{r.unreadCount > 99 ? '99+' : r.unreadCount}</span>{/if}
             <span class="roster-chevron" aria-hidden="true">›</span>
           </a>
         {/each}
