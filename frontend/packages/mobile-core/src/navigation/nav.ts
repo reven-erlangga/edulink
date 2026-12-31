@@ -154,6 +154,7 @@ export function parentFor(pathname: string, search: string): string | null {
   ) {
     return '/';
   }
+  if (pathname.startsWith('/attendance/detail/')) return '/attendance';
   if (pathname === '/attendance' && (q.has('classId') || q.has('sessionId'))) return '/';
   if (pathname === '/grades' && q.has('assessment')) return '/';
   return null;

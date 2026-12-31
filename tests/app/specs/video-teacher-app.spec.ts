@@ -1,5 +1,5 @@
-import { test } from '@e2e-dev/web';
-import { expect } from 'e2e';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,13 +11,13 @@ import { join } from 'node:path';
  *
  * Autentikasi: token dari API login guru diinjeksi ke localStorage SEBELUM boot
  * (addInitScript) — pola yang sama dengan memastikan sesi Hydra valid; halaman
- * & upload-nya tetap dijalankan penuh oleh browser.
+ * & upload-nya tetap dijalankan penuh oleh page.
  *
  * Prasyarat: backend :8101, teacher app :4323, MinIO :9500, Lightpanda :9222, ffmpeg.
  * Jalankan: pnpm exec e2e run tests/video-teacher-app.e2e.ts
  */
 
-const BACKEND = process.env.EDULINK_BACKEND_URL ?? 'http://localhost:8101/graphql';
+const BACKEND = process.env.EDULINK_BACKEND_URL ?? 'http://localhost:8100/graphql';
 const API_ORIGIN = new URL(BACKEND).origin;
 const TEACHER_ORIGIN = process.env.TEACHER_APP_URL ?? 'http://localhost:4323';
 const PWD = 'demo-password';
@@ -56,10 +56,10 @@ async function guruToken(): Promise<string> {
   return r.data.authLogin.accessToken;
 }
 
-async function bodyIncludes(browser: any, text: string, timeoutMs = 30_000): Promise<boolean> {
+async function bodyIncludes(page: any, text: string, timeoutMs = 30_000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const found = await browser
+    const found = await page
       .evaluate((t: string) => document.body?.innerText?.includes(t) ?? false, text)
       .catch(() => false);
     if (found) return true;
@@ -68,7 +68,7 @@ async function bodyIncludes(browser: any, text: string, timeoutMs = 30_000): Pro
   return false;
 }
 
-test('teacher app: menu Video Pembelajaran ada di Home', async ({ browser }) => {
+test('teacher app: menu Video Pembelajaran ada di Home', async ({ page }) => {
   const token = await guruToken();
   const tokens = JSON.stringify({
     accessToken: token,
@@ -76,13 +76,13 @@ test('teacher app: menu Video Pembelajaran ada di Home', async ({ browser }) => 
     expiresAt: Math.floor(Date.now() / 1000) + 840,
     tenant: 'demo',
   });
-  await browser.addInitScript(`localStorage.setItem('edulink_tokens', ${JSON.stringify(tokens)})`);
-  await browser.goto(`${TEACHER_ORIGIN}/`);
-  const found = await bodyIncludes(browser, 'Video Pembelajaran', 20_000);
+  await page.addInitScript(`localStorage.setItem('edulink_tokens', ${JSON.stringify(tokens)})`);
+  await page.goto(`${TEACHER_ORIGIN}/`);
+  const found = await bodyIncludes(page, 'Video Pembelajaran', 20_000);
   if (!found) throw new Error('menu Video Pembelajaran tidak tampil di Home teacher app');
 });
 
-test('teacher app: guru upload video dari halaman /videos sampai Siap', async ({ browser }) => {
+test('teacher app: guru upload video dari halaman /videos sampai Siap', async ({ page }) => {
   const token = await guruToken();
   const tokens = JSON.stringify({
     accessToken: token,
@@ -90,14 +90,14 @@ test('teacher app: guru upload video dari halaman /videos sampai Siap', async ({
     expiresAt: Math.floor(Date.now() / 1000) + 840,
     tenant: 'demo',
   });
-  await browser.addInitScript(`localStorage.setItem('edulink_tokens', ${JSON.stringify(tokens)})`);
-  await browser.goto(`${TEACHER_ORIGIN}/videos`);
+  await page.addInitScript(`localStorage.setItem('edulink_tokens', ${JSON.stringify(tokens)})`);
+  await page.goto(`${TEACHER_ORIGIN}/videos`);
 
   const title = `Video Teacher App ${MARK}`;
-  await browser.locator('input[maxlength="200"]').fill(title);
+  await page.locator('input[maxlength="200"]').fill(title);
 
   // Pilih kelas 7A Demo via DOM (selectOption Playwright tidak stabil di Lightpanda).
-  const classId = await browser.evaluate(async () => {
+  const classId = await page.evaluate(async () => {
     const sel = document.querySelector('select[aria-label="Kelas"]') as HTMLSelectElement | null;
     if (!sel) return null;
     const opt = Array.from(sel.options).find((o) => o.textContent?.trim() === '7A Demo');
@@ -109,16 +109,16 @@ test('teacher app: guru upload video dari halaman /videos sampai Siap', async ({
   });
   if (!classId) throw new Error('kelas 7A Demo tidak ada di pilihan formulir');
 
-  await browser.locator('input[type="file"]').setInputFiles(fixtureVideo());
-  await browser.locator('button.edu-btn-primary').click();
+  await page.locator('input[type="file"]').setInputFiles(fixtureVideo());
+  await page.locator('button.edu-btn-primary').click();
 
-  const appeared = await bodyIncludes(browser, title, 60_000);
+  const appeared = await bodyIncludes(page, title, 60_000);
   if (!appeared) throw new Error(`video "${title}" tidak muncul setelah upload dari teacher app`);
   // Pastikan kartu BERTITEL UNIK ini yang berstatus Siap (bukan kartu video lain di daftar).
   const cardReady = await (async () => {
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
-      const ok = await browser
+      const ok = await page
         .evaluate((t: string) => {
           const cards = Array.from(document.querySelectorAll('.dash-card'));
           const mine = cards.find((c) => c.textContent?.includes(t));

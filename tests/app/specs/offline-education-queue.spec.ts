@@ -1,5 +1,5 @@
-import { test } from '@e2e-dev/web';
-import { expect } from 'e2e';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/test';
 
 /**
  * E2E antrean offline education app (submisi tugas + jawaban ujian):
@@ -14,7 +14,7 @@ import { expect } from 'e2e';
  * Jalankan: pnpm exec e2e run tests/offline-education-queue.e2e.ts
  */
 
-const BACKEND = process.env.EDULINK_BACKEND_URL ?? 'http://localhost:8101/graphql';
+const BACKEND = process.env.EDULINK_BACKEND_URL ?? 'http://localhost:8100/graphql';
 const EDUCATION_ORIGIN = process.env.EDUCATION_APP_URL ?? 'http://localhost:4324';
 const PWD = 'demo-password';
 const MARK = `E2E-OF-${Date.now()}`;
@@ -39,20 +39,20 @@ async function login(email: string): Promise<string> {
   return r.data.authLogin.accessToken;
 }
 
-async function injectSession(browser: any, token: string): Promise<void> {
+async function injectSession(page: any, token: string): Promise<void> {
   const tokens = JSON.stringify({
     accessToken: token,
     refreshToken: '',
     expiresAt: Math.floor(Date.now() / 1000) + 840,
     tenant: 'demo',
   });
-  await browser.addInitScript(`localStorage.setItem('edulink_tokens', ${JSON.stringify(tokens)})`);
+  await page.addInitScript(`localStorage.setItem('edulink_tokens', ${JSON.stringify(tokens)})`);
 }
 
-async function bodyIncludes(browser: any, text: string, timeoutMs = 30_000): Promise<boolean> {
+async function bodyIncludes(page: any, text: string, timeoutMs = 30_000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const found = await browser
+    const found = await page
       .evaluate((t: string) => document.body?.innerText?.includes(t) ?? false, text)
       .catch(() => false);
     if (found) return true;
@@ -62,8 +62,8 @@ async function bodyIncludes(browser: any, text: string, timeoutMs = 30_000): Pro
 }
 
 /** Pasang jebakan offline (sekali) lalu aktif/nonaktifkan lewat flag. */
-async function setOffline(browser: any, offline: boolean): Promise<void> {
-  await browser.evaluate((off: boolean) => {
+async function setOffline(page: any, offline: boolean): Promise<void> {
+  await page.evaluate((off: boolean) => {
     const w = window as any;
     if (!w.__e2eOfflineInstalled) {
       w.__e2eOfflineInstalled = true;
@@ -80,8 +80,8 @@ async function setOffline(browser: any, offline: boolean): Promise<void> {
 }
 
 /** Jumlah antrean IndexedDB app (`edulink-offline`). -1 = store belum ada. */
-async function queueCount(browser: any, store: string): Promise<number> {
-  return browser.evaluate(
+async function queueCount(page: any, store: string): Promise<number> {
+  return page.evaluate(
     (s: string) =>
       new Promise<number>((resolve, reject) => {
         const req = indexedDB.open('edulink-offline');
@@ -98,11 +98,11 @@ async function queueCount(browser: any, store: string): Promise<number> {
   );
 }
 
-async function waitQueueCount(browser: any, store: string, want: number, timeoutMs = 45_000): Promise<number> {
+async function waitQueueCount(page: any, store: string, want: number, timeoutMs = 45_000): Promise<number> {
   const deadline = Date.now() + timeoutMs;
   let last = -999;
   while (Date.now() < deadline) {
-    last = await queueCount(browser, store).catch(() => -998);
+    last = await queueCount(page, store).catch(() => -998);
     if (last === want) return last;
     await new Promise((r) => setTimeout(r, 1_500));
   }
@@ -154,29 +154,29 @@ function ensureFixture(): Promise<Fixture> {
   return fixturePromise;
 }
 
-test('offline: submisi tugas masuk antrean IndexedDB lalu terkirim otomatis saat online', async ({ browser }) => {
+test('offline: submisi tugas masuk antrean IndexedDB lalu terkirim otomatis saat online', async ({ page }) => {
   const fx = await ensureFixture();
   const siswaTok = await login('siswa@demo.sch.id');
-  await injectSession(browser, siswaTok);
-  await browser.goto(`${EDUCATION_ORIGIN}/assignments/${fx.assignmentId}`);
-  if (!(await bodyIncludes(browser, fx.assignmentTitle, 30_000))) {
+  await injectSession(page, siswaTok);
+  await page.goto(`${EDUCATION_ORIGIN}/assignments/${fx.assignmentId}`);
+  if (!(await bodyIncludes(page, fx.assignmentTitle, 30_000))) {
     throw new Error('detail tugas tidak tampil di education app siswa');
   }
-  await browser.locator('textarea').fill(`Jawaban offline ${MARK}`);
-  await setOffline(browser, true);
-  await browser.evaluate(() => {
+  await page.locator('textarea').fill(`Jawaban offline ${MARK}`);
+  await setOffline(page, true);
+  await page.evaluate(() => {
     const b = Array.from(document.querySelectorAll('button')).find((x) => (x.textContent || '').trim() === 'Kumpulkan');
     (b as HTMLElement | null)?.click();
     return !!b;
   });
-  if (!(await bodyIncludes(browser, 'submisi tersimpan di perangkat', 20_000))) {
+  if (!(await bodyIncludes(page, 'submisi tersimpan di perangkat', 20_000))) {
     throw new Error('banner offline submisi tidak tampil');
   }
-  const queued = await waitQueueCount(browser, 'submission_queue', 1, 20_000);
+  const queued = await waitQueueCount(page, 'submission_queue', 1, 20_000);
   expect(queued).toBe(1);
 
-  await setOffline(browser, false);
-  const ok = await bodyIncludes(browser, 'Sudah dikumpulkan', 45_000);
+  await setOffline(page, false);
+  const ok = await bodyIncludes(page, 'Sudah dikumpulkan', 45_000);
   if (!ok) throw new Error('submisi offline tidak terkirim otomatis setelah online lagi');
 
   const mine = await gql(
@@ -188,41 +188,41 @@ test('offline: submisi tugas masuk antrean IndexedDB lalu terkirim otomatis saat
   expect(content).toContain(MARK);
 });
 
-test('offline: jawaban ujian masuk antrean lalu terkirim otomatis saat online dan bisa submit', async ({ browser }) => {
+test('offline: jawaban ujian masuk antrean lalu terkirim otomatis saat online dan bisa submit', async ({ page }) => {
   const fx = await ensureFixture();
   const siswaTok = await login('siswa@demo.sch.id');
-  await injectSession(browser, siswaTok);
-  await browser.goto(`${EDUCATION_ORIGIN}/exams/${fx.examId}`);
-  if (!(await bodyIncludes(browser, '2 + 2 = ?', 5_000).catch(() => false))) {
+  await injectSession(page, siswaTok);
+  await page.goto(`${EDUCATION_ORIGIN}/exams/${fx.examId}`);
+  if (!(await bodyIncludes(page, '2 + 2 = ?', 5_000).catch(() => false))) {
     // Halaman intro dulu: mulai ujian dari UI.
-    const started = await bodyIncludes(browser, 'Mulai Ujian', 30_000);
+    const started = await bodyIncludes(page, 'Mulai Ujian', 30_000);
     if (!started) throw new Error('tombol Mulai Ujian tidak tampil');
-    await browser.evaluate(() => {
+    await page.evaluate(() => {
       const b = Array.from(document.querySelectorAll('button')).find((x) => (x.textContent || '').trim() === 'Mulai Ujian');
       (b as HTMLElement | null)?.click();
       return !!b;
     });
   }
-  if (!(await bodyIncludes(browser, '2 + 2 = ?', 30_000))) {
+  if (!(await bodyIncludes(page, '2 + 2 = ?', 30_000))) {
     throw new Error('soal ujian tidak tampil setelah start');
   }
 
-  await setOffline(browser, true);
-  await browser.evaluate(() => {
+  await setOffline(page, true);
+  await page.evaluate(() => {
     const b = Array.from(document.querySelectorAll('button.exam-opt')).find((x) => (x.textContent || '').includes('4'));
     (b as HTMLElement | null)?.click();
     return !!b;
   });
-  if (!(await bodyIncludes(browser, 'jawaban tersimpan di perangkat', 20_000))) {
+  if (!(await bodyIncludes(page, 'jawaban tersimpan di perangkat', 20_000))) {
     throw new Error('banner jawaban queued tidak tampil saat offline');
   }
-  const queued = await waitQueueCount(browser, 'exam_answer_queue', 1, 20_000);
+  const queued = await waitQueueCount(page, 'exam_answer_queue', 1, 20_000);
   expect(queued).toBe(1);
 
-  await setOffline(browser, false);
-  const drained = await waitQueueCount(browser, 'exam_answer_queue', 0, 60_000);
+  await setOffline(page, false);
+  const drained = await waitQueueCount(page, 'exam_answer_queue', 0, 60_000);
   if (drained !== 0) {
-    const dump = await browser.evaluate(async () => {
+    const dump = await page.evaluate(async () => {
       const items: any[] = await new Promise((resolve, reject) => {
         const r = indexedDB.open('edulink-offline');
         r.onsuccess = () => {
@@ -242,18 +242,18 @@ test('offline: jawaban ujian masuk antrean lalu terkirim otomatis saat online da
   }
   expect(drained).toBe(0);
 
-  await browser.evaluate(() => {
+  await page.evaluate(() => {
     const b = Array.from(document.querySelectorAll('button')).find((x) => (x.textContent || '').trim() === 'Kumpulkan Ujian');
     (b as HTMLElement | null)?.click();
     return !!b;
   });
   await new Promise((r) => setTimeout(r, 1_500));
-  await browser.evaluate(() => {
+  await page.evaluate(() => {
     const b = Array.from(document.querySelectorAll('button')).find((x) => (x.textContent || '').trim() === 'Ya, kumpulkan');
     (b as HTMLElement | null)?.click();
     return !!b;
   });
-  const done = await bodyIncludes(browser, 'Ujian selesai', 45_000);
+  const done = await bodyIncludes(page, 'Ujian selesai', 45_000);
   if (!done) throw new Error('ujian tidak selesai setelah submit pasca-sync');
 
   const att = await gql(

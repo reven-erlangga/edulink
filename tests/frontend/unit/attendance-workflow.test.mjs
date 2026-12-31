@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(root, p), 'utf8');
 
 test('teacher: reason required after the lesson + reason sent to the server', () => {
@@ -38,7 +38,8 @@ test('student/parent: attendance list navigates to a detail page', () => {
   assert.match(page, /attendance\.arrived_at/);
   assert.match(page, /edu-status-badge/);
   assert.match(page, /\/attendance\/detail\//);
-  assert.match(page, /<EduCard href=\{detailHref\(s\)\}>/);
+  assert.match(page, /href=\{detailHref\(s\)\}/);
+  assert.match(page, /tabLink\(e, detailHref\(s\)\)/);
   assert.doesNotMatch(page, /expanded = /, 'no inline expand; click navigates to detail page');
 });
 

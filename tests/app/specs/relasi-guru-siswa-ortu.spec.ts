@@ -1,5 +1,5 @@
-import { test } from '@e2e-dev/web';
-import { expect } from 'e2e';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,7 @@ import { join } from 'node:path';
  * Jalankan: pnpm exec e2e run tests/relasi-guru-siswa-ortu.e2e.ts
  */
 
-const BACKEND = process.env.EDULINK_BACKEND_URL ?? 'http://localhost:8101/graphql';
+const BACKEND = process.env.EDULINK_BACKEND_URL ?? 'http://localhost:8100/graphql';
 const API_ORIGIN = new URL(BACKEND).origin;
 const EDUCATION_ORIGIN = process.env.EDUCATION_APP_URL ?? 'http://localhost:4324';
 const PWD = 'demo-password';
@@ -54,10 +54,10 @@ async function login(email: string): Promise<string> {
   return r.data.authLogin.accessToken;
 }
 
-async function bodyIncludes(browser: any, text: string, timeoutMs = 30_000): Promise<boolean> {
+async function bodyIncludes(page: any, text: string, timeoutMs = 30_000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const found = await browser
+    const found = await page
       .evaluate((t: string) => document.body?.innerText?.includes(t) ?? false, text)
       .catch(() => false);
     if (found) return true;
@@ -66,14 +66,14 @@ async function bodyIncludes(browser: any, text: string, timeoutMs = 30_000): Pro
   return false;
 }
 
-async function injectSession(browser: any, token: string): Promise<void> {
+async function injectSession(page: any, token: string): Promise<void> {
   const tokens = JSON.stringify({
     accessToken: token,
     refreshToken: '',
     expiresAt: Math.floor(Date.now() / 1000) + 840,
     tenant: 'demo',
   });
-  await browser.addInitScript(`localStorage.setItem('edulink_tokens', ${JSON.stringify(tokens)})`);
+  await page.addInitScript(`localStorage.setItem('edulink_tokens', ${JSON.stringify(tokens)})`);
 }
 
 interface Fixture {
@@ -125,36 +125,36 @@ function ensureFixture(): Promise<Fixture> {
   return fixturePromise;
 }
 
-test('siswa: melihat tugas guru dan mengumpulkan dari education app', async ({ browser }) => {
+test('siswa: melihat tugas guru dan mengumpulkan dari education app', async ({ page }) => {
   const fx = await ensureFixture();
   const token = await login('siswa@demo.sch.id');
-  await injectSession(browser, token);
-  await browser.goto(`${EDUCATION_ORIGIN}/assignments`);
-  if (!(await bodyIncludes(browser, fx.assignmentTitle, 30_000))) {
+  await injectSession(page, token);
+  await page.goto(`${EDUCATION_ORIGIN}/assignments`);
+  if (!(await bodyIncludes(page, fx.assignmentTitle, 30_000))) {
     throw new Error(`tugas "${fx.assignmentTitle}" tidak tampil di education app siswa`);
   }
-  await browser.evaluate((id: string) => {
+  await page.evaluate((id: string) => {
     const a = Array.from(document.querySelectorAll('a')).find((x) => x.getAttribute('href')?.includes(id));
     (a as HTMLElement | null)?.click();
     return !!a;
   }, fx.assignmentId);
   await new Promise((r) => setTimeout(r, 2_500));
-  await browser.locator('textarea').fill('Jawaban e2e dari siswa demo.');
-  await browser.evaluate(() => {
+  await page.locator('textarea').fill('Jawaban e2e dari siswa demo.');
+  await page.evaluate(() => {
     const b = Array.from(document.querySelectorAll('button')).find((x) => (x.textContent || '').trim() === 'Kumpulkan');
     (b as HTMLElement | null)?.click();
     return !!b;
   });
-  const ok = await bodyIncludes(browser, 'Sudah dikumpulkan', 30_000);
+  const ok = await bodyIncludes(page, 'Sudah dikumpulkan', 30_000);
   if (!ok) throw new Error('status Sudah dikumpulkan tidak tampil setelah siswa submit');
 });
 
-test('siswa: halaman Video Pembelajaran menampilkan video guru', async ({ browser }) => {
+test('siswa: halaman Video Pembelajaran menampilkan video guru', async ({ page }) => {
   const fx = await ensureFixture();
   const token = await login('siswa@demo.sch.id');
-  await injectSession(browser, token);
-  await browser.goto(`${EDUCATION_ORIGIN}/videos`);
-  if (!(await bodyIncludes(browser, fx.videoTitle, 30_000))) {
+  await injectSession(page, token);
+  await page.goto(`${EDUCATION_ORIGIN}/videos`);
+  if (!(await bodyIncludes(page, fx.videoTitle, 30_000))) {
     throw new Error(`video "${fx.videoTitle}" tidak tampil di education app siswa`);
   }
 });
@@ -192,7 +192,7 @@ test('orang tua: hanya melihat submission anaknya; pengumuman parent terfilter',
   }
 });
 
-test('relasi ujian: guru buat ujian → siswa kerjakan → ortu lihat hasil anak', async ({ browser }) => {
+test('relasi ujian: guru buat ujian → siswa kerjakan → ortu lihat hasil anak', async ({ page }) => {
   const fx = await ensureFixture();
   const guruTok = await login('guru@demo.sch.id');
   const siswaTok = await login('siswa@demo.sch.id');
@@ -256,17 +256,17 @@ test('relasi ujian: guru buat ujian → siswa kerjakan → ortu lihat hasil anak
   if (!other.errors) throw new Error('ortu bisa melihat ujian siswa acak — batasan bocor');
 
   // Browser: halaman Ujian ortu menampilkan ujian anak + skornya (read-only).
-  await injectSession(browser, ortuTok);
-  await browser.goto(`${EDUCATION_ORIGIN}/exams`);
-  if (!(await bodyIncludes(browser, `Ujian Relasi E2E ${MARK}`, 30_000))) {
+  await injectSession(page, ortuTok);
+  await page.goto(`${EDUCATION_ORIGIN}/exams`);
+  if (!(await bodyIncludes(page, `Ujian Relasi E2E ${MARK}`, 30_000))) {
     throw new Error('ujian anak tidak tampil di education app ortu');
   }
-  if (!(await bodyIncludes(browser, '100', 10_000))) {
+  if (!(await bodyIncludes(page, '100', 10_000))) {
     throw new Error('skor anak tidak tampil di halaman Ujian ortu');
   }
 });
 
-test('relasi materi: guru upload materi → siswa & ortu melihatnya di education app', async ({ browser }) => {
+test('relasi materi: guru upload materi → siswa & ortu melihatnya di education app', async ({ page }) => {
   const fx = await ensureFixture();
   const guruTok = await login('guru@demo.sch.id');
 
@@ -297,16 +297,16 @@ test('relasi materi: guru upload materi → siswa & ortu melihatnya di education
 
   try {
     const siswaTok = await login('siswa@demo.sch.id');
-    await injectSession(browser, siswaTok);
-    await browser.goto(`${EDUCATION_ORIGIN}/materials`);
-    if (!(await bodyIncludes(browser, materialTitle, 30_000))) {
+    await injectSession(page, siswaTok);
+    await page.goto(`${EDUCATION_ORIGIN}/materials`);
+    if (!(await bodyIncludes(page, materialTitle, 30_000))) {
       throw new Error('materi guru tidak tampil di education app siswa');
     }
 
     const ortuTok = await login('ortu@demo.sch.id');
-    await injectSession(browser, ortuTok);
-    await browser.goto(`${EDUCATION_ORIGIN}/materials`);
-    if (!(await bodyIncludes(browser, materialTitle, 30_000))) {
+    await injectSession(page, ortuTok);
+    await page.goto(`${EDUCATION_ORIGIN}/materials`);
+    if (!(await bodyIncludes(page, materialTitle, 30_000))) {
       throw new Error('materi guru tidak tampil di education app orang tua');
     }
   } finally {
@@ -315,7 +315,7 @@ test('relasi materi: guru upload materi → siswa & ortu melihatnya di education
   }
 });
 
-test('relasi rapor: guru terbitkan rapor → siswa & ortu melihatnya', async ({ browser }) => {
+test('relasi rapor: guru terbitkan rapor → siswa & ortu melihatnya', async ({ page }) => {
   const fx = await ensureFixture();
   const guruTok = await login('guru@demo.sch.id');
   const ortuTok = await login('ortu@demo.sch.id');
@@ -352,24 +352,24 @@ test('relasi rapor: guru terbitkan rapor → siswa & ortu melihatnya', async ({ 
   const snooped = await gql('query($sid: ID!) { reportCards(studentId: $sid) { id } }', { sid: '00000000-0000-0000-0000-000000000001' }, ortuTok);
   if (!snooped.errors) throw new Error('ortu bisa melihat rapor siswa acak — batasan bocor');
 
-  await injectSession(browser, siswaTok);
-  await browser.goto(`${EDUCATION_ORIGIN}/grades`);
-  if (!(await bodyIncludes(browser, 'Rapor', 30_000))) {
+  await injectSession(page, siswaTok);
+  await page.goto(`${EDUCATION_ORIGIN}/grades`);
+  if (!(await bodyIncludes(page, 'Rapor', 30_000))) {
     throw new Error('bagian Rapor tidak tampil di halaman Nilai siswa');
   }
 });
 
-test('orang tua: halaman Video Pembelajaran menampilkan video guru', async ({ browser }) => {
+test('orang tua: halaman Video Pembelajaran menampilkan video guru', async ({ page }) => {
   const fx = await ensureFixture();
   const ortuTok = await login('ortu@demo.sch.id');
-  await injectSession(browser, ortuTok);
-  await browser.goto(`${EDUCATION_ORIGIN}/videos`);
-  if (!(await bodyIncludes(browser, fx.videoTitle, 30_000))) {
+  await injectSession(page, ortuTok);
+  await page.goto(`${EDUCATION_ORIGIN}/videos`);
+  if (!(await bodyIncludes(page, fx.videoTitle, 30_000))) {
     throw new Error(`video "${fx.videoTitle}" tidak tampil di education app orang tua`);
   }
 });
 
-test('relasi admin: izin guru disetujui owner; chat kelas parent terpantau admin; ekstrakurikuler tampil di education', async ({ browser }) => {
+test('relasi admin: izin guru disetujui owner; chat kelas parent terpantau admin; ekstrakurikuler tampil di education', async ({ page }) => {
   const fx = await ensureFixture();
   const guruTok = await login('guru@demo.sch.id');
   const ownerTok = await login('owner@demo.sch.id');
@@ -413,9 +413,9 @@ test('relasi admin: izin guru disetujui owner; chat kelas parent terpantau admin
   );
   if (!createdEx.data?.createExtracurricular?.id) throw new Error(`createExtracurricular gagal: ${JSON.stringify(createdEx.errors)}`);
   const ortuTok2 = await login('ortu@demo.sch.id');
-  await injectSession(browser, ortuTok2);
-  await browser.goto(`${EDUCATION_ORIGIN}/extracurriculars`);
-  if (!(await bodyIncludes(browser, exName, 30_000))) {
+  await injectSession(page, ortuTok2);
+  await page.goto(`${EDUCATION_ORIGIN}/extracurriculars`);
+  if (!(await bodyIncludes(page, exName, 30_000))) {
     throw new Error(`ekstrakurikuler "${exName}" tidak tampil di education app`);
   }
 });

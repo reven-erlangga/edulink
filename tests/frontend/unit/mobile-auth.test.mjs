@@ -1,6 +1,6 @@
 // Unit test: alur auth SPA guru/siswa (bug "login pertama me-refresh,
 // login kedua baru berhasil" di surface Framework7).
-// Jalankan: node --test tests/unit/
+// Jalankan: node --test tests/frontend/unit/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -35,7 +35,7 @@ globalThis.fetch = async () => {
 };
 
 const { handleCallback, ensureSession, getTokens } = await import(
-  '../../frontend/packages/mobile-core/src/auth.ts'
+  '../../../frontend/packages/mobile-core/src/auth.ts'
 );
 const CONFIG = {
   issuer: 'http://localhost:4444',

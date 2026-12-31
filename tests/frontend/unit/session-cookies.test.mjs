@@ -1,5 +1,5 @@
 // Unit test: pembersihan cookie sesi (bug login→logout→login).
-// Jalankan: node --test tests/unit/   (atau: pnpm test:unit)
+// Jalankan: node --test tests/frontend/unit/   (atau: pnpm test:unit)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -12,7 +12,7 @@ import {
   HYDRA_EXP_COOKIE,
   clearSessionCookies,
   applyNoStore,
-} from '../../frontend/client/src/lib/session-cookies.ts';
+} from '../../../frontend/client/src/lib/session-cookies.ts';
 
 test('daftar cookie sesi mencakup legacy + Hydra + PKCE semua surface', () => {
   for (const name of [AT_COOKIE, RT_COOKIE, SD_COOKIE, AUTH_SRC_COOKIE, AUTH_SURFACE_COOKIE, HYDRA_EXP_COOKIE]) {

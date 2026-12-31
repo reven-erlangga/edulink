@@ -147,29 +147,37 @@
     {:else}
       <div class="list-gap">
         {#each sessions as s (s.sessionId)}
-          <EduCard href={detailHref(s)}>
-            <span class="edu-card-head">
-              <span class="edu-card-title">
-                {s.subjectName || s.className || t('attendance.day')}
+          <a
+            class="prevent-router edu-card"
+            href={detailHref(s)}
+            onclick={(e: Event) => tabLink(e, detailHref(s))}
+          >
+            <span class="edu-card-row">
+              <span class="edu-card-body">
+                <span class="edu-card-head">
+                  <span class="edu-card-title">
+                    {s.subjectName || s.className || t('attendance.day')}
+                  </span>
+                  {#if s.status}
+                    <span class="edu-status-badge" data-status={s.status}>{statusLabel(s.status)}</span>
+                  {:else}
+                    <span class="edu-status-badge">{t('attendance.not_filled')}</span>
+                  {/if}
+                </span>
+                <span class="edu-card-text" style="margin:6px 0 0">
+                  {fmtDate(s.sessionDate)}{#if timeRange(s)} · {timeRange(s)}{/if}{#if s.className} · {s.className}{/if}
+                </span>
+                {#if s.teacherName}
+                  <span class="edu-card-text" style="margin:4px 0 0">{t('attendance.teacher')}: {s.teacherName}</span>
+                {/if}
+                {#if s.arrivedAt}
+                  <span class="att-arrival-chip" style="margin-top:4px">
+                    {t('attendance.arrived_at', { time: fmtIsoTime(s.arrivedAt) })}
+                  </span>
+                {/if}
               </span>
-              {#if s.status}
-                <span class="edu-status-badge" data-status={s.status}>{statusLabel(s.status)}</span>
-              {:else}
-                <span class="edu-status-badge">{t('attendance.not_filled')}</span>
-              {/if}
             </span>
-            <span class="edu-card-text" style="margin:6px 0 0">
-              {fmtDate(s.sessionDate)}{#if timeRange(s)} · {timeRange(s)}{/if}{#if s.className} · {s.className}{/if}
-            </span>
-            {#if s.teacherName}
-              <span class="edu-card-text" style="margin:4px 0 0">{t('attendance.teacher')}: {s.teacherName}</span>
-            {/if}
-            {#if s.arrivedAt}
-              <span class="att-arrival-chip" style="margin-top:4px">
-                {t('attendance.arrived_at', { time: fmtIsoTime(s.arrivedAt) })}
-              </span>
-            {/if}
-          </EduCard>
+          </a>
         {/each}
       </div>
     {/if}
