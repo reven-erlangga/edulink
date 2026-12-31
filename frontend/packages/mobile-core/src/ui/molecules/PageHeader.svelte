@@ -5,7 +5,9 @@
   - `notifyHref` → tombol lonceng notifikasi + badge unread dari backend
     (polling ringan + push lokal browser saat notifikasi baru masuk).
   - `rightHref` + `rightLabel` → avatar bulat di kanan (ukurannya sama 40px
-    dengan tombol lonceng).
+    dengan tombol lonceng). Avatar adalah jalan pintas ke tab Profil, jadi
+    navigasinya memakai animasi tab (`fade`, sama seperti menekan Profil di
+    bottom navigation) — bukan push halaman detail.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -111,7 +113,7 @@
         </button>
       {/if}
       {#if rightHref}
-        <a class="prevent-router pg-avatar" href={rightHref} onclick={(e: Event) => tabLink(e, rightHref)} aria-label={rightAria}>
+        <a class="prevent-router pg-avatar" href={rightHref} onclick={(e: Event) => tabLink(e, rightHref, 'fade')} aria-label={rightAria}>
           {rightLabel}
         </a>
       {/if}

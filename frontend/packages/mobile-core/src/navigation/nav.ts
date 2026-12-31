@@ -20,6 +20,21 @@ let queuedAnim: NavAnim = 'push';
 let queuedListening = false;
 let pendingAnim: NavAnim = 'push';
 
+/**
+ * Tujuan back-fade dari Profil bila halaman itu dimasuki dari Beranda dengan
+ * navigasi tab `fade` (`/` → `/profile`) — via avatar beranda maupun tab
+ * Profil dari Beranda; keduanya memang harus identik. Back sistem dari
+ * Profil lalu kembali ke Beranda dengan fade yang sama, persis seperti
+ * pindah Beranda↔Profil lewat tab. Masuk Profil dari tab lain tidak
+ * mengisinya (perilaku akar-tab biasa tidak berubah), dan setiap navigasi
+ * keluar Profil mengosongkannya.
+ */
+let fadeReturnTo: string | null = null;
+
+export function fadeBackTarget(pathname: string): string | null {
+  return pathname === '/profile' ? fadeReturnTo : null;
+}
+
 /** Event yang diumumkan TEPAT SEBELUM router.navigate dimulai.
  * TabBar mendengarkannya agar animasi slide down/up berjalan bersamaan
  * dengan transisi halaman — bukan setelah routeChanged (transisi selesai). */
@@ -73,6 +88,11 @@ export function goTab(href: string, anim: NavAnim = 'push'): void {
       }
       return;
     }
+    if (anim === 'fade' && current.split('?')[0] === '/' && href === '/profile') {
+      fadeReturnTo = '/';
+    } else if (href !== '/profile') {
+      fadeReturnTo = null;
+    }
     pendingAnim = anim;
     announceNavIntent(href);
     router.navigate(href, { animate: true, clearPreviousHistory: true });
@@ -87,11 +107,16 @@ export function goFade(href: string): void {
   goTab(href, 'fade');
 }
 
-/** Handler klik untuk `<a href>` agar tetap semantik + bisa navigasi via router. */
-export function tabLink(event: Event, href: string): void {
+/**
+ * Handler klik untuk `<a href>` agar tetap semantik + bisa navigasi via router.
+ * `anim` diteruskan ke `goTab` — tautan ke halaman tab (mis. avatar profil di
+ * beranda → `/profile`) memakai `'fade'` agar perpindahannya persis seperti
+ * menekan tab tersebut di bottom navigation, termasuk saat kembali lewat tab.
+ */
+export function tabLink(event: Event, href: string, anim: NavAnim = 'push'): void {
   event.preventDefault();
   event.stopPropagation();
-  goTab(href);
+  goTab(href, anim);
 }
 
 /** Halaman detail → path induk. Null berarti halaman utama (tab). */
@@ -124,7 +149,8 @@ export function parentFor(pathname: string, search: string): string | null {
     pathname === '/analytics' ||
     pathname === '/leave' ||
     pathname === '/extracurriculars' ||
-    pathname === '/attendance/recap'
+    pathname === '/attendance/recap' ||
+    pathname === '/services'
   ) {
     return '/';
   }
@@ -147,6 +173,14 @@ export function installDetailBackGuard(): void {
   window.addEventListener(
     'popstate',
     (event) => {
+      // Profil dari avatar beranda: back sistem = pindah tab kembali (fade).
+      const fadeBack = fadeBackTarget(window.location.pathname);
+      if (fadeBack) {
+        event.stopImmediatePropagation();
+        fadeReturnTo = null;
+        goFade(fadeBack);
+        return;
+      }
       const parent = parentFor(window.location.pathname, window.location.search);
       if (!parent) return;
       event.stopImmediatePropagation();
@@ -160,7 +194,11 @@ export function installDetailBackGuard(): void {
 export function armDetailBackGuard(): void {
   if (typeof window === 'undefined') return;
   const url = `${window.location.pathname}${window.location.search}`;
-  const parent = parentFor(window.location.pathname, window.location.search);
+  // Halaman dengan tujuan back-fade (Profil via avatar) juga dipasangi entri
+  // kembar agar popstate tertangkap saat masih di URL yang sama.
+  const parent =
+    parentFor(window.location.pathname, window.location.search) ??
+    fadeBackTarget(window.location.pathname);
   if (!parent) {
     armedKey = '';
     return;
