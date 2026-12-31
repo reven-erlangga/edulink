@@ -17,7 +17,8 @@ import uuid
 from datetime import date
 
 from argon2 import PasswordHasher
-from sqlalchemy import create_engine, text as sa_text
+from sqlalchemy import create_engine
+from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import settings
@@ -103,6 +104,22 @@ async def main() -> None:
                     "VALUES (:id, :s, '2026/2027', '2026-07-01', '2027-06-30', true)"),
                     {"id": ay_id, "s": school_id})
                 created.append("academic_year")
+
+            # Semester Ganjil/Genap mengikuti rentang tahun ajaran (idempoten).
+            sem_count = (await session.execute(
+                sa_text("SELECT COUNT(*) FROM semesters WHERE academic_year_id = :a"),
+                {"a": ay_id})).scalar() or 0
+            if int(sem_count) == 0:
+                from app.features.academics.period_service import semester_bounds
+
+                bounds = semester_bounds(date(2026, 7, 1), date(2027, 6, 30))
+                for idx, (sname, sstart, send) in enumerate(bounds):
+                    await session.execute(sa_text(
+                        "INSERT INTO semesters (id, academic_year_id, name, start_date, end_date, is_active) "
+                        "VALUES (:id, :a, :n, :st, :en, :act)"),
+                        {"id": uuid.uuid4(), "a": ay_id, "n": sname,
+                         "st": sstart, "en": send, "act": idx == 0})
+                created.append("semesters Ganjil/Genap")
 
             await session.execute(sa_text(
                 "INSERT INTO teachers (id, organization_id, user_id, nip, is_active) "

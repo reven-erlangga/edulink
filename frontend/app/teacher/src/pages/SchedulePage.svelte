@@ -1,14 +1,27 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Page } from 'framework7-svelte';
-  import { gql } from '@edulink/mobile-core';
   import { fly } from 'svelte/transition';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
+  import AcademicContextBar from '@edulink/mobile-core/ui/molecules/AcademicContextBar.svelte';
   import { t } from '../lib/i18n.svelte';
-  import { tabLink } from '@edulink/mobile-core';
-  import { CONFIG } from '../lib/config';
-  import { dayLabel, getClasses, getMe, getSubjects, getTimetableSlots, type SlotItem } from '../lib/data';
+  import { tabLink, type AcademicContext, type AcademicContextSelection, type NextLesson } from '@edulink/mobile-core';
+  import {
+    dayLabel,
+    getClasses,
+    getMe,
+    getSubjects,
+    getTeacherDashboard,
+    getTimetableSlots,
+    type AcademicYear,
+    type ClassItem,
+    type School,
+    type Semester,
+    type SlotItem,
+    type Subject,
+  } from '../lib/data';
+  import { loadAcademicContextBundle, type AcademicContextBundle } from '../lib/academic-context';
 
   interface SlotRow extends SlotItem {
     className: string;
@@ -16,7 +29,6 @@
   }
 
   const DAY_SHORT = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-  const DAY_FULL = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
   const MIN_ROWS = 7;
 
   let slots = $state<SlotRow[]>([]);
@@ -25,6 +37,12 @@
   let fullName = $state('');
   let view = $state<'grid' | 'list'>('grid');
   let slideDir = $state(1);
+  let context = $state<AcademicContext | null>(null);
+  let schools = $state<School[]>([]);
+  let years = $state<AcademicYear[]>([]);
+  let semesters = $state<Semester[]>([]);
+  let nextLesson = $state<NextLesson | null>(null);
+  let contextBusy = $state(false);
   const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Grid ↔ List: arah slide mengikuti sakelar (ke kiri saat ke daftar, ke kanan saat balik).
@@ -35,14 +53,21 @@
   }
 
   const firstName = $derived(fullName.trim().split(/\s+/)[0] ?? '');
-  const now = new Date();
-  const todayDow = (now.getDay() + 6) % 7;
-  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - todayDow);
+  const todayDow = $derived(context ? context.weekday : 0);
+  const contextLabels = $derived({
+    school: t('context.school'),
+    year: t('context.year'),
+    semester: t('context.semester'),
+  });
 
+  /** Tanggal sel grid dari tanggal lokal sekolah (server context), bukan zona hardcode. */
   function dateForDow(dow: number): number {
-    const d = new Date(monday);
-    d.setDate(monday.getDate() + dow);
-    return d.getDate();
+    const iso = context?.today ?? '';
+    const parts = iso.split('-').map(Number);
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return 0;
+    const base = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+    const target = new Date(base + (dow - todayDow) * 86400000);
+    return target.getUTCDate();
   }
 
   const days = $derived.by(() => {
@@ -63,28 +88,15 @@
     return list;
   });
 
-  const nextSlot = $derived.by(() => {
-    const nowMin = now.getHours() * 60 + now.getMinutes();
-    let best: { slot: SlotRow; offset: number } | null = null;
-    let bestScore = Number.POSITIVE_INFINITY;
-    for (const s of slots) {
-      const dow = Number(s.dayOfWeek);
-      const [h, m] = String(s.startTime ?? '').split(':').map(Number);
-      if (Number.isNaN(h)) continue;
-      const startMin = h * 60 + (m || 0);
-      let offset = (dow - todayDow + 7) % 7;
-      if (offset === 0 && startMin < nowMin) offset = 7;
-      const score = offset * 10000 + startMin;
-      if (score < bestScore) {
-        bestScore = score;
-        best = { slot: s, offset };
-      }
-    }
-    return best;
-  });
-
-  const whenLabel = (offset: number, dow: number): string =>
-    offset === 0 ? 'Hari ini' : offset === 1 ? 'Besok' : DAY_FULL[dow] ?? dayLabel(dow);
+  function nextWhen(lesson: NextLesson): string {
+    const day = lesson.day_offset === 0
+      ? t('common.today')
+      : lesson.day_offset === 1
+        ? t('common.tomorrow')
+        : t(`common.weekday.${lesson.day_of_week}`);
+    const state = lesson.state === 'ongoing' ? ` · ${t('common.ongoing')}` : '';
+    return `${day} ${lesson.start}–${lesson.end}${state}`;
+  }
 
   const sortedSlots = $derived.by(() =>
     [...slots].sort(
@@ -101,30 +113,60 @@
     );
   }
 
+  async function reloadSchedule(bundle?: AcademicContextBundle): Promise<void> {
+    try {
+      const me = await getMe().catch(() => null);
+      fullName = me?.fullName ?? '';
+      const resolved = bundle ?? (await loadAcademicContextBundle());
+      context = resolved.context;
+      schools = resolved.schools;
+      years = resolved.years;
+      semesters = resolved.semesters;
+      const [all, classes, payload, subjects] = await Promise.all([
+        getTimetableSlots(),
+        getClasses(),
+        getTeacherDashboard().catch(() => null),
+        getSubjects().catch(() => [] as Subject[]),
+      ]);
+      if (payload?.context) context = payload.context;
+      nextLesson = payload?.next_lesson ?? null;
+      const classNames = new Map(classes.map((c: ClassItem) => [c.id, c.name]));
+      const subjectNames = new Map(subjects.map((s) => [s.id, s.name]));
+      slots = all
+        .filter((s) => !s.teacherId || !me?.userId || s.teacherId === me.userId)
+        .sort(
+          (a, b) =>
+            Number(a.dayOfWeek) - Number(b.dayOfWeek) ||
+            String(a.startTime).localeCompare(String(b.startTime)),
+        )
+        .map((s) => ({
+          ...s,
+          className: classNames.get(s.classId) ?? t('common.class'),
+          subjectName: s.subjectId ? (subjectNames.get(s.subjectId) ?? '') : '',
+        }));
+      failed = false;
+      loaded = true;
+    } catch {
+      failed = true;
+      loaded = true;
+    }
+  }
+
+  async function changeContext(patch: AcademicContextSelection): Promise<void> {
+    if (contextBusy) return;
+    contextBusy = true;
+    try {
+      const bundle = await loadAcademicContextBundle(patch);
+      await reloadSchedule(bundle);
+    } catch {
+      failed = true;
+    } finally {
+      contextBusy = false;
+    }
+  }
+
   onMount(async () => {
-    const [me, all, classes] = await Promise.all([
-      getMe().catch(() => null),
-      getTimetableSlots().catch(() => []),
-      getClasses().catch(() => []),
-    ]);
-    fullName = me?.fullName ?? '';
-    const subjects = await getSubjects().catch(() => []);
-    const classNames = new Map(classes.map((c) => [c.id, c.name]));
-    const subjectNames = new Map(subjects.map((s) => [s.id, s.name]));
-    slots = all
-      .filter((s) => !s.teacherId || !me?.userId || s.teacherId === me.userId)
-      .sort(
-        (a, b) =>
-          Number(a.dayOfWeek) - Number(b.dayOfWeek) ||
-          String(a.startTime).localeCompare(String(b.startTime)),
-      )
-      .map((s) => ({
-        ...s,
-        className: classNames.get(s.classId) ?? 'Kelas',
-        subjectName: s.subjectId ? (subjectNames.get(s.subjectId) ?? '') : '',
-      }));
-    failed = slots.length === 0 && all.length === 0;
-    loaded = true;
+    await reloadSchedule();
   });
 </script>
 
@@ -132,6 +174,19 @@
   <PageHeader title={t('schedule.title')} subtitle={t('schedule.subtitle')} notifyHref="/notifications" />
 
   <div class="tt-page">
+    {#if context}
+      <AcademicContextBar
+        {schools}
+        {years}
+        {semesters}
+        {context}
+        labels={contextLabels}
+        disabled={contextBusy}
+        variant="page"
+        onSelect={(patch) => void changeContext(patch)}
+      />
+    {/if}
+
     {#if loaded && !failed}
       <div class="tt-welcome">
         <span class="tt-welcome-icon" aria-hidden="true">
@@ -145,13 +200,13 @@
     {/if}
 
     {#if !loaded}
-      <div style="margin:12px 16px" aria-busy="true" aria-label="Memuat jadwal">
+      <div style="margin:12px 16px" aria-busy="true" aria-label={t('schedule.loading')}>
         <div class="edu-skeleton" style="height:280px"></div>
       </div>
     {:else if failed}
       <div class="edu-banner edu-banner-error" role="alert">
         <span class="edu-banner-dot" aria-hidden="true"></span>
-        <span>Jadwal belum bisa dimuat. Periksa koneksi lalu muat ulang halaman.</span>
+        <span>{t('schedule.err_load')}</span>
       </div>
     {:else if slots.length === 0}
       <div style="margin:12px 16px">
@@ -159,7 +214,7 @@
       </div>
     {:else}
       <div class="tt-toolbar">
-        <div class="tt-toggle" role="group" aria-label="Tampilan jadwal">
+        <div class="tt-toggle" role="group" aria-label={t('schedule.toolbar_label')}>
           <button
             type="button"
             class="tt-toggle-btn"
@@ -181,13 +236,19 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
           </button>
         </div>
-        {#if nextSlot}
-          <div class="tt-next-chip" title={t('schedule.next_lesson_title')}>
+        {#if nextLesson}
+          {@const lesson = nextLesson}
+          <a
+            class="prevent-router tt-next-chip"
+            href={lesson.href}
+            onclick={(e: Event) => tabLink(e, lesson.href)}
+            title={t('schedule.next_lesson_title')}
+          >
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg>
             <span>
-              {whenLabel(nextSlot.offset, Number(nextSlot.slot.dayOfWeek))} {nextSlot.slot.startTime ?? ''} · {nextSlot.slot.className}{nextSlot.slot.subjectName ? ` · ${nextSlot.slot.subjectName}` : ''}
+              {nextWhen(lesson)} · {lesson.class_name}{lesson.subject_name ? ` · ${lesson.subject_name}` : ''}
             </span>
-          </div>
+          </a>
         {/if}
       </div>
 
@@ -249,7 +310,7 @@
                 <div class="dash-card-meta">
                   <span class="dash-meta-item">{dayLabel(s.dayOfWeek)}</span>
                   <span class="dash-meta-item">{s.className}</span>
-                  {#if s.room}<span class="dash-meta-item">Ruang {s.room}</span>{/if}
+                  {#if s.room}<span class="dash-meta-item">{t('schedule.room', { room: s.room })}</span>{/if}
                 </div>
               </a>
             {/each}

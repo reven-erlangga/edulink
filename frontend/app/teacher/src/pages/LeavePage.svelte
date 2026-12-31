@@ -6,7 +6,8 @@
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
   import { CONFIG } from '../lib/config';
-  import { jakartaToday, getSchools, getTeacherDirectory, type School, type TeacherDirectoryItem } from '../lib/data';
+  import { academicToday, getSchools, getTeacherDirectory, type School, type TeacherDirectoryItem } from '../lib/data';
+  import { loadAcademicContextBundle } from '../lib/academic-context';
   import { t } from '../lib/i18n.svelte';
 
   interface Leave { id: string; teacherName: string | null; startDate: string; endDate: string; leaveType: string; reason: string | null; substituteTeacherId: string | null; substituteName: string | null; status: string; createdAt: string }
@@ -21,8 +22,8 @@
   let msgKind = $state<'ok' | 'err'>('ok');
 
   let schoolId = $state('');
-  let startDate = $state(jakartaToday());
-  let endDate = $state(jakartaToday());
+  let startDate = $state(academicToday());
+  let endDate = $state(academicToday());
   let leaveType = $state('izin');
   let reason = $state('');
   let substituteId = $state('');
@@ -34,7 +35,9 @@
     failed = false;
     loaded = false;
     try {
-      const [lv, sc, tc] = await Promise.all([
+      const previousToday = academicToday();
+      const [bundle, lv, sc, tc] = await Promise.all([
+        loadAcademicContextBundle().catch(() => null),
         gql<{ teacherLeaves: Leave[] }>(
           CONFIG as never,
           `query { teacherLeaves { id teacherName startDate endDate leaveType reason substituteTeacherId substituteName status createdAt } }`,
@@ -42,6 +45,10 @@
         getSchools().catch(() => [] as School[]),
         getTeacherDirectory().catch(() => [] as TeacherDirectoryItem[]),
       ]);
+      if (bundle?.context.today) {
+        if (startDate === previousToday) startDate = bundle.context.today;
+        if (endDate === previousToday) endDate = bundle.context.today;
+      }
       leaves = lv.teacherLeaves ?? [];
       schools = sc;
       teachers = tc;

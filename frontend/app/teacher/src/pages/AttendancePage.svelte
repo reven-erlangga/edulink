@@ -16,11 +16,12 @@
     getClasses,
     getRoster,
     getTeacherTodayClasses,
-    jakartaToday,
+    localDateIso,
     type ClassItem,
     type RosterItem,
     type TodayClassItem,
   } from '../lib/data';
+  import { loadAcademicContextBundle } from '../lib/academic-context';
 
   const STATUSES = [
     { value: 'hadir', labelKey: 'att.status_hadir' },
@@ -35,7 +36,7 @@
 
   let classes = $state<ClassItem[]>([]);
   let classId = $state('');
-  let date = $state(jakartaToday());
+  let date = $state('');
   let roster = $state<RosterItem[]>([]);
   let marks = $state<Record<string, string>>({});
   let notes = $state<Record<string, string>>({});
@@ -452,9 +453,13 @@
     const wantedClassId = params.get('classId') ?? '';
     wantedSessionId = params.get('sessionId') ?? params.get('id') ?? '';
     const wantedDate = params.get('date') ?? '';
-    if (/^\d{4}-\d{2}-\d{2}$/.test(wantedDate)) date = wantedDate;
+    const hasWantedDate = /^\d{4}-\d{2}-\d{2}$/.test(wantedDate);
+    if (hasWantedDate) date = wantedDate;
 
     void (async () => {
+      const bundle = await loadAcademicContextBundle().catch(() => null);
+      if (disposed) return;
+      if (!hasWantedDate) date = bundle?.context.today || localDateIso();
       const [cls, today] = await Promise.all([
         getClasses().catch(() => [] as ClassItem[]),
         getTeacherTodayClasses(),

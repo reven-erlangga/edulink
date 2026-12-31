@@ -88,23 +88,54 @@ async def fetch_subjects(conn: AsyncConnection, organization_id: str) -> list[di
     return [dict(r) for r in rows]
 
 
-async def fetch_academic_years(conn: AsyncConnection) -> list[dict[str, Any]]:
+async def fetch_academic_years(
+    conn: AsyncConnection, school_id: str | None = None
+) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {}
+    where = "TRUE"
+    if school_id:
+        where = "school_id = :s"
+        params["s"] = str(school_id)
     rows = (await conn.execute(
-        sa_text("SELECT id, name, is_active, start_date, end_date, curriculum_code FROM academic_years ORDER BY name")
+        sa_text(f"SELECT id, name, is_active, start_date, end_date, curriculum_code FROM academic_years WHERE {where} ORDER BY name"),
+        params,
     )).mappings().all()
     return [dict(r) for r in rows]
 
 
 async def fetch_timetable_slots(
-    conn: AsyncConnection, class_id: str | None = None
+    conn: AsyncConnection,
+    class_id: str | None = None,
+    school_id: str | None = None,
+    academic_year_id: str | None = None,
+    semester_id: str | None = None,
+    teacher_id: str | None = None,
 ) -> list[dict[str, Any]]:
     params: dict[str, Any] = {}
-    where = "TRUE"
+    clauses = ["TRUE"]
     if class_id:
-        where = "class_id = :c"
+        clauses.append("t.class_id = :c")
         params["c"] = str(class_id)
+    if school_id:
+        clauses.append("t.school_id = :s")
+        params["s"] = str(school_id)
+    if teacher_id:
+        clauses.append("t.teacher_id = :t")
+        params["t"] = str(teacher_id)
+    if academic_year_id:
+        clauses.append("c.academic_year_id = :ay")
+        params["ay"] = str(academic_year_id)
+    if semester_id:
+        # Slot semester kosong berlaku untuk seluruh tahun ajaran (kompatibel data lama).
+        clauses.append("(t.semester_id = :sem OR t.semester_id IS NULL)")
+        params["sem"] = str(semester_id)
     rows = (await conn.execute(
-        sa_text(f"SELECT id, class_id, subject_id, teacher_id, day_of_week, start_time, end_time, room FROM timetable_slots WHERE {where} ORDER BY day_of_week, start_time"),
+        sa_text(
+            "SELECT t.id, t.class_id, t.subject_id, t.teacher_id, t.day_of_week, t.start_time, "
+            "t.end_time, t.room, t.semester_id, t.school_id "
+            "FROM timetable_slots t JOIN classes c ON c.id = t.class_id "
+            f"WHERE {' AND '.join(clauses)} ORDER BY t.day_of_week, t.start_time"
+        ),
         params,
     )).mappings().all()
     return [dict(r) for r in rows]
@@ -496,16 +527,32 @@ async def insert_timetable_slot(
     start_time: str,
     end_time: str,
     room: str | None,
+    semester_id: str | None = None,
 ) -> None:
     await conn.execute(
         sa_text(
-            "INSERT INTO timetable_slots (id, school_id, class_id, subject_id, teacher_id, day_of_week, start_time, end_time, room) "
-            "VALUES (:id, (SELECT school_id FROM classes WHERE id = :c), :c, :s, :t, :d, :st, :en, :r)"
+            "INSERT INTO timetable_slots (id, school_id, class_id, subject_id, teacher_id, day_of_week, start_time, end_time, room, semester_id) "
+            "VALUES (:id, (SELECT school_id FROM classes WHERE id = :c), :c, :s, :t, :d, :st, :en, :r, :sem)"
         ),
         {"id": slot_id, "c": str(class_id), "s": str(subject_id) if subject_id else None,
          "t": str(teacher_id) if teacher_id else None, "d": day_of_week,
-         "st": start_time, "en": end_time, "r": room},
+         "st": start_time, "en": end_time, "r": room,
+         "sem": str(semester_id) if semester_id else None},
     )
+
+
+async def fetch_semester_year_and_school(
+    conn: AsyncConnection, semester_id: str
+) -> dict[str, Any] | None:
+    """Validasi semester milik tahun ajaran kelas: kembalikan academic_year_id + school_id."""
+    row = (await conn.execute(
+        sa_text(
+            "SELECT s.academic_year_id, ay.school_id FROM semesters s "
+            "JOIN academic_years ay ON ay.id = s.academic_year_id WHERE s.id = :m"
+        ),
+        {"m": str(semester_id)},
+    )).mappings().first()
+    return dict(row) if row is not None else None
 
 
 async def delete_timetable_slot(conn: AsyncConnection, slot_id: str) -> None:

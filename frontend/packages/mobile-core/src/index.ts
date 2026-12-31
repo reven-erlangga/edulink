@@ -20,3 +20,4 @@ export * from './cbt';
 export * from './exam-proctor';
 export * from './ui/organisms/app-tab-bar/tab-icons';
 export * from './toast.svelte';
+export * from './academic-context';

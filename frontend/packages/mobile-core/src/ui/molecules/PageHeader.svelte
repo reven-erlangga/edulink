@@ -20,9 +20,13 @@
     subtitle?: string;
     /** Halaman detail: tampilkan tombol kembali menuju path ini */
     backHref?: string;
+    backLabel?: string;
     /** Tombol notifikasi → halaman notifikasi */
     notifyHref?: string;
     notifyBadge?: number | undefined;
+    notifyLabel?: string;
+    /** Interval polling unread (detik) dari config server; 0 = tanpa polling. */
+    notifyPollSeconds?: number | undefined;
     /** Avatar kanan opsional */
     rightHref?: string;
     rightLabel?: string;
@@ -33,15 +37,24 @@
     title,
     subtitle = undefined,
     backHref = undefined,
+    backLabel = 'Kembali',
     notifyHref = undefined,
     notifyBadge = undefined,
+    notifyLabel = 'Notifikasi',
+    notifyPollSeconds = undefined,
     rightHref = undefined,
     rightLabel = undefined,
     rightAria = 'Buka profil',
   }: Props = $props();
 
   let unread = $state(0);
-  const badge = $derived(notifyBadge ?? unread);
+  const badge = $derived(unread);
+
+  $effect(() => {
+    if (typeof notifyBadge === 'number' && Number.isFinite(notifyBadge)) {
+      unread = Math.max(0, Math.round(notifyBadge));
+    }
+  });
 
   async function refreshUnread(): Promise<void> {
     if (!notifyHref) return;
@@ -78,18 +91,24 @@
     const onChanged = () => void refreshUnread();
     window.addEventListener('edulink:notifications-changed', onChanged);
     window.addEventListener('focus', onChanged);
-    const timer = window.setInterval(onChanged, 60_000);
     return () => {
       window.removeEventListener('edulink:notifications-changed', onChanged);
       window.removeEventListener('focus', onChanged);
-      window.clearInterval(timer);
     };
+  });
+
+  $effect(() => {
+    if (!notifyHref) return;
+    const seconds = Number(notifyPollSeconds ?? 0);
+    if (!Number.isFinite(seconds) || seconds < 1) return;
+    const timer = window.setInterval(() => void refreshUnread(), seconds * 1000);
+    return () => window.clearInterval(timer);
   });
 </script>
 
 <header class="pg-head" class:pg-head-back={Boolean(backHref)}>
   {#if backHref}
-    <button type="button" class="pg-back" aria-label="Kembali" onclick={() => goBack(backHref)}>
+    <button type="button" class="pg-back" aria-label={backLabel} onclick={() => goBack(backHref)}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M15 18l-6-6 6-6" />
       </svg>
@@ -102,7 +121,7 @@
   {#if notifyHref || rightHref}
     <div class="pg-actions">
       {#if notifyHref}
-        <button type="button" class="pg-icon-btn" aria-label="Notifikasi" onclick={() => goTab(notifyHref)}>
+        <button type="button" class="pg-icon-btn" aria-label={notifyLabel} onclick={() => goTab(notifyHref)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8" />
             <path d="M13.7 21a2 2 0 0 1-3.4 0" />

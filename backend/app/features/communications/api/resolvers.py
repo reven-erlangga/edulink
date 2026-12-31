@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, cast
 
 import strawberry
@@ -27,7 +27,17 @@ from app.features.communications.api.types import (  # noqa: F401
     SearchHitType,
 )
 from app.features.communications.infrastructure import repository
+from app.services.config import ConfigContext, make_service
+from app.services.config_repo import SqlConfigRepo
 from app.services.push import schedule_push
+from app.shared.academic_context import (
+    AcademicContextError,
+    attendance_href,
+    compute_next_lesson,
+    context_period_bounds,
+    resolve_academic_context,
+    slot_row_to_lesson,
+)
 from app.shared.context import TenantContext
 
 
@@ -252,47 +262,232 @@ class CommunicationsQuery:
 
 
     @strawberry.field
-    async def teacher_dashboard(self, info: "strawberry.Info") -> str:
-        """US-60 teacher: today's classes, unsubmitted attendance, pending grading. JSON."""
+    async def teacher_dashboard(
+        self,
+        info: "strawberry.Info",
+        school_id: strawberry.ID | None = None,
+        academic_year_id: strawberry.ID | None = None,
+        semester_id: strawberry.ID | None = None,
+    ) -> str:
+        """US-60 teacher: kelas hari ini, presensi draf, penilaian tertunda, pelajaran
+        berikutnya (time-aware) + konteks akademik efektif. JSON.
+
+        Semua filter sekolah/tahun/semester memakai satu resolusi konteks reusable
+        (`resolve_academic_context`) dan ambang waktu dari config engine.
+        """
         import json as _json
-        from datetime import date as _date
 
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         engine = ctx.db
-        today = _date.today()
-        # Python weekday (Mon=0) → timetable day_of_week (Mon=0..Sun=6 assumed)
-        dow = today.weekday()
-        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
-            classes_today = await repository.fetch_teacher_today_classes(conn, str(access.user_id), dow)
-            open_sessions = await repository.fetch_teacher_open_sessions(conn, str(access.user_id))
-            pending = await repository.fetch_teacher_pending_grading(conn, str(access.user_id))
+        if engine is None:
+            raise GraphQLError("database tenant belum tersedia", extensions={"code": "INTERNAL"})
+        try:
+            async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+                context = await resolve_academic_context(
+                    conn,
+                    organization_id=str(access.organization_id),
+                    accessible_schools=access.accessible_schools,
+                    school_id=str(school_id) if school_id else None,
+                    academic_year_id=str(academic_year_id) if academic_year_id else None,
+                    semester_id=str(semester_id) if semester_id else None,
+                )
+                cfg_svc = make_service(SqlConfigRepo(engine))
+                cfg = await cfg_svc.resolve_many(
+                    ConfigContext(
+                        organization_id=str(access.organization_id),
+                        school_id=context["school_id"],
+                        user_id=str(access.user_id),
+                    ),
+                    [
+                        "dashboard.next_lesson_lookahead_days",
+                        "dashboard.next_lesson_refresh_seconds",
+                        "dashboard.lesson_lead_minutes",
+                        "assessment.default_passing_grade",
+                    ],
+                )
+                lookahead_days = int(cfg["dashboard.next_lesson_lookahead_days"])
+                refresh_seconds = int(cfg["dashboard.next_lesson_refresh_seconds"])
+                lead_minutes = int(cfg["dashboard.lesson_lead_minutes"])
+                default_passing_grade = float(cfg["assessment.default_passing_grade"])
+
+                school = context["school_id"]
+                ay = context.get("academic_year_id")
+                sem = context.get("semester_id")
+                dow = int(context["weekday"])
+
+                classes_today = await repository.fetch_teacher_today_classes(
+                    conn, str(access.user_id), dow, school, ay, sem
+                )
+                open_sessions = await repository.fetch_teacher_open_sessions(
+                    conn, str(access.user_id), school, ay
+                )
+                day_sessions = await repository.fetch_teacher_day_sessions(
+                    conn, str(access.user_id), context["today"], school
+                )
+                pending = await repository.fetch_teacher_pending_grading(
+                    conn, str(access.user_id), school, ay
+                )
+                attention_rows = await repository.fetch_teacher_attention_students(
+                    conn, str(access.user_id), school, default_passing_grade, ay
+                )
+                unread_notifications = await repository.count_unread_notifications(
+                    conn, str(access.user_id)
+                )
+                slot_rows = await repository.fetch_teacher_next_lesson_slots(
+                    conn, str(access.user_id), school, ay, sem
+                )
+        except AcademicContextError as exc:
+            raise GraphQLError(str(exc), extensions={"code": exc.code}) from exc
+
+        draft_sessions = [
+            {"id": str(r[0]), "class_id": str(r[1]), "class": r[2], "date": str(r[3])}
+            for r in open_sessions
+        ]
+        session_ids: dict[tuple[str, str], str] = {}
+        for ds in draft_sessions:
+            session_ids[(str(ds["class_id"]), str(ds["date"]))] = str(ds["id"])
+
+        # Status presensi per kelas hari ini: belum ada sesi / draf / selesai.
+        sessions_by_pair: dict[tuple[str, str | None], Any] = {}
+        sessions_by_class: dict[str, Any] = {}
+        for r in day_sessions:
+            cid = str(r[1])
+            sid = str(r[2]) if r[2] else None
+            sessions_by_pair.setdefault((cid, sid), r)
+            sessions_by_class.setdefault(cid, r)
+
+        today_payload: list[dict[str, Any]] = []
+        for r in classes_today:
+            cid = str(r[0])
+            subj_id = str(r[2]) if r[2] else None
+            sess = sessions_by_pair.get((cid, subj_id)) if subj_id else None
+            if sess is None and subj_id:
+                sess = sessions_by_pair.get((cid, None))
+            if sess is None and not subj_id:
+                sess = sessions_by_class.get(cid)
+            if sess is None:
+                att_status = "no_session"
+                sess_id = None
+            else:
+                sess_id = str(sess[0])
+                att_status = "done" if str(sess[3]) == "submitted" else "draft"
+            today_payload.append({
+                "class_id": cid,
+                "class": r[1],
+                "subject_id": subj_id,
+                "start": str(r[3]),
+                "end": str(r[4]),
+                "room": r[5],
+                "attendance_status": att_status,
+                "session_id": sess_id,
+                "attendance_href": attendance_href(cid, str(context["today"]), sess_id),
+            })
+
+        pending_payload = []
+        for r in pending:
+            students = int(r[3] or 0)
+            graded = int(r[4] or 0)
+            remaining = max(students - graded, 0)
+            pending_payload.append({
+                "id": str(r[0]),
+                "title": r[1],
+                "class": r[2],
+                "students": students,
+                "graded": graded,
+                "remaining": remaining,
+                "percent": round(graded / students * 100) if students > 0 else 0,
+                "created_at": r[5].isoformat() if r[5] is not None else None,
+            })
+
+        attention_payload = [
+            {
+                "assessment_id": str(r[0]),
+                "assessment_title": r[1],
+                "subject_id": str(r[2]) if r[2] else None,
+                "subject_name": r[3],
+                "class_id": str(r[4]),
+                "class_name": r[5],
+                "student_id": str(r[6]),
+                "student_name": r[7],
+                "score": float(r[8]) if r[8] is not None else 0.0,
+                "max_score": float(r[9]) if r[9] is not None else None,
+                "passing_grade": float(r[10]) if r[10] is not None else default_passing_grade,
+            }
+            for r in attention_rows
+        ]
+
+        period_start, period_end = context_period_bounds(context)
+        next_lesson = compute_next_lesson(
+            [slot_row_to_lesson(r) for r in slot_rows],
+            today=date.fromisoformat(context["today"]),
+            weekday=dow,
+            now_minutes=int(context["now_minutes"]),
+            lookahead_days=lookahead_days,
+            lead_minutes=lead_minutes,
+            period_start=period_start,
+            period_end=period_end,
+            session_ids=session_ids,
+        )
+        context_json = {k: v for k, v in context.items() if k != "tzinfo"}
         return _json.dumps({
-            "today_classes": [{"class_id": str(r[0]), "class": r[1], "subject_id": str(r[2]) if r[2] else None,
-                               "start": str(r[3]), "end": str(r[4]), "room": r[5]} for r in classes_today],
-            "draft_sessions": [{"id": str(r[0]), "class_id": str(r[1]), "class": r[2], "date": str(r[3])} for r in open_sessions],
-            "pending_grading": [{"id": str(r[0]), "title": r[1], "class": r[2],
-                                 "students": int(r[3] or 0), "graded": int(r[4] or 0)} for r in pending],
+            "context": context_json,
+            "today_classes": today_payload,
+            "draft_sessions": draft_sessions,
+            "pending_grading": pending_payload,
+            "attention_students": attention_payload,
+            "unread_notifications": int(unread_notifications),
+            "next_lesson": next_lesson,
+            "config": {
+                "refresh_seconds": refresh_seconds,
+                "lead_minutes": lead_minutes,
+                "lookahead_days": lookahead_days,
+                "passing_grade": default_passing_grade,
+            },
         }, ensure_ascii=False)
+
     @strawberry.field
-    async def student_dashboard(self, info: "strawberry.Info") -> str:
-        """US-60 student: today's schedule, recent grades, unpaid bills. JSON."""
+    async def student_dashboard(
+        self,
+        info: "strawberry.Info",
+        school_id: strawberry.ID | None = None,
+        academic_year_id: strawberry.ID | None = None,
+        semester_id: strawberry.ID | None = None,
+    ) -> str:
+        """US-60 student: jadwal hari ini (terfilter konteks), nilai terbaru, tagihan. JSON."""
         import json as _json
-        from datetime import date as _date
 
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         engine = ctx.db
-        today = _date.today()
-        dow = today.weekday()
-        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
-            me = await repository.fetch_student_id_by_user_id(conn, str(access.user_id))
-            if me is None:
-                return _json.dumps({"schedule_today": [], "recent_grades": [], "unpaid_bills": []})
-            sched = await repository.fetch_student_schedule_today(conn, str(me), dow)
-            grades = await repository.fetch_student_recent_grades(conn, str(me))
-            bills = await repository.fetch_student_unpaid_bills(conn, str(me))
+        if engine is None:
+            raise GraphQLError("database tenant belum tersedia", extensions={"code": "INTERNAL"})
+        try:
+            async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+                context = await resolve_academic_context(
+                    conn,
+                    organization_id=str(access.organization_id),
+                    accessible_schools=access.accessible_schools,
+                    school_id=str(school_id) if school_id else None,
+                    academic_year_id=str(academic_year_id) if academic_year_id else None,
+                    semester_id=str(semester_id) if semester_id else None,
+                )
+                me = await repository.fetch_student_id_by_user_id(conn, str(access.user_id))
+                if me is None:
+                    return _json.dumps({
+                        "context": {k: v for k, v in context.items() if k != "tzinfo"},
+                        "schedule_today": [], "recent_grades": [], "unpaid_bills": [],
+                    })
+                sched = await repository.fetch_student_schedule_today(
+                    conn, str(me), int(context["weekday"]), context["school_id"],
+                    context.get("academic_year_id"), context.get("semester_id"),
+                )
+                grades = await repository.fetch_student_recent_grades(conn, str(me))
+                bills = await repository.fetch_student_unpaid_bills(conn, str(me))
+        except AcademicContextError as exc:
+            raise GraphQLError(str(exc), extensions={"code": exc.code}) from exc
         return _json.dumps({
+            "context": {k: v for k, v in context.items() if k != "tzinfo"},
             "schedule_today": [{"subject": r[1] or "—", "start": str(r[2]), "end": str(r[3]), "room": r[4]} for r in sched],
             "recent_grades": [{"title": r[0], "score": float(r[1]), "at": r[2].isoformat() if r[2] else None} for r in grades],
             "unpaid_bills": [{"title": r[0], "due": int(r[1]), "due_date": r[2].isoformat() if r[2] else None} for r in bills],

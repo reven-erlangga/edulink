@@ -257,7 +257,7 @@ test('PageHeader reusable dipakai semua halaman; halaman detail punya tombol bac
   for (const app of ['teacher', 'education']) {
     const header = read(`${APP_DIRS[app]}/src/components/PageHeader.svelte`);
     assert.match(header, /class="pg-back"/, `${app}: tombol back ada di komponen`);
-    assert.match(header, /aria-label="Kembali"/, `${app}: tombol back berlabel`);
+    assert.match(header, /aria-label=\{backLabel\}/, `${app}: tombol back berlabel i18n`);
     assert.match(header, /goBack\(backHref\)/, `${app}: back lewat goBack (geser kiri) tanpa stack`);
     const dir = `${APP_DIRS[app]}/src/pages`;
     for (const file of readdirSync(dir).filter((f) => f.endsWith('.svelte'))) {
@@ -1594,7 +1594,7 @@ test('Objective: redesign beranda (scroll ringkas) + empty state ikon tengah + t
 
   // Teacher: menu ikut ringkas 4 kolom dan empty chart compact (ikon tengah).
   const teacherHome = read('frontend/app/teacher/src/pages/HomePage.svelte');
-  assert.match(teacherHome, /<nav class="dash-quick dash-quick-4" aria-label="Menu guru">/, 'menu guru grid 4 kolom');
+  assert.match(teacherHome, /<nav class="dash-quick dash-quick-4" aria-label=\{t\('home\.menu_label'\)\}>/, 'menu guru grid 4 kolom');
   assert.match(teacherHome, /EmptyState compact title=\{t\('home\.chart_empty_title'\)\}/, 'empty chart guru compact');
 });
 
@@ -1644,4 +1644,194 @@ test('Sheet reusable: dialog slide up/down, backdrop fade, Escape, fokus & scrol
   assert.match(css, /\.edu-sheet-panel \{/, 'css panel sheet');
   assert.match(home, /import Sheet from '@edulink\/mobile-core\/ui\/molecules\/Sheet\.svelte'/);
   assert.match(home, /closeLabel=\{t\('home\.menu_filter_close'\)\}/);
+});
+
+test('Konteks akademik reusable (sekolah/tahun/semester) + Pelajaran Berikutnya time-aware & dapat diketuk', () => {
+  const shared = read('backend/app/shared/academic_context.py');
+  const ctxModule = read('frontend/packages/mobile-core/src/academic-context.ts');
+  const ctxBar = read('frontend/packages/mobile-core/src/ui/molecules/AcademicContextBar.svelte');
+  const home = read('frontend/app/teacher/src/pages/HomePage.svelte');
+  const schedule = read('frontend/app/teacher/src/pages/SchedulePage.svelte');
+  const attendance = read('frontend/app/teacher/src/pages/AttendancePage.svelte');
+  const dataTs = read('frontend/app/teacher/src/lib/data.ts');
+  const teacherCtx = read('frontend/app/teacher/src/lib/academic-context.ts');
+  const css = read('frontend/packages/mobile-core/src/styles/native.css');
+  const seedConfig = read('backend/scripts/seed_config.py');
+  const migration = read('backend/migrations/tenant/versions/0034_academic_context.py');
+  const commResolver = read('backend/app/features/communications/api/resolvers.py');
+  const acadResolver = read('backend/app/features/academics/api/resolvers.py');
+  const commRepo = read('backend/app/features/communications/infrastructure/repository.py');
+  const acadRepo = read('backend/app/features/academics/infrastructure/repository.py');
+  const mobileIndex = read('frontend/packages/mobile-core/src/index.ts');
+
+  // Backend: resolver konteks reusable + sumber waktu dari zona sekolah & config engine.
+  assert.match(acadResolver, /academic_context/, 'GraphQL academicContext tersedia');
+  assert.match(acadResolver, /resolve_academic_context/, 'resolver memakai konteks bersama');
+  const sharedCode = shared.replace(/"""[\s\S]*?"""/g, '').replace(/#.*$/gm, '');
+  assert.match(sharedCode, /ZoneInfo/, 'zona waktu dinamis via ZoneInfo');
+  assert.doesNotMatch(sharedCode, /Asia\/Jakarta/, 'tidak ada hardcode Asia/Jakarta di logika konteks');
+  assert.doesNotMatch(sharedCode, /\b90\b/, 'tidak ada durasi pelajaran hardcode 90 menit');
+  for (const key of ['dashboard.next_lesson_lookahead_days', 'dashboard.next_lesson_refresh_seconds', 'dashboard.lesson_lead_minutes']) {
+    assert.ok(seedConfig.includes(key), `config engine punya ${key}`);
+    assert.ok(commResolver.includes(key), `resolver membaca ${key}`);
+  }
+  assert.match(commResolver, /compute_next_lesson/, 'next lesson dihitung di server');
+  assert.match(commResolver, /"next_lesson"/, 'payload dashboard memuat next_lesson');
+  assert.match(commResolver, /"refresh_seconds"|refresh_seconds/, 'payload memuat konfigurasi refresh');
+  assert.match(commRepo, /semester_id IS NULL/, 'filter semester dashboard inklusif slot NULL');
+  assert.match(acadRepo, /semester_id IS NULL/, 'filter semester jadwal inklusif slot NULL');
+  assert.match(commRepo, /semester_id = /, 'filter semester dashboard memakai parameter');
+  assert.match(acadResolver, /semester_id/, 'timetableSlots menerima semesterId');
+  assert.match(migration, /add_column\(\s*"timetable_slots",\s*sa\.Column\("semester_id"/, 'migrasi semester_id di timetable_slots');
+  assert.match(migration, /create_index\("ix_timetable_semester"/, 'index filter semester');
+  assert.match(migration, /"ix_classes_school_year"/, 'index filter kelas per tahun');
+
+  // Shared frontend: modul konteks + molekul pemilih reusable.
+  assert.match(mobileIndex, /academic-context/, 'mobile-core mengekspor modul konteks');
+  assert.match(ctxModule, /saveAcademicSelection|edulink_academic_context/, 'pilihan konteks dipersist');
+  assert.match(ctxBar, /<select/, 'pemilih memakai select asli');
+  assert.match(ctxBar, /variant\?: 'dash' \| 'page'/, 'bar reusable dengan varian halaman/beranda');
+  assert.match(css, /\.dash-context\.ctx-bar-page \{/, 'gaya bar versi halaman');
+  assert.match(css, /\.dash-next \{ cursor: pointer; \}/, 'kartu pelajaran berikutnya dapat diketuk');
+  assert.match(css, /\.dash-reminder \{[^}]*margin: 10px 0 0;/, 'guard margin kartu beranda dipertahankan');
+
+  // Home: kartu Pelajaran Berikutnya berupa tautan nyata (bukan role=status statis).
+  assert.match(home, /class="prevent-router dash-reminder dash-next"/, 'kartu memakai anchor clickable');
+  assert.match(home, /href=\{nextLesson\.href\}/, 'href datang dari payload server');
+  assert.match(home, /onclick=\{\(e: Event\) => tabLink\(e, nextLesson\.href\)\}/, 'navigasi tab konsisten');
+  assert.match(home, /dash-next-cta/, 'ada CTA visual pada kartu');
+  assert.doesNotMatch(home, /dash-reminder[^>]*role="status"/, 'kartu bukan role=status statis');
+  const reminderIdx = home.indexOf('dash-reminder dash-next');
+  assert.doesNotMatch(home.slice(reminderIdx, reminderIdx + 500), /role="status"/, 'anchor tidak ber-role status');
+  assert.match(home, /getTeacherDashboard/, 'data beranda dari payload server');
+  assert.match(home, /dashConfig\?\.refresh_seconds/, 'interval refresh dari config server');
+  assert.doesNotMatch(home, /60_000|60000/, 'tidak ada interval hardcode');
+  assert.doesNotMatch(home, /Asia\/Jakarta/, 'tanggal header tidak hardcode zona');
+  assert.match(home, /AcademicContextBar/, 'beranda memakai bar konteks');
+  assert.match(home, /loadAcademicContextBundle/, 'beranda memuat konteks server');
+  assert.match(home, /notifyIfStartingSoon\(payload\.next_lesson\)/, 'notifikasi memakai payload time-aware');
+
+  // Jadwal & presensi: konteks reusable + waktu server, bukan tanggal hardcode.
+  assert.match(schedule, /AcademicContextBar/, 'jadwal memakai bar konteks');
+  assert.match(schedule, /loadAcademicContextBundle/, 'jadwal memuat konteks');
+  assert.match(schedule, /class="prevent-router tt-next-chip"/, 'chip pelajaran berikutnya berupa tautan');
+  assert.match(schedule, /href=\{lesson\.href\}/, 'chip memakai href server');
+  assert.match(schedule, /context\??\.today/, 'tanggal grid dari konteks server');
+  assert.doesNotMatch(schedule, /Asia\/Jakarta/, 'jadwal tidak hardcode zona');
+  assert.match(schedule, /getTimetableSlots\(\)/, 'jadwal memakai query terfilter konteks');
+  assert.match(schedule, /tt-grid|tt-cell-filled|tt-next-chip|tt-row-time|tt-cell-subject/, 'guard jadwal dipertahankan');
+  assert.match(attendance, /loadAcademicContextBundle/, 'presensi memuat konteks');
+  assert.match(attendance, /findCurrentClass\(today\)/, 'guard pemilihan kelas saat ini dipertahankan');
+  assert.match(attendance, /localDateIso/, 'fallback tanggal lokal perangkat, bukan Asia/Jakarta');
+  assert.doesNotMatch(attendance, /import[\s\S]*jakartaToday|date = \$state\(jakartaToday\(\)\)/, 'presensi tidak memakai jakartaToday');
+
+  // Data layer: query GraphQL menerima variabel konteks + cache key terpisah per konteks.
+  assert.match(dataTs, /getAcademicContext/, 'klien GraphQL academicContext');
+  assert.match(dataTs, /query \{ classes \{ id name schoolId academicYearId capacity \} \}/, 'guard query classes default dipertahankan');
+  assert.match(dataTs, /semesterId/, 'query jadwal menerima semesterId');
+  assert.match(dataTs, /setAcademicClock/, 'jam server dipakai findCurrentClass');
+  assert.match(dataTs, /setAcademicToday/, 'tanggal server disimpan untuk default tanggal');
+  assert.doesNotMatch(dataTs, /Asia\/Jakarta/, 'data layer tidak hardcode zona Asia/Jakarta');
+  assert.match(teacherCtx, /clearAcademicSelection/, 'pilihan basi dibersihkan');
+
+  // Kedua kamus bahasa memuat seluruh kunci baru.
+  const keys = [
+    'context.school', 'context.year', 'context.semester', 'context.loading',
+    'common.today', 'common.tomorrow', 'common.ongoing', 'common.class',
+    'common.weekday.0', 'common.weekday.6',
+    'home.next_loading', 'home.next_cta', 'home.next_ongoing_hint',
+    'home.next_soon_hint', 'home.next_minutes_hint', 'home.notify_title',
+    'home.notify_body', 'home.offline_banner', 'home.pending_title',
+    'home.chip_draft', 'home.tap_continue_attendance', 'home.graded_progress',
+    'home.room', 'home.room_class', 'home.open_attendance',
+    'schedule.loading', 'schedule.err_load', 'schedule.toolbar_label', 'schedule.room',
+  ];
+  for (const lang of ['id', 'en']) {
+    const dict = JSON.parse(read(`frontend/app/teacher/src/i18n/${lang}.json`));
+    for (const k of keys) assert.ok(dict[k], `kamus ${lang} punya ${k}`);
+  }
+});
+
+test('Objective: beranda guru actionable — status presensi, progres nilai, error/offline aman, personalisasi urutan', () => {
+  const home = read('frontend/app/teacher/src/pages/HomePage.svelte');
+  const data = read('frontend/app/teacher/src/lib/data.ts');
+  const layout = read('frontend/app/teacher/src/lib/home-layout.ts');
+  const header = read('frontend/packages/mobile-core/src/ui/molecules/PageHeader.svelte');
+  const css = read('frontend/packages/mobile-core/src/styles/native.css');
+  const id = JSON.parse(read('frontend/app/teacher/src/i18n/id.json'));
+  const en = JSON.parse(read('frontend/app/teacher/src/i18n/en.json'));
+
+  // Status per kelas hari ini + aksi satu ketuk Isi presensi.
+  assert.match(home, /home\.att_status_none/);
+  assert.match(home, /home\.att_status_draft/);
+  assert.match(home, /home\.att_status_done/);
+  assert.match(home, /home\.att_fill/);
+  assert.match(home, /attendance_href/);
+  assert.match(home, /draftCoveredByToday/);
+  assert.match(home, /todoDrafts/);
+
+  // Penilaian pending: progress bar + urutan urgensi.
+  assert.match(home, /sortedPending/);
+  assert.match(home, /role="progressbar"/);
+  assert.match(home, /dash-progress-fill/);
+  assert.match(home, /a\.percent - b\.percent/);
+  assert.match(home, /home\.remaining_count/);
+  assert.match(css, /\.dash-progress \{/);
+
+  // Dashboard null / JSON rusak tidak skeleton selamanya; error jaringan tidak menyuruh login ulang.
+  assert.match(data, /function parseDashboardJson/);
+  assert.match(data, /try \{\s*\n\s*const parsed: unknown = JSON\.parse\(trimmed\)/);
+  assert.match(data, /return \{ ok: false, value: null \}/);
+  assert.match(data, /emptyDashboardPayload/);
+  assert.match(data, /export function isAuthError/);
+  assert.match(home, /authError \? t\('home\.login_prompt'\) : t\('home\.err_network'\)/);
+  assert.match(home, /dash\.empty/);
+
+  // Chart dipindah ke urutan bawah & bisa dilipat; ada siswa perlu perhatian dari KKM config.
+  assert.match(home, /chartOpen = \$state\(false\)/);
+  assert.match(home, /aria-expanded=\{chartOpen\}/);
+  assert.match(home, /home\.attention/);
+  assert.match(home, /attention_students/);
+  assert.match(home, /passing_grade/);
+  assert.match(layout, /HOME_SECTIONS[\s\S]*?'chart'[\s\S]*?DEFAULT_HOME_SECTION_ORDER/);
+  assert.match(layout, /export function loadHomeSectionOrder/);
+  assert.match(layout, /export function saveHomeSectionOrder/);
+  assert.match(home, /saveHomeSectionOrder\(orderDraft\)/);
+  assert.match(css, /\.dash-order-row \{/);
+
+  // Offline: waktu sinkron terakhir, antrean presensi vs nilai terpisah, indikator basi.
+  assert.match(home, /home\.offline_synced_at/);
+  assert.match(home, /home\.offline_stale/);
+  assert.match(home, /home\.queue_split/);
+  assert.match(home, /queueAttendance/);
+  assert.match(home, /queueGrades/);
+  assert.match(home, /staleData/);
+  assert.match(data, /fromCache: true/);
+  assert.match(data, /syncedAt: hit\.cachedAt/);
+
+  // i18n lengkap, tanggal numerik DD/MM/YYYY, badge notifikasi, tanpa string Indonesia hardcode di beranda.
+  assert.match(home, /fmtDateNumeric\(s\.date\)/);
+  assert.match(header, /notifyBadge\?: number/);
+  assert.match(header, /notifyPollSeconds\?: number/);
+  assert.match(header, /const badge = \$derived\(unread\)/);
+  assert.match(header, /class="pg-badge"/);
+  assert.match(home, /notifyBadge=\{dash \? dash\.unread_notifications : undefined\}/);
+  assert.match(home, /notifyPollSeconds=\{dashConfig\?\.refresh_seconds\}/);
+  assert.doesNotMatch(home, /aria-label="Menu guru"|aria-label="Kembali"|aria-label="Notifikasi"|Hari ini|Besok|Pelajaran berikutnya|Mode offline/);
+  for (const k of [
+    'home.menu_label', 'home.notify_label', 'home.empty_title', 'home.empty_body',
+    'home.err_network', 'home.offline_synced_at', 'home.offline_never_synced',
+    'home.offline_stale', 'home.queue_split', 'home.pending_split',
+    'home.att_status_none', 'home.att_status_draft', 'home.att_status_done',
+    'home.att_fill', 'home.att_view', 'home.remaining_count', 'home.progress_aria',
+    'home.attention', 'home.attention_empty_title', 'home.attention_empty_body',
+    'home.attention_below_kkm', 'home.attention_action', 'home.chart_show',
+    'home.chart_hide', 'home.order_hint', 'home.order_action', 'home.order_title',
+    'home.order_sub', 'home.order_close', 'home.order_up', 'home.order_down',
+    'home.section.todo', 'home.section.today_classes', 'home.section.attention',
+    'home.section.chart',
+  ]) {
+    assert.ok(k in id, `id kamus punya ${k}`);
+    assert.ok(k in en, `en kamus punya ${k}`);
+  }
 });

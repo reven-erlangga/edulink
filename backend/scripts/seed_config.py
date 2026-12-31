@@ -194,6 +194,17 @@ REGISTRY_KEYS: list[dict] = [
      "scope": ["organization", "school"],
      "label": "Wajib persetujuan sekolah sebelum input suara", "group": "Attendance",
      "description": "Bila aktif, admin sekolah harus mencatat persetujuan kebijakan suara (attendance_voice_policy)"},
+    # ── dashboard guru: pelajaran berikutnya (time-aware, dinamis) ──
+    {"key": "dashboard.next_lesson_lookahead_days", "value_type": "int", "default": 7,
+     "min_value": 1, "max_value": 30, "scope": ["organization", "school"],
+     "label": "Jangkauan pencarian pelajaran berikutnya (hari)", "group": "Dashboard",
+     "description": "Batas hari ke depan saat menghitung pelajaran berikutnya dari jadwal"},
+    {"key": "dashboard.next_lesson_refresh_seconds", "value_type": "int", "default": 60,
+     "min_value": 15, "max_value": 900, "scope": ["organization", "school"],
+     "label": "Interval penyegaran kartu pelajaran berikutnya (detik)", "group": "Dashboard"},
+    {"key": "dashboard.lesson_lead_minutes", "value_type": "int", "default": 5,
+     "min_value": 0, "max_value": 120, "scope": ["organization", "school"],
+     "label": "Menit sebelum pelajaran untuk status segera dimulai", "group": "Dashboard"},
     # ── CBT / Ujian daring + proctoring browser (plans/32) ──
     {"key": "exam.proctoring_enabled", "value_type": "bool", "default": True,
      "scope": ["plan", "organization", "school"],

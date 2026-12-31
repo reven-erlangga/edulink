@@ -269,39 +269,186 @@ async def fetch_message_attachments(conn: AsyncConnection, message_ids: list[str
     return list(rows)
 
 
-async def fetch_teacher_today_classes(conn: AsyncConnection, user_id: str, day_of_week: int) -> list[Any]:
+def _slot_context_clauses(
+    school_id: str,
+    academic_year_id: str | None,
+    semester_id: str | None,
+    params: dict[str, Any],
+    *,
+    school_column: str = "t.school_id",
+) -> list[str]:
+    clauses = [f"{school_column} = :school"]
+    params["school"] = str(school_id)
+    if academic_year_id:
+        clauses.append("c.academic_year_id = CAST(:ay AS uuid)")
+        params["ay"] = str(academic_year_id)
+    if semester_id:
+        clauses.append("(t.semester_id = CAST(:sem AS uuid) OR t.semester_id IS NULL)")
+        params["sem"] = str(semester_id)
+    return clauses
+
+
+async def fetch_teacher_today_classes(
+    conn: AsyncConnection,
+    user_id: str,
+    day_of_week: int,
+    school_id: str,
+    academic_year_id: str | None = None,
+    semester_id: str | None = None,
+) -> list[Any]:
+    params: dict[str, Any] = {"u": str(user_id), "d": day_of_week}
+    clauses = ["t.teacher_id = :u", "t.day_of_week = :d", *_slot_context_clauses(
+        school_id, academic_year_id, semester_id, params)]
     rows = (await conn.execute(
-        sa_text("SELECT t.class_id, c.name, t.subject_id, t.start_time, t.end_time, t.room "
-                "FROM timetable_slots t JOIN classes c ON c.id = t.class_id "
-                "WHERE t.teacher_id = :u AND t.day_of_week = :d ORDER BY t.start_time"),
-        {"u": str(user_id), "d": day_of_week},
+        sa_text(
+            "SELECT t.class_id, c.name, t.subject_id, t.start_time, t.end_time, t.room "
+            "FROM timetable_slots t JOIN classes c ON c.id = t.class_id "
+            f"WHERE {' AND '.join(clauses)} ORDER BY t.start_time"
+        ),
+        params,
     )).all()
     return list(rows)
 
 
-async def fetch_teacher_open_sessions(conn: AsyncConnection, user_id: str) -> list[Any]:
+async def fetch_teacher_next_lesson_slots(
+    conn: AsyncConnection,
+    user_id: str,
+    school_id: str,
+    academic_year_id: str | None = None,
+    semester_id: str | None = None,
+) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {"u": str(user_id)}
+    clauses = ["t.teacher_id = :u", *_slot_context_clauses(
+        school_id, academic_year_id, semester_id, params)]
     rows = (await conn.execute(
-        sa_text("SELECT s.id, s.class_id, c.name, s.session_date FROM attendance_sessions s "
-                "JOIN classes c ON c.id = s.class_id "
-                "WHERE s.status = 'draft' AND (s.recorded_by = :u OR s.class_id IN "
-                "(SELECT class_id FROM class_subjects WHERE teacher_id = :u)) "
-                "ORDER BY s.session_date DESC LIMIT 20"),
-        {"u": str(user_id)},
+        sa_text(
+            "SELECT t.id, t.class_id, c.name AS class_name, t.subject_id, s.name AS subject_name, "
+            "t.room, t.day_of_week, t.start_time, t.end_time, t.semester_id "
+            "FROM timetable_slots t JOIN classes c ON c.id = t.class_id "
+            "LEFT JOIN subjects s ON s.id = t.subject_id "
+            f"WHERE {' AND '.join(clauses)} ORDER BY t.day_of_week, t.start_time"
+        ),
+        params,
+    )).mappings().all()
+    return [dict(r) for r in rows]
+
+
+async def fetch_teacher_open_sessions(
+    conn: AsyncConnection,
+    user_id: str,
+    school_id: str,
+    academic_year_id: str | None = None,
+) -> list[Any]:
+    params: dict[str, Any] = {"u": str(user_id), "school": str(school_id)}
+    clauses = [
+        "s.status = 'draft'",
+        "(s.recorded_by = :u OR s.class_id IN "
+        "(SELECT class_id FROM class_subjects WHERE teacher_id = :u))",
+        "c.school_id = CAST(:school AS uuid)",
+    ]
+    if academic_year_id:
+        clauses.append("c.academic_year_id = CAST(:ay AS uuid)")
+        params["ay"] = str(academic_year_id)
+    rows = (await conn.execute(
+        sa_text(
+            "SELECT s.id, s.class_id, c.name, s.session_date FROM attendance_sessions s "
+            "JOIN classes c ON c.id = s.class_id "
+            f"WHERE {' AND '.join(clauses)} "
+            "ORDER BY s.session_date DESC LIMIT 20"
+        ),
+        params,
     )).all()
     return list(rows)
 
 
-async def fetch_teacher_pending_grading(conn: AsyncConnection, user_id: str) -> list[Any]:
+async def fetch_teacher_day_sessions(
+    conn: AsyncConnection,
+    user_id: str,
+    session_date: str,
+    school_id: str,
+) -> list[Any]:
+    """Sesi presensi hari ini pada kelas yang diajar/direkam guru (terbaru dulu)."""
     rows = (await conn.execute(
-        sa_text("SELECT a.id, a.title, c.name, COUNT(DISTINCT e.student_id) AS students, "
-                "COUNT(DISTINCT g.student_id) AS graded FROM assessments a "
-                "JOIN classes c ON c.id = a.class_id "
-                "LEFT JOIN enrollments e ON e.class_id = a.class_id AND e.status = 'active' "
-                "LEFT JOIN grades g ON g.assessment_id = a.id "
-                "WHERE a.created_by = :u GROUP BY a.id, a.title, c.name "
-                "HAVING COUNT(DISTINCT e.student_id) > COUNT(DISTINCT g.student_id) "
-                "ORDER BY a.created_at DESC LIMIT 20"),
-        {"u": str(user_id)},
+        sa_text(
+            "SELECT s.id, s.class_id, s.subject_id, s.status, s.session_date "
+            "FROM attendance_sessions s "
+            "WHERE s.school_id = CAST(:school AS uuid) "
+            "AND s.session_date = CAST(:day AS date) "
+            "AND (s.recorded_by = :u OR s.class_id IN "
+            "(SELECT class_id FROM class_subjects WHERE teacher_id = :u)) "
+            "ORDER BY s.created_at DESC"
+        ),
+        {"u": str(user_id), "day": session_date, "school": str(school_id)},
+    )).all()
+    return list(rows)
+
+
+async def fetch_teacher_pending_grading(
+    conn: AsyncConnection,
+    user_id: str,
+    school_id: str,
+    academic_year_id: str | None = None,
+) -> list[Any]:
+    params: dict[str, Any] = {"u": str(user_id), "school": str(school_id)}
+    clauses = ["a.created_by = :u", "c.school_id = CAST(:school AS uuid)"]
+    if academic_year_id:
+        clauses.append("c.academic_year_id = CAST(:ay AS uuid)")
+        params["ay"] = str(academic_year_id)
+    rows = (await conn.execute(
+        sa_text(
+            "SELECT a.id, a.title, c.name, COUNT(DISTINCT e.student_id) AS students, "
+            "COUNT(DISTINCT g.student_id) AS graded, a.created_at FROM assessments a "
+            "JOIN classes c ON c.id = a.class_id "
+            "LEFT JOIN enrollments e ON e.class_id = a.class_id AND e.status = 'active' "
+            "LEFT JOIN grades g ON g.assessment_id = a.id "
+            f"WHERE {' AND '.join(clauses)} GROUP BY a.id, a.title, c.name, a.created_at "
+            "HAVING COUNT(DISTINCT e.student_id) > COUNT(DISTINCT g.student_id) "
+            "ORDER BY (COUNT(DISTINCT g.student_id)::numeric / NULLIF(COUNT(DISTINCT e.student_id), 0)) ASC NULLS FIRST, "
+            "a.created_at ASC LIMIT 20"
+        ),
+        params,
+    )).all()
+    return list(rows)
+
+
+async def fetch_teacher_attention_students(
+    conn: AsyncConnection,
+    user_id: str,
+    school_id: str,
+    default_passing_grade: float,
+    academic_year_id: str | None = None,
+) -> list[Any]:
+    """Siswa dengan nilai di bawah KKM mata pelajaran (fallback config engine)."""
+    params: dict[str, Any] = {
+        "u": str(user_id),
+        "school": str(school_id),
+        "kkm": float(default_passing_grade),
+    }
+    clauses = [
+        "c.school_id = CAST(:school AS uuid)",
+        "st.deleted_at IS NULL",
+        "g.score IS NOT NULL",
+        "(a.created_by = :u OR cs.teacher_id = :u)",
+        "g.score < COALESCE(cs.passing_grade, CAST(:kkm AS numeric))",
+    ]
+    if academic_year_id:
+        clauses.append("c.academic_year_id = CAST(:ay AS uuid)")
+        params["ay"] = str(academic_year_id)
+    rows = (await conn.execute(
+        sa_text(
+            "SELECT a.id, a.title, a.subject_id, sub.name, c.id, c.name, "
+            "st.id, st.full_name, g.score, a.max_score, "
+            "COALESCE(cs.passing_grade, CAST(:kkm AS numeric)) AS passing_grade "
+            "FROM grades g "
+            "JOIN assessments a ON a.id = g.assessment_id "
+            "JOIN classes c ON c.id = a.class_id "
+            "JOIN students st ON st.id = g.student_id "
+            "LEFT JOIN subjects sub ON sub.id = a.subject_id "
+            "LEFT JOIN class_subjects cs ON cs.class_id = a.class_id AND cs.subject_id = a.subject_id "
+            f"WHERE {' AND '.join(clauses)} "
+            "ORDER BY g.score ASC, g.updated_at DESC LIMIT 20"
+        ),
+        params,
     )).all()
     return list(rows)
 
@@ -313,13 +460,26 @@ async def fetch_student_id_by_user_id(conn: AsyncConnection, user_id: str) -> An
     )).scalar()
 
 
-async def fetch_student_schedule_today(conn: AsyncConnection, student_id: str, day_of_week: int) -> list[Any]:
+async def fetch_student_schedule_today(
+    conn: AsyncConnection,
+    student_id: str,
+    day_of_week: int,
+    school_id: str,
+    academic_year_id: str | None = None,
+    semester_id: str | None = None,
+) -> list[Any]:
+    params: dict[str, Any] = {"st": str(student_id), "d": day_of_week}
+    clauses = ["e.student_id = :st", "t.day_of_week = :d", *_slot_context_clauses(
+        school_id, academic_year_id, semester_id, params)]
     rows = (await conn.execute(
-        sa_text("SELECT t.subject_id, s.name, t.start_time, t.end_time, t.room FROM timetable_slots t "
-                "LEFT JOIN subjects s ON s.id = t.subject_id "
-                "JOIN enrollments e ON e.class_id = t.class_id AND e.status = 'active' "
-                "WHERE e.student_id = :st AND t.day_of_week = :d ORDER BY t.start_time"),
-        {"st": str(student_id), "d": day_of_week},
+        sa_text(
+            "SELECT t.subject_id, s.name, t.start_time, t.end_time, t.room FROM timetable_slots t "
+            "LEFT JOIN subjects s ON s.id = t.subject_id "
+            "JOIN enrollments e ON e.class_id = t.class_id AND e.status = 'active' "
+            "JOIN classes c ON c.id = t.class_id "
+            f"WHERE {' AND '.join(clauses)} ORDER BY t.start_time"
+        ),
+        params,
     )).all()
     return list(rows)
 

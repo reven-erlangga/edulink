@@ -16,6 +16,7 @@ from app.api.graphql.guards import require_permission
 from app.core.permissions import Permission
 from app.domains.tenant.services.scope import pinned_session
 from app.features.academics.api.types import (
+    AcademicContextType,
     AcademicYearType,
     ClassDetailType,
     ClassType,
@@ -27,6 +28,10 @@ from app.features.academics.api.types import (
 )
 from app.features.academics.infrastructure import repository as academics_repo
 from app.features.academics.period_service import CURRICULUM_SEED, semester_bounds, shifted_periods
+from app.shared.academic_context import (
+    AcademicContextError,
+    resolve_academic_context,
+)
 from app.shared.context import TenantContext
 from app.shared.graphql_ids import gid, gid_opt
 
@@ -50,8 +55,60 @@ def _parse_date(s: str, field: str) -> Any:
         raise GraphQLError(f"{field} harus format YYYY-MM-DD", extensions={"code": "BAD_REQUEST"}) from None
 
 
+def _context_type(c: dict[str, Any]) -> AcademicContextType:
+    return AcademicContextType(
+        school_id=gid(c["school_id"]),
+        school_name=c["school_name"],
+        timezone=c["timezone"],
+        academic_year_id=gid_opt(c.get("academic_year_id")),
+        academic_year_name=c.get("academic_year_name"),
+        academic_year_start=c.get("academic_year_start"),
+        academic_year_end=c.get("academic_year_end"),
+        academic_year_is_active=bool(c.get("academic_year_is_active")),
+        semester_id=gid_opt(c.get("semester_id")),
+        semester_name=c.get("semester_name"),
+        semester_start=c.get("semester_start"),
+        semester_end=c.get("semester_end"),
+        semester_is_active=bool(c.get("semester_is_active")),
+        today=c["today"],
+        local_time=c["local_time"],
+        now_minutes=int(c["now_minutes"]),
+        weekday=int(c["weekday"]),
+    )
+
+
 @strawberry.type
 class AcademicsQuery:
+    @strawberry.field
+    async def academic_context(
+        self,
+        info: "strawberry.Info",
+        school_id: strawberry.ID | None = None,
+        academic_year_id: strawberry.ID | None = None,
+        semester_id: strawberry.ID | None = None,
+    ) -> AcademicContextType:
+        """Konteks akademik efektif yang reusable untuk seluruh filter data.
+
+        Bila argumen kosong: default sekolah pertama yang dapat diakses → tahun
+        ajaran aktif/terbaru → semester aktif/pertama. Di luar cakupan → NOT_FOUND.
+        """
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            try:
+                resolved = await resolve_academic_context(
+                    conn,
+                    organization_id=str(access.organization_id),
+                    accessible_schools=access.accessible_schools,
+                    school_id=str(school_id) if school_id else None,
+                    academic_year_id=str(academic_year_id) if academic_year_id else None,
+                    semester_id=str(semester_id) if semester_id else None,
+                )
+            except AcademicContextError as exc:
+                raise GraphQLError(str(exc), extensions={"code": exc.code}) from exc
+        return _context_type(resolved)
+
     @strawberry.field
     async def classes(
         self, info: "strawberry.Info", academic_year_id: strawberry.ID | None = None,
@@ -131,13 +188,17 @@ class AcademicsQuery:
 
 
     @strawberry.field
-    async def academic_years(self, info: "strawberry.Info") -> list[AcademicYearType]:
+    async def academic_years(
+        self, info: "strawberry.Info", school_id: strawberry.ID | None = None
+    ) -> list[AcademicYearType]:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_READ)
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
-            rows = await academics_repo.fetch_academic_years(conn)
+            rows = await academics_repo.fetch_academic_years(
+                conn, str(school_id) if school_id else None
+            )
         return [_ay_type(r) for r in rows]
 
 
@@ -156,17 +217,32 @@ class AcademicsQuery:
 
 
     @strawberry.field
-    async def timetable_slots(self, info: "strawberry.Info", class_id: strawberry.ID | None = None) -> list[TimetableSlotType]:
+    async def timetable_slots(
+        self,
+        info: "strawberry.Info",
+        class_id: strawberry.ID | None = None,
+        school_id: strawberry.ID | None = None,
+        academic_year_id: strawberry.ID | None = None,
+        semester_id: strawberry.ID | None = None,
+        teacher_id: strawberry.ID | None = None,
+    ) -> list[TimetableSlotType]:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_READ)
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await academics_repo.fetch_timetable_slots(
-                conn, str(class_id) if class_id else None)
+                conn,
+                str(class_id) if class_id else None,
+                str(school_id) if school_id else None,
+                str(academic_year_id) if academic_year_id else None,
+                str(semester_id) if semester_id else None,
+                str(teacher_id) if teacher_id else None,
+            )
         return [TimetableSlotType(id=gid(r["id"]), class_id=gid(r["class_id"]),
                 subject_id=gid_opt(r["subject_id"]), teacher_id=gid_opt(r["teacher_id"]),
-                day_of_week=r["day_of_week"], start_time=r["start_time"], end_time=r["end_time"], room=r["room"]) for r in rows]
+                day_of_week=r["day_of_week"], start_time=r["start_time"], end_time=r["end_time"], room=r["room"],
+                semester_id=gid_opt(r.get("semester_id"))) for r in rows]
 
 
 @strawberry.type
@@ -719,7 +795,7 @@ class AcademicsMutation:
         self, info: "strawberry.Info", class_id: strawberry.ID,
         day_of_week: int, start_time: str, end_time: str,
         subject_id: strawberry.ID | None = None, teacher_id: strawberry.ID | None = None,
-        room: str | None = None,
+        room: str | None = None, semester_id: strawberry.ID | None = None,
     ) -> TimetableSlotType:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
@@ -729,6 +805,16 @@ class AcademicsMutation:
         engine = ctx.db
         slot_id = uuid.uuid4()
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            class_row = await academics_repo.fetch_target_class_for_move(conn, str(class_id))
+            if class_row is None:
+                raise GraphQLError("kelas tidak ditemukan/out-of-scope", extensions={"code": "NOT_FOUND"})
+            if semester_id:
+                sem_row = await academics_repo.fetch_semester_year_and_school(conn, str(semester_id))
+                if sem_row is None or str(sem_row["academic_year_id"]) != str(class_row["academic_year_id"]):
+                    raise GraphQLError(
+                        "semester tidak sesuai dengan tahun ajaran kelas",
+                        extensions={"code": "BAD_REQUEST"},
+                    )
             # US-25: bentrok dicek untuk kelas, guru, DAN ruang (09 §9.11, 17 §7.6)
             conflict = await academics_repo.fetch_timetable_conflict(
                 conn, day_of_week, str(class_id), str(teacher_id) if teacher_id else None,
@@ -749,18 +835,21 @@ class AcademicsMutation:
                     jp_warn = False
             await academics_repo.insert_timetable_slot(
                 conn, slot_id, str(class_id), str(subject_id) if subject_id else None,
-                str(teacher_id) if teacher_id else None, day_of_week, start_time, end_time, room)
+                str(teacher_id) if teacher_id else None, day_of_week, start_time, end_time, room,
+                semester_id=str(semester_id) if semester_id else None)
             await conn.commit()
         from app.domains.tenant.services import audit as tenant_audit
         tenant_audit.audit(action="timetable.create", actor_user_id=access.user_id,
                           organization_id=access.organization_id, entity_type="timetable_slots",
                           entity_id=slot_id, after={"class_id": str(class_id), "day": day_of_week,
-                                                   "jp_warning": jp_warn})
+                                                   "jp_warning": jp_warn,
+                                                   "semester_id": str(semester_id) if semester_id else None})
         return TimetableSlotType(id=gid(slot_id), class_id=gid(class_id),
                                 subject_id=gid_opt(subject_id),
                                 teacher_id=gid_opt(teacher_id),
                                 day_of_week=day_of_week, start_time=start_time,
-                                end_time=end_time, room=room)
+                                end_time=end_time, room=room,
+                                semester_id=gid_opt(semester_id))
 
 
     @strawberry.mutation

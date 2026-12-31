@@ -82,3 +82,27 @@ class TimetableSlotType:
     start_time: str
     end_time: str
     room: str | None
+    semester_id: strawberry.ID | None = None
+
+
+@strawberry.type
+class AcademicContextType:
+    """Konteks akademik efektif (sekolah/tahun/semester) + waktu lokal sekolah."""
+
+    school_id: strawberry.ID
+    school_name: str
+    timezone: str
+    academic_year_id: strawberry.ID | None = None
+    academic_year_name: str | None = None
+    academic_year_start: str | None = None
+    academic_year_end: str | None = None
+    academic_year_is_active: bool = False
+    semester_id: strawberry.ID | None = None
+    semester_name: str | None = None
+    semester_start: str | None = None
+    semester_end: str | None = None
+    semester_is_active: bool = False
+    today: str
+    local_time: str
+    now_minutes: int
+    weekday: int

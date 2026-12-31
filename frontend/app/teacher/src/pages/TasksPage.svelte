@@ -6,7 +6,8 @@
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
   import { CONFIG } from '../lib/config';
-  import { getMe, getTeacherDirectory, jakartaToday, type MeInfo, type TeacherDirectoryItem } from '../lib/data';
+  import { academicToday, getMe, getTeacherDirectory, type MeInfo, type TeacherDirectoryItem } from '../lib/data';
+  import { loadAcademicContextBundle } from '../lib/academic-context';
   import { t } from '../lib/i18n.svelte';
 
   interface StaffTask {
@@ -130,9 +131,15 @@
 
   const typeLabel = (v: string): string => t(`tasks.type.${v}`);
   const statusLabel = (v: string): string => t(`tasks.status.${v}`);
-  const today = jakartaToday();
+  let today = $state(academicToday());
 
-  onMount(() => void load());
+  onMount(() => {
+    void (async () => {
+      const bundle = await loadAcademicContextBundle().catch(() => null);
+      if (bundle?.context.today) today = bundle.context.today;
+    })();
+    void load();
+  });
 </script>
 
 <Page>
