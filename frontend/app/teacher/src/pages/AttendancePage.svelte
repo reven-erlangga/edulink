@@ -5,7 +5,7 @@
   import { portalToBody, tabLink } from '@edulink/mobile-core';
   import AttendanceQrSheet from '@edulink/mobile-core/ui/organisms/AttendanceQrSheet.svelte';
   import VoiceAttendanceSheet from '@edulink/mobile-core/ui/organisms/VoiceAttendanceSheet.svelte';
-  import { startAttendanceCheckin, type AttendanceCheckinMode, type AttendanceLiveStudent, type AttendanceSessionInfo, type VoiceApplyItem } from '@edulink/mobile-core';
+  import { startAttendanceCheckin, uploadAttendancePhoto, type AttendanceCheckinMode, type AttendanceLiveStudent, type AttendanceSessionInfo, type VoiceApplyItem } from '@edulink/mobile-core';
   import { Block, Button, Page } from 'framework7-svelte';
   import { attendanceQueue, canRetry, gql, retryBackoffMs, type AttendanceQueueItem } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
@@ -65,8 +65,34 @@
   let modeOpen = $state(false);
   let sources = $state<Record<string, string>>({});
   let lastSyncAt = $state<number | null>(null);
-  // Diisi dari tautan beranda (?classId=&sessionId=&date=) bila ada.
+  let attachments = $state<Record<string, AttachmentItem[]>>({});
+  let uploadBusy = $state<Record<string, boolean>>({});
+  let recordIds = $state<Record<string, string>>({});
+  let periodStartAt = $state('');
+  let periodEndAt = $state('');
+  let editRequiresReason = $state(false);
+  let editReason = $state('');
+  // Populated from home links (?classId=&sessionId=&date=&slotId=) when present.
   let wantedSessionId = '';
+  let wantedSlotId = '';
+
+  interface AttachmentItem {
+    id?: string;
+    storageKey: string;
+    url: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+  }
+  interface RecordRow {
+    id: string;
+    studentId: string;
+    status: string;
+    note: string | null;
+    source: string;
+    arrivedAt: string | null;
+    attachments?: Array<{ id: string; storageKey: string; url: string; fileName: string | null; mimeType: string | null; sizeBytes: number | null }>;
+  }
   // Dibuka dari kartu kelas/tugas beranda → halaman detail, tampilkan back.
   // Query dibaca dari prop f7route (bukan location.search: URL diperbarui
   // Framework7 sesudah komponen dipasang saat navigasi SPA).
@@ -95,28 +121,198 @@
     return t('att.sync_auto');
   });
 
+  function applySessionMeta(s: {
+    id?: string;
+    periodStartAt?: string | null;
+    periodEndAt?: string | null;
+    phase?: string;
+    editRequiresReason?: boolean;
+  }): void {
+    if (s.periodStartAt) periodStartAt = s.periodStartAt;
+    if (s.periodEndAt) periodEndAt = s.periodEndAt;
+    if (typeof s.editRequiresReason === 'boolean') editRequiresReason = s.editRequiresReason;
+  }
+
+  const SESSION_FIELDS =
+    'id classId subjectId sessionDate status timetableSlotId periodStartAt periodEndAt submittedAt phase editRequiresReason className subjectName';
+
   async function ensureSession(): Promise<string | null> {
     if (sessionId) return sessionId;
-    const data = await gql<{ createAttendanceSession: { id: string } }>(
+    const data = await gql<{ createAttendanceSession: { id: string; periodStartAt?: string | null; periodEndAt?: string | null; phase?: string; editRequiresReason?: boolean } }>(
       CONFIG as never,
-      `mutation($c: ID!, $d: String!) { createAttendanceSession(classId: $c, sessionDate: $d) { id } }`,
-      { c: classId, d: date },
+      `mutation($c: ID!, $d: String!, $slot: ID) {
+        createAttendanceSession(classId: $c, sessionDate: $d, timetableSlotId: $slot) { ${SESSION_FIELDS} }
+      }`,
+      { c: classId, d: date, slot: wantedSlotId || null },
     );
     sessionId = data.createAttendanceSession.id;
+    applySessionMeta(data.createAttendanceSession);
     return sessionId;
   }
 
-  async function postAttendance(item: AttendanceQueueItem): Promise<boolean> {
+  function applyRecords(rows: RecordRow[]): void {
+    for (const r of rows) {
+      if (marks[r.studentId] !== undefined) marks[r.studentId] = r.status;
+      if (notes[r.studentId] !== undefined) notes[r.studentId] = r.note ?? '';
+      if (r.source && r.source !== 'manual') sources[r.studentId] = r.source;
+      if (r.id) recordIds[r.studentId] = r.id;
+      if (r.attachments) {
+        const pendingLocal = (attachments[r.studentId] ?? []).filter((a) => !a.id);
+        attachments[r.studentId] = [
+          ...r.attachments.map((a) => ({
+            id: a.id,
+            storageKey: a.storageKey,
+            url: a.url,
+            fileName: a.fileName ?? 'Lampiran',
+            mimeType: a.mimeType ?? 'image/jpeg',
+            sizeBytes: a.sizeBytes ?? 0,
+          })),
+          ...pendingLocal,
+        ];
+      }
+    }
+  }
+
+  async function fetchRecords(targetSessionId: string): Promise<RecordRow[]> {
+    const recs = await gql<{ attendanceRecords: RecordRow[] }>(
+      CONFIG as never,
+      `query($s: ID!) { attendanceRecords(sessionId: $s) {
+        id studentId status note source arrivedAt
+        attachments { id storageKey url fileName mimeType sizeBytes }
+      } }`,
+      { s: targetSessionId },
+    );
+    return recs.attendanceRecords ?? [];
+  }
+
+  async function reloadSession(): Promise<void> {
+    if (!sessionId) return;
+    const res = await gql<{ attendanceSession: { id: string; periodStartAt?: string | null; periodEndAt?: string | null; phase?: string; editRequiresReason?: boolean } }>(
+      CONFIG as never,
+      `query($s: ID!) { attendanceSession(sessionId: $s) { ${SESSION_FIELDS} } }`,
+      { s: sessionId },
+    );
+    applySessionMeta(res.attendanceSession);
+    const rows = await fetchRecords(sessionId);
+    applyRecords(rows);
+  }
+
+  async function attachPending(): Promise<void> {
+    if (!sessionId) return;
+    const pending: Array<{ studentId: string; item: AttachmentItem }> = [];
+    for (const [studentId, list] of Object.entries(attachments)) {
+      for (const item of list) {
+        if (!item.id) pending.push({ studentId, item });
+      }
+    }
+    if (pending.length === 0) return;
+    const rows = await fetchRecords(sessionId);
+    applyRecords(rows);
+    for (const { studentId, item } of pending) {
+      const rid = recordIds[studentId];
+      if (!rid) continue;
+      try {
+        const res = await gql<{ addAttendanceAttachment: { id: string } }>(
+          CONFIG as never,
+          `mutation($r: ID!, $k: String!, $n: String, $m: String, $b: Int, $reason: String) {
+            addAttendanceAttachment(recordId: $r, storageKey: $k, fileName: $n, mimeType: $m, sizeBytes: $b, reason: $reason) { id }
+          }`,
+          {
+            r: rid, k: item.storageKey, n: item.fileName, m: item.mimeType, b: item.sizeBytes,
+            reason: editRequiresReason ? editReason.trim() : null,
+          },
+        );
+        item.id = res.addAttendanceAttachment.id;
+      } catch (e) {
+        msg = e instanceof Error ? e.message : t('att.attachment_failed');
+        msgKind = 'err';
+      }
+    }
+  }
+
+  async function onPickAttachment(studentId: string, event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    uploadBusy[studentId] = true;
+    msg = '';
+    try {
+      const up = await uploadAttendancePhoto(file);
+      const item: AttachmentItem = {
+        storageKey: up.key,
+        url: up.url,
+        fileName: up.name || file.name,
+        mimeType: up.mime,
+        sizeBytes: up.size,
+      };
+      attachments[studentId] = [...(attachments[studentId] ?? []), item];
+      // Attach immediately when the record exists; otherwise defer until save.
+      const rid = recordIds[studentId];
+      if (rid) {
+        try {
+          const res = await gql<{ addAttendanceAttachment: { id: string } }>(
+            CONFIG as never,
+            `mutation($r: ID!, $k: String!, $n: String, $m: String, $b: Int, $reason: String) {
+              addAttendanceAttachment(recordId: $r, storageKey: $k, fileName: $n, mimeType: $m, sizeBytes: $b, reason: $reason) { id }
+            }`,
+            {
+              r: rid, k: item.storageKey, n: item.fileName, m: item.mimeType, b: item.sizeBytes,
+              reason: editRequiresReason ? editReason.trim() || null : null,
+            },
+          );
+          item.id = res.addAttendanceAttachment.id;
+        } catch (e) {
+          // Save the record first if it does not exist — attach after save.
+          if (!(e instanceof Error && /reason/i.test(e.message))) throw e;
+        }
+      }
+      msg = t('att.attachment_added');
+      msgKind = 'ok';
+    } catch (e) {
+      msg = e instanceof Error && e.message ? e.message : t('att.attachment_failed');
+      msgKind = 'err';
+    }
+    uploadBusy[studentId] = false;
+  }
+
+  async function removeAttachment(studentId: string, index: number): Promise<void> {
+    const list = attachments[studentId] ?? [];
+    const item = list[index];
+    if (!item) return;
+    if (item.id) {
+      try {
+        await gql(
+          CONFIG as never,
+          `mutation($id: ID!, $reason: String) { deleteAttendanceAttachment(attachmentId: $id, reason: $reason) }`,
+          { id: item.id, reason: editRequiresReason ? editReason.trim() : null },
+        );
+      } catch (e) {
+        msg = e instanceof Error ? e.message : t('att.attachment_failed');
+        msgKind = 'err';
+        return;
+      }
+    }
+    attachments[studentId] = list.filter((_, i) => i !== index);
+  }
+
+  async function postAttendance(item: AttendanceQueueItem, reasonArg?: string | null): Promise<boolean> {
     try {
       const sid = item.sessionId ?? (await ensureSession());
       if (!sid) return false;
       await gql(
         CONFIG as never,
-        `mutation($s: ID!, $items: [AttendanceItemInput!]!) { submitAttendance(sessionId: $s, items: $items) }`,
-        { s: sid, items: item.items },
+        `mutation($s: ID!, $items: [AttendanceItemInput!]!, $reason: String) {
+          submitAttendance(sessionId: $s, items: $items, reason: $reason)
+        }`,
+        { s: sid, items: item.items, reason: reasonArg ?? null },
       );
       return true;
-    } catch {
+    } catch (e) {
+      if (e instanceof Error && /alasan|reason/i.test(e.message)) {
+        msg = e.message;
+        msgKind = 'err';
+      }
       return false;
     }
   }
@@ -159,7 +355,7 @@
     let failed = 0;
     for (const item of items) {
       if (!canRetry(item)) continue;
-      if (await postAttendance(item)) {
+      if (await postAttendance(item, editReason.trim() || null)) {
         await attendanceQueue.remove(item.id);
         synced++;
       } else {
@@ -214,24 +410,21 @@
     marks = Object.fromEntries(roster.map((s) => [s.id, base]));
     notes = Object.fromEntries(roster.map((s) => [s.id, '']));
     sources = {};
+    attachments = {};
+    recordIds = {};
     sessionId = null;
+    periodStartAt = '';
+    periodEndAt = '';
+    editRequiresReason = false;
+    editReason = '';
     msg = '';
     // Tautan beranda membawa sesi draf tertentu: muat tandanya langsung (sekali pakai).
     if (wantedSessionId) {
       const targetSessionId = wantedSessionId;
       wantedSessionId = '';
       try {
-        const recs = await gql<{ attendanceRecords: Array<{ studentId: string; status: string; note: string | null; source: string }> }>(
-          CONFIG as never,
-          `query($s: ID!) { attendanceRecords(sessionId: $s) { studentId status note source } }`,
-          { s: targetSessionId },
-        );
-        for (const r of recs.attendanceRecords ?? []) {
-          if (marks[r.studentId] !== undefined) marks[r.studentId] = r.status;
-          if (notes[r.studentId] !== undefined) notes[r.studentId] = r.note ?? '';
-          if (r.source && r.source !== 'manual') sources[r.studentId] = r.source;
-        }
         sessionId = targetSessionId;
+        await reloadSession();
       } catch {
         /* abaikan — sesi baru akan dibuat saat kirim pertama */
       }
@@ -239,26 +432,18 @@
       boardLoading = false;
       return;
     }
-    // Muat tanda yang sudah ada untuk sesi hari ini bila ada
+    // Load existing marks for today's session (prefer the timetable slot) when present
     try {
-      const sessions = await gql<{ attendanceSessions: Array<{ id: string; sessionDate: string }> }>(
+      const sessions = await gql<{ attendanceSessions: Array<{ id: string; sessionDate: string; timetableSlotId?: string | null; subjectId?: string | null }> }>(
         CONFIG as never,
-        `query($c: ID!) { attendanceSessions(classId: $c) { id sessionDate } }`,
+        `query($c: ID!) { attendanceSessions(classId: $c) { id sessionDate timetableSlotId subjectId } }`,
         { c: classId },
       );
-      const found = (sessions.attendanceSessions ?? []).find((s) => s.sessionDate === date);
+      const daySessions = (sessions.attendanceSessions ?? []).filter((s) => s.sessionDate === date);
+      const found = (wantedSlotId ? daySessions.find((s) => s.timetableSlotId === wantedSlotId) : undefined) ?? daySessions[0];
       if (found) {
         sessionId = found.id;
-        const recs = await gql<{ attendanceRecords: Array<{ studentId: string; status: string; note: string | null; source: string }> }>(
-          CONFIG as never,
-          `query($s: ID!) { attendanceRecords(sessionId: $s) { studentId status note source } }`,
-          { s: found.id },
-        );
-        for (const r of recs.attendanceRecords ?? []) {
-          if (marks[r.studentId] !== undefined) marks[r.studentId] = r.status;
-          if (notes[r.studentId] !== undefined) notes[r.studentId] = r.note ?? '';
-          if (r.source && r.source !== 'manual') sources[r.studentId] = r.source;
-        }
+        await reloadSession();
       }
     } catch {
       /* sesi baru akan dibuat saat kirim pertama */
@@ -411,6 +596,11 @@
       msgKind = 'err';
       return;
     }
+    if (editRequiresReason && !editReason.trim()) {
+      msg = t('att.reason_required');
+      msgKind = 'err';
+      return;
+    }
     busy = true;
     msg = '';
     const base = STATUS_VALUES.has(defaultStatus) ? defaultStatus : 'hadir';
@@ -429,11 +619,16 @@
       submittedAt: Date.now(),
       attempts: 0,
     };
-    if (navigator.onLine && (await postAttendance(item))) {
+    if (navigator.onLine && (await postAttendance(item, editRequiresReason ? editReason.trim() : null))) {
       lastSyncAt = Date.now();
       syncState = 'synced';
+      try {
+        await attachPending();
+        await reloadSession();
+      } catch { /* attachments can be re-added later */ }
       msg = t('att.msg_saved');
       msgKind = 'ok';
+      editReason = '';
       void refreshPending();
     } else {
       await attendanceQueue.add(item);
@@ -452,6 +647,7 @@
     const params = new URLSearchParams(window.location.search);
     const wantedClassId = params.get('classId') ?? '';
     wantedSessionId = params.get('sessionId') ?? params.get('id') ?? '';
+    wantedSlotId = params.get('slotId') ?? '';
     const wantedDate = params.get('date') ?? '';
     const hasWantedDate = /^\d{4}-\d{2}-\d{2}$/.test(wantedDate);
     if (hasWantedDate) date = wantedDate;
@@ -594,6 +790,22 @@
       {#if scheduleNote}
         <p class="edu-form-hint" role="status">{scheduleNote}</p>
       {/if}
+      {#if periodStartAt && periodEndAt}
+        <p class="edu-form-hint" role="status">
+          {t('att.period_info', { start: new Date(periodStartAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }), end: new Date(periodEndAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) })}
+        </p>
+      {/if}
+      {#if editRequiresReason}
+        <label class="edu-field-label">{t('att.edit_reason_label')}
+          <textarea
+            class="edu-field"
+            rows="2"
+            placeholder={t('att.edit_reason_ph')}
+            bind:value={editReason}
+          ></textarea>
+        </label>
+        <p class="edu-form-hint">{t('att.edit_reason_hint')}</p>
+      {/if}
     </Block>
 
     {#if msg}
@@ -669,6 +881,31 @@
                 class="edu-field att-note"
               />
             {/if}
+            <div class="att-attach-row">
+              {#each attachments[student.id] ?? [] as file, idx (file.storageKey)}
+                <span class="att-attach-chip">
+                  {#if file.mimeType.startsWith('image/')}
+                    <a href={file.url} target="_blank" rel="noopener" aria-label={file.fileName}>
+                      <img src={file.url} alt={file.fileName} class="att-attach-thumb" />
+                    </a>
+                  {:else}
+                    <a href={file.url} target="_blank" rel="noopener">{file.fileName}</a>
+                  {/if}
+                  <button type="button" class="att-attach-remove" aria-label={t('att.attachment_remove')} onclick={() => void removeAttachment(student.id, idx)}>×</button>
+                </span>
+              {/each}
+              <label class="att-attach-btn">
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  capture="environment"
+                  class="att-attach-input"
+                  disabled={uploadBusy[student.id]}
+                  onchange={(e: Event) => void onPickAttachment(student.id, e)}
+                />
+                {uploadBusy[student.id] ? t('att.attachment_uploading') : t('att.attachment_add')}
+              </label>
+            </div>
           </div>
         {/each}
       </div>

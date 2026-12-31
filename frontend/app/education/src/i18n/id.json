@@ -456,5 +456,12 @@
   "auth.incomplete": "Login belum selesai",
   "auth.wait": "Sebentar, kami menyiapkan beranda Anda.",
   "auth.retry": "Coba masuk lagi",
-  "auth.failed": "Login gagal diselesaikan. Silakan coba lagi."
+  "auth.failed": "Login gagal diselesaikan. Silakan coba lagi.",
+  "attendance.record_detail": "Detail presensi",
+  "attendance.arrived_at": "Masuk {time}",
+  "attendance.not_filled": "Belum diisi",
+  "attendance.attachments": "Lampiran",
+  "attendance.history": "Riwayat perubahan",
+  "attendance.reason": "Alasan: {reason}",
+  "attendance.no_sessions": "Belum ada presensi"
 }

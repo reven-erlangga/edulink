@@ -11,8 +11,13 @@ from graphql import GraphQLError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.domains.tenant.services.scope import Access, pinned_session
-from app.features.attendance.api.types import AttendanceSessionType
+from app.features.attendance.api.types import (
+    AttendanceAttachmentType,
+    AttendanceHistoryType,
+    AttendanceSessionType,
+)
 from app.features.attendance.infrastructure import repository as _repo
+from app.features.attendance.services.rules import edit_requires_reason, session_phase
 from app.shared.context import TenantContext
 from app.shared.graphql_ids import gid, gid_opt
 
@@ -21,7 +26,17 @@ def _iso(v: Any) -> str | None:
     return v.isoformat() if v is not None else None
 
 
-def _att_session_obj(r: Mapping[str, Any]) -> AttendanceSessionType:
+def _att_session_obj(r: Mapping[str, Any], *, now: datetime | None = None) -> AttendanceSessionType:
+    period_start = r.get("period_start_at")
+    period_end = r.get("period_end_at")
+    if period_start is not None and period_start.tzinfo is None:
+        period_start = period_start.replace(tzinfo=timezone.utc)
+    if period_end is not None and period_end.tzinfo is None:
+        period_end = period_end.replace(tzinfo=timezone.utc)
+    submitted = r.get("submitted_at")
+    if submitted is not None and submitted.tzinfo is None:
+        submitted = submitted.replace(tzinfo=timezone.utc)
+    now_dt = now or datetime.now(timezone.utc)
     return AttendanceSessionType(
         id=gid(r["id"]), class_id=gid(r["class_id"]),
         subject_id=gid_opt(r["subject_id"]) if r["subject_id"] else None,
@@ -35,6 +50,66 @@ def _att_session_obj(r: Mapping[str, Any]) -> AttendanceSessionType:
         geo_lat=float(r["geo_lat"]) if r["geo_lat"] is not None else None,
         geo_lng=float(r["geo_lng"]) if r["geo_lng"] is not None else None,
         geo_radius_m=int(r["geo_radius_m"]) if r["geo_radius_m"] is not None else None,
+        timetable_slot_id=gid_opt(r.get("timetable_slot_id")),
+        period_start_at=_iso(period_start),
+        period_end_at=_iso(period_end),
+        submitted_at=_iso(submitted),
+        class_name=r.get("class_name"),
+        subject_name=r.get("subject_name"),
+        phase=session_phase(now_dt, period_start, period_end),
+        edit_requires_reason=edit_requires_reason(now_dt, period_end, submitted),
+    )
+
+
+def _att_attachment_obj(r: Mapping[str, Any]) -> AttendanceAttachmentType:
+    from app.core.config import settings
+
+    base = (settings().public_base_url or "").rstrip("/")
+    # URL stabil untuk objek media; fallback path relatif dapat diawali client.
+    key = str(r.get("storage_key") or "")
+    return AttendanceAttachmentType(
+        id=gid(r["id"]),
+        record_id=gid(r["record_id"]),
+        storage_key=key,
+        url=f"{base}/media/object/{key}" if base and key else f"/media/object/{key}",
+        file_name=r.get("file_name"),
+        mime_type=r.get("mime_type"),
+        size_bytes=int(r["size_bytes"]) if r.get("size_bytes") is not None else None,
+        created_at=_iso(r.get("created_at")),
+    )
+
+
+def _att_history_obj(r: Mapping[str, Any]) -> AttendanceHistoryType:
+    meta = r.get("meta")
+    if isinstance(meta, str):
+        try:
+            import json as _json
+
+            meta = _json.loads(meta)
+        except ValueError:
+            meta = {}
+    meta_map = meta if isinstance(meta, dict) else {}
+    changes = r.get("changes")
+    if not isinstance(changes, str):
+        import json as _json2
+
+        changes = _json2.dumps(changes or {}, ensure_ascii=False, default=str)
+    meta_json = meta if isinstance(meta, str) else None
+    if meta_json is None:
+        import json as _json3
+
+        meta_json = _json3.dumps(meta_map, ensure_ascii=False, default=str)
+    reason = meta_map.get("reason")
+    return AttendanceHistoryType(
+        id=gid(r["id"]),
+        model_type=str(r["model_type"]),
+        model_id=gid(r["model_id"]),
+        action=str(r["action"]),
+        changes_json=changes,
+        meta_json=meta_json,
+        reason=str(reason) if reason else None,
+        actor_user_id=gid_opt(r.get("actor_user_id")),
+        created_at=_iso(r.get("created_at")),
     )
 
 

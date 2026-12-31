@@ -9,36 +9,97 @@
   import { getMe, getMyChildren, resolveEducationRole, type ChildItem } from '../lib/data';
   import { t } from '../lib/i18n.svelte';
 
-  interface SessionItem { id: string; sessionDate: string; status: string }
-  let isParent = $state(false);
+  interface AttachmentItem {
+    id: string;
+    url: string;
+    fileName: string | null;
+    mimeType: string | null;
+  }
+  interface HistoryItem {
+    id: string;
+    action: string;
+    reason: string | null;
+    createdAt: string | null;
+  }
+  interface StudentSessionItem {
+    sessionId: string;
+    recordId: string | null;
+    sessionDate: string;
+    classId: string;
+    className: string | null;
+    subjectName: string | null;
+    startTime: string | null;
+    endTime: string | null;
+    status: string | null;
+    note: string | null;
+    source: string | null;
+    arrivedAt: string | null;
+    checkedInAt: string | null;
+    attachments: AttachmentItem[];
+    history: HistoryItem[];
+  }
+
   let role = $state<'student' | 'parent' | null>(null);
   let children = $state<ChildItem[]>([]);
   let childId = $state('');
-  let sessions = $state<SessionItem[]>([]);
-  let selectedSessionId = $state('');
-  let myRecord = $state<{ status: string; note: string | null } | null>(null);
+  let sessions = $state<StudentSessionItem[]>([]);
   let loaded = $state(false);
   let failed = $state(false);
+  let expanded = $state<string>('');
 
-  const selectedSession = $derived(sessions.find((s) => s.id === selectedSessionId) ?? null);
+  const isParent = $derived(role === 'parent');
 
   function statusLabel(v: string): string {
     return t(`attendance.status_${v}`);
   }
 
-  async function loadRecord() {
-    myRecord = null;
-    if (!selectedSessionId || !isParent || !childId) return;
+  function fmtDate(iso: string): string {
+    const parts = String(iso ?? '').slice(0, 10).split('-');
+    if (parts.length !== 3) return iso;
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+
+  function fmtIsoTime(iso: string | null): string {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function timeRange(s: StudentSessionItem): string {
+    if (s.startTime && s.endTime) return `${s.startTime.slice(0, 5)}–${s.endTime.slice(0, 5)}`;
+    if (s.arrivedAt) return fmtIsoTime(s.arrivedAt);
+    return '';
+  }
+
+  async function loadSessions(): Promise<void> {
+    failed = false;
+    loaded = false;
     try {
-      const data = await gql<{ attendanceRecords: Array<{ studentId: string; status: string; note: string | null }> }>(
+      const studentId = isParent ? childId : null;
+      if (isParent && !studentId) {
+        sessions = [];
+        loaded = true;
+        return;
+      }
+      const data = await gql<{ studentAttendance: StudentSessionItem[] }>(
         CONFIG as never,
-        `query($s: ID!) { attendanceRecords(sessionId: $s) { studentId status note } }`,
-        { s: selectedSessionId },
+        `query($studentId: ID) {
+          studentAttendance(studentId: $studentId) {
+            sessionId recordId sessionDate classId className subjectName
+            startTime endTime status note source arrivedAt checkedInAt
+            attachments { id url fileName mimeType }
+            history { id action reason createdAt }
+          }
+        }`,
+        { studentId },
       );
-      myRecord = (data.attendanceRecords ?? []).find((r) => r.studentId === childId) ?? null;
+      sessions = data.studentAttendance ?? [];
     } catch {
-      myRecord = null;
+      failed = true;
+      sessions = [];
     }
+    loaded = true;
   }
 
   async function load(): Promise<void> {
@@ -47,19 +108,21 @@
     try {
       const me = await getMe().catch(() => null);
       role = resolveEducationRole(me);
-      isParent = role === 'parent';
-      if (isParent) {
+      if (role === 'parent') {
         children = await getMyChildren().catch(() => []);
         childId = children[0]?.id ?? '';
       }
-      const data = await gql<{ attendanceSessions: SessionItem[] }>(CONFIG as never, `query { attendanceSessions { id sessionDate status } }`);
-      sessions = data.attendanceSessions ?? [];
-      selectedSessionId = sessions[0]?.id ?? '';
-      await loadRecord();
+      await loadSessions();
     } catch {
       failed = true;
+      loaded = true;
     }
-    loaded = true;
+  }
+
+  function pickChild(id: string): void {
+    childId = id;
+    expanded = '';
+    void loadSessions();
   }
 
   onMount(() => void load());
@@ -67,7 +130,7 @@
 
 <Page>
   <PageHeader title={t('attendance.title')} subtitle={t('attendance.subtitle')} backHref="/" />
-  <div class="page-body" style="padding-bottom:132px" class:edu-parent-attendance={isParent} class:edu-student-attendance={!isParent}>
+  <div class="page-body" style="padding-bottom:132px">
     {#if role === 'student'}
       <div class="page-pad-x" style="padding-top:8px">
         <a class="prevent-router checkin-entry" href="/attendance/checkin" onclick={(e: Event) => tabLink(e, '/attendance/checkin')}>
@@ -80,7 +143,7 @@
       <h2 class="page-section">{t('common.pick_child')}</h2>
       <div class="dash-chips" style="margin:0 16px 6px">
         {#each children as c (c.id)}
-          <button type="button" class="dash-pick" class:active={childId === c.id} aria-pressed={childId === c.id} onclick={() => { childId = c.id; void loadRecord(); }}>{c.fullName}</button>
+          <button type="button" class="dash-pick" class:active={childId === c.id} aria-pressed={childId === c.id} onclick={() => pickChild(c.id)}>{c.fullName}</button>
         {/each}
       </div>
     {/if}
@@ -97,35 +160,76 @@
       <div class="page-pad-x"><EmptyState title={t('attendance.empty_title')} body={t('attendance.empty_body')} icon="M4 6h16M4 12h16M4 18h10" /></div>
     {:else}
       <div class="list-gap">
-        {#each sessions as s (s.id)}
-          <EduCard onclick={() => { selectedSessionId = s.id; void loadRecord(); }}>
+        {#each sessions as s (s.sessionId)}
+          {@const open = expanded === s.sessionId}
+          <EduCard onclick={() => (expanded = open ? '' : s.sessionId)}>
             <span class="edu-card-head">
-              <span class="edu-card-title">{s.sessionDate}</span>
-              <span class={`dash-chip ${s.status === 'submitted' ? 'dash-chip-success' : 'dash-chip-neutral'}`}>{s.status === 'submitted' ? t('attendance.submitted') : t('attendance.draft')}</span>
+              <span class="edu-card-title">
+                {s.subjectName || s.className || t('attendance.day')}
+              </span>
+              {#if s.status}
+                <span class="edu-status-badge" data-status={s.status}>{statusLabel(s.status)}</span>
+              {:else}
+                <span class="edu-status-badge">{t('attendance.not_filled')}</span>
+              {/if}
             </span>
+            <span class="edu-card-text" style="margin:6px 0 0">
+              {fmtDate(s.sessionDate)}{#if timeRange(s)} · {timeRange(s)}{/if}{#if s.className} · {s.className}{/if}
+            </span>
+            {#if s.arrivedAt}
+              <span class="att-arrival-chip" style="margin-top:4px">
+                {t('attendance.arrived_at', { time: fmtIsoTime(s.arrivedAt) })}
+              </span>
+            {/if}
           </EduCard>
+          {#if open}
+            <div class="edu-card" style="margin-top:6px">
+              <span class="edu-card-head">
+                <span class="edu-card-title">{t('attendance.record_detail')}</span>
+                {#if s.status}
+                  <span class="edu-status-badge" data-status={s.status}>{statusLabel(s.status)}</span>
+                {:else}
+                  <span class="edu-status-badge">{t('attendance.not_filled')}</span>
+                {/if}
+              </span>
+              {#if s.arrivedAt}
+                <span class="edu-card-text" style="margin:6px 0 0">{t('attendance.arrived_at', { time: fmtIsoTime(s.arrivedAt) })}</span>
+              {/if}
+              {#if s.note}
+                <span class="edu-card-text" style="margin:4px 0 0">{s.note}</span>
+              {/if}
+              {#if s.attachments.length > 0}
+                <div style="margin-top:8px">
+                  <span class="edu-card-text">{t('attendance.attachments')}</span>
+                  <div class="att-attach-row">
+                    {#each s.attachments as a (a.id)}
+                      <a href={a.url} target="_blank" rel="noopener" aria-label={a.fileName ?? t('attendance.attachments')}>
+                        {#if (a.mimeType ?? '').startsWith('image/')}
+                          <img src={a.url} alt={a.fileName ?? ''} class="att-attach-thumb" />
+                        {:else}
+                          {a.fileName ?? a.url}
+                        {/if}
+                      </a>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+              {#if s.history.filter((h) => h.reason).length > 0}
+                <div style="margin-top:8px">
+                  <span class="edu-card-text">{t('attendance.history')}</span>
+                  <ul class="att-history-list">
+                    {#each s.history.filter((h) => h.reason) as h (h.id)}
+                      <li class="att-history-item">
+                        {fmtDate(h.createdAt ?? '')} {fmtIsoTime(h.createdAt)} — {t('attendance.reason', { reason: h.reason ?? '' })}
+                      </li>
+                    {/each}
+                  </ul>
+                </div>
+              {/if}
+            </div>
+          {/if}
         {/each}
       </div>
-      {#if selectedSession}
-        <h2 class="page-section">{t('attendance.day')} {selectedSession.sessionDate}</h2>
-        {#if isParent}
-          {#if myRecord}
-            <div class="list-gap">
-              <div class="edu-card">
-                <span class="edu-card-head">
-                  <span class="edu-card-title">{t('attendance.your_child')}</span>
-                  <span class="edu-status-badge" data-status={myRecord.status}>{statusLabel(myRecord.status)}</span>
-                </span>
-                {#if myRecord.note}<span class="edu-card-text" style="margin:6px 0 0">{myRecord.note}</span>{/if}
-              </div>
-            </div>
-          {:else}
-            <div class="page-pad-x"><EmptyState title={t('attendance.no_record_title')} body={t('attendance.no_record_body')} icon="M4 6h16M4 12h16M4 18h10" /></div>
-          {/if}
-        {:else}
-          <div class="page-pad-x"><EmptyState title={t('attendance.selected_session')} body={t('attendance.student_note')} icon="M4 6h16M4 12h16M4 18h10" /></div>
-        {/if}
-      {/if}
     {/if}
   </div>
 </Page>

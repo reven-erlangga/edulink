@@ -1,5 +1,6 @@
 /** API check-in presensi siswa (QR dinamis + geofence) — shared guru/education. */
 import { gql } from './api';
+import { getAccessToken } from './auth';
 import { getApiConfig } from './config';
 
 export interface AttendanceSessionInfo {
@@ -153,4 +154,53 @@ export function parseCheckinQrToken(token: string | null | undefined): { session
   if (!/^-?\d{1,12}$/.test(parts[2] ?? '')) return null;
   if (!parts[1] || !parts[3]) return null;
   return { sessionId: parts[1], bucket: Number(parts[2]) };
+}
+
+export interface AttendanceUploadResult {
+  url: string;
+  key: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca berkas'));
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Upload an attendance evidence photo (e.g. late letter) to /uploads/attendance. */
+export async function uploadAttendancePhoto(file: File): Promise<AttendanceUploadResult> {
+  const allowed = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+  if (!allowed.has(file.type)) {
+    throw new Error('Format gambar harus PNG/JPEG/WebP');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Ukuran gambar maksimal 5 MB');
+  }
+  const config = getApiConfig();
+  const token = await getAccessToken(config as never);
+  if (!token) throw new Error('Sesi berakhir. Silakan masuk lagi.');
+  const dataUrl = await readFileAsDataUrl(file);
+  const base = config.apiUrl.replace(/\/graphql$/, '');
+  const res = await fetch(`${base}/uploads/attendance`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ dataUrl, name: file.name }),
+  });
+  if (!res.ok) {
+    let message = 'Gagal mengunggah foto.';
+    try {
+      const err = (await res.json()) as { detail?: string };
+      if (err?.detail) message = err.detail;
+    } catch {
+      /* use the default message */
+    }
+    throw new Error(message);
+  }
+  return (await res.json()) as AttendanceUploadResult;
 }

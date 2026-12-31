@@ -100,7 +100,7 @@ def test_next_lesson_prefers_ongoing_and_uses_real_end() -> None:
     assert result["starting_soon"] is False
     assert result["date"] == "2026-12-31"
     assert result["day_offset"] == 0
-    assert result["href"] == attendance_href("c-ongoing", "2026-12-31")
+    assert result["href"] == attendance_href("c-ongoing", "2026-12-31", slot_id="ongoing")
 
 
 def test_next_lesson_skips_ended_and_picks_upcoming_today() -> None:

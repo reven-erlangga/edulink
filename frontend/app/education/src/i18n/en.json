@@ -456,5 +456,12 @@
   "auth.incomplete": "Sign-in not completed",
   "auth.wait": "Just a moment, we're preparing your home screen.",
   "auth.retry": "Try signing in again",
-  "auth.failed": "Sign-in could not be completed. Please try again."
+  "auth.failed": "Sign-in could not be completed. Please try again.",
+  "attendance.record_detail": "Attendance details",
+  "attendance.arrived_at": "Arrived {time}",
+  "attendance.not_filled": "Not filled",
+  "attendance.attachments": "Attachments",
+  "attendance.history": "Change history",
+  "attendance.reason": "Reason: {reason}",
+  "attendance.no_sessions": "No attendance yet"
 }

@@ -1070,5 +1070,15 @@
   "home.section.todo": "Perlu Dikerjakan",
   "home.section.today_classes": "Kelas Hari Ini",
   "home.section.attention": "Siswa Perlu Perhatian",
-  "home.section.chart": "Aktivitas Mengajar"
+  "home.section.chart": "Aktivitas Mengajar",
+  "att.period_info": "Jam pelajaran {start}–{end}",
+  "att.edit_reason_label": "Alasan perubahan (wajib di luar jam pelajaran)",
+  "att.edit_reason_ph": "Contoh: koreksi kehadiran setelah pelajaran berakhir",
+  "att.edit_reason_hint": "Perubahan setelah jam pelajaran wajib alasan dan tercatat di riwayat.",
+  "att.reason_required": "Alasan wajib diisi karena jam pelajaran sudah berakhir.",
+  "att.attachment_add": "Lampirkan foto",
+  "att.attachment_uploading": "Mengunggah…",
+  "att.attachment_added": "Lampiran ditambahkan.",
+  "att.attachment_failed": "Gagal melampirkan foto.",
+  "att.attachment_remove": "Hapus lampiran"
 }

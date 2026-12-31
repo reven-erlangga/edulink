@@ -1070,5 +1070,15 @@
   "home.section.todo": "To Do",
   "home.section.today_classes": "Today's Classes",
   "home.section.attention": "Students Needing Attention",
-  "home.section.chart": "Teaching Activity"
+  "home.section.chart": "Teaching Activity",
+  "att.period_info": "Lesson period {start}–{end}",
+  "att.edit_reason_label": "Reason for change (required after the lesson)",
+  "att.edit_reason_ph": "e.g. attendance correction after the lesson ended",
+  "att.edit_reason_hint": "Changes after the lesson require a reason and are recorded in history.",
+  "att.reason_required": "A reason is required because the lesson period has ended.",
+  "att.attachment_add": "Attach photo",
+  "att.attachment_uploading": "Uploading…",
+  "att.attachment_added": "Attachment added.",
+  "att.attachment_failed": "Failed to attach photo.",
+  "att.attachment_remove": "Remove attachment"
 }
