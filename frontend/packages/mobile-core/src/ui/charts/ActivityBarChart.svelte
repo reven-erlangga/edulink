@@ -16,6 +16,8 @@
   export interface ChartBar {
     label: string;
     value: number;
+    /** Warna per bar sebagai nama token CSS (mis. '--edu-success'); kosong = primary. */
+    color?: string;
   }
 
   interface Props {
@@ -77,7 +79,7 @@
         {
           type: 'bar',
           name: unit || 'nilai',
-          data: data.map((d) => d.value),
+          data: data.map((d) => (d.color ? { value: d.value, itemStyle: { color: token(d.color, primary) } } : d.value)),
           barMaxWidth: 26,
           itemStyle: { color: primary, borderRadius: [7, 7, 0, 0] },
           label: {
