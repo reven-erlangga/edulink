@@ -94,6 +94,7 @@
 
   <div style="padding-bottom:132px">
     <div class="form-actions page-actions">
+      <a class="prevent-router edu-btn-outline" href="/grades/assessments" onclick={(e: Event) => tabLink(e, '/grades/assessments')}>{t('assessments.title')}</a>
       <a class="prevent-router edu-btn-outline" href="/grades/new" onclick={(e: Event) => tabLink(e, '/grades/new')}>{t('grades.create')}</a>
       <a class="prevent-router edu-btn-outline" href="/analytics" onclick={(e: Event) => tabLink(e, '/analytics')}>{t('grades.analytics')}</a>
     </div>

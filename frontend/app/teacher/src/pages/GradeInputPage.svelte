@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
+  import ActivityBarChart from '@edulink/mobile-core/ui/charts/ActivityBarChart.svelte';
   import { Block, Button, Page } from 'framework7-svelte';
-  import { canRetry, gradeQueue, gql, retryBackoffMs, type GradeQueueItem } from '@edulink/mobile-core';
+  import { canRetry, goTab, gradeQueue, gql, retryBackoffMs, tabLink, type GradeQueueItem } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
-  import { getClasses, getRoster, type ClassItem, type RosterItem } from '../lib/data';
+  import { getClasses, getDefaultPassingGrade, getRoster, type ClassItem, type RosterItem } from '../lib/data';
   import { t } from '../lib/i18n.svelte';
 
   interface Assessment {
@@ -25,6 +26,9 @@
   let busy = $state(false);
   let loaded = $state(false);
   let boardLoading = $state(true);
+  // KKM dari config engine (assessment.default_passing_grade) — angka awal
+  // hanya fallback bila config belum terbaca, sama seperti GradeClassPage.
+  let passingGrade = $state(70);
   // Dibuka dari kartu penilaian beranda → halaman detail, tampilkan back.
   // Query dibaca dari prop f7route (bukan location.search: URL diperbarui
   // Framework7 sesudah komponen dipasang saat navigasi SPA).
@@ -32,9 +36,37 @@
   let { f7route }: Props = $props();
   const hasDetailContext = $derived(Boolean(f7route?.query?.assessment));
 
+  // Konteks halaman dikunci dari query (?classId&assessment=...) — dipilih di
+  // dashboard / halaman Assessment / halaman kelas, jadi tidak ada select
+  // Kelas/Penilaian lagi di sini. Tanpa konteks, pengguna diarahkan ke
+  // halaman Assessment untuk memilih dulu (lihat onMount).
+  const classLabel = $derived(classes.find((c) => c.id === classId)?.name ?? '');
   const maxScore = $derived(assessments.find((a) => a.id === assessmentId)?.maxScore ?? 100);
   const assessmentTitle = $derived(assessments.find((a) => a.id === assessmentId)?.title ?? '');
   const filledCount = $derived(roster.filter((s) => (scores[s.id] ?? '').trim() !== '').length);
+  const filledPercent = $derived(roster.length > 0 ? Math.round((filledCount / roster.length) * 100) : 0);
+
+  // Ringkasan kelas untuk kartu statistik + chart KKM (tampilan saja —
+  // nilai lulus dibandingkan ke KKM config, bukan angka hardcode).
+  const passCount = $derived(
+    roster.filter((s) => {
+      const v = Number((scores[s.id] ?? '').trim().replace(',', '.'));
+      return (scores[s.id] ?? '').trim() !== '' && Number.isFinite(v) && v >= passingGrade;
+    }).length,
+  );
+  const failCount = $derived(
+    roster.filter((s) => {
+      const raw = (scores[s.id] ?? '').trim();
+      const v = Number(raw.replace(',', '.'));
+      return raw !== '' && Number.isFinite(v) && v < passingGrade;
+    }).length,
+  );
+  const unfilledCount = $derived(roster.length - filledCount);
+  const kkmChartData = $derived([
+    { label: t('gradeinput.chart_pass'), value: passCount, color: '--edu-success' },
+    { label: t('gradeinput.chart_fail'), value: failCount, color: '--edu-danger' },
+    { label: t('gradeinput.chart_unfilled'), value: unfilledCount, color: '--edu-muted' },
+  ]);
 
   async function postGrades(entries: GradeQueueItem['entries']): Promise<boolean> {
     try {
@@ -100,7 +132,8 @@
       { c: classId },
     ).catch(() => ({ assessments: [] as Assessment[] }));
     assessments = data.assessments ?? [];
-    if (!assessments.some((a) => a.id === assessmentId)) assessmentId = assessments[0]?.id ?? '';
+    // Konteks terkunci: jangan diam-diam mengganti penilaian ke yang pertama.
+    if (!assessments.some((a) => a.id === assessmentId)) assessmentId = '';
     roster = await getRoster(classId).catch(() => []);
     scores = Object.fromEntries(roster.map((s) => [s.id, '']));
     msg = '';
@@ -165,6 +198,14 @@
     void (async () => {
       const wantedAssessment = f7route?.query?.assessment ?? '';
       const wantedClassId = f7route?.query?.classId ?? '';
+      // Tanpa penilaian terpilih, pilih dulu di halaman Assessment.
+      // Ditunda sebentar: goTab saat transisi halaman awal masih berjalan
+      // masuk antrean yang menunggu routeChanged yang mungkin sudah lewat.
+      if (!wantedAssessment) {
+        setTimeout(() => goTab('/grades/assessments'), 350);
+        return;
+      }
+      passingGrade = await getDefaultPassingGrade(passingGrade);
       classes = await getClasses().catch(() => []);
       classId = classes.some((c) => c.id === wantedClassId) ? wantedClassId : (classes[0]?.id ?? '');
       assessmentId = wantedAssessment;
@@ -200,21 +241,27 @@
     backHref={f7route?.query?.classId ? `/grades/${f7route.query.classId}` : (hasDetailContext ? '/' : '/grades')}
   />
 
-  <div style="padding-bottom:220px">
-    <Block strong inset class="edu-form-card">
-      <div class="edu-field-label"><span class="edu-field-label-text">{t('gradeinput.class')}</span>
-<select aria-label={t('gradeinput.class')} class="edu-field" value={classId} onchange={(e: Event) => { classId = (e.target as HTMLSelectElement).value; assessmentId = ''; void loadBoard(); }}>
-          {#each classes as c (c.id)}
-            <option value={c.id} selected={c.id === classId}>{c.name}</option>
-          {/each}
-        </select></div>
-      <div class="edu-field-label"><span class="edu-field-label-text">{t('gradeinput.assessment')}</span>
-<select aria-label={t('gradeinput.assessment')} class="edu-field" value={assessmentId} onchange={(e: Event) => { assessmentId = (e.target as HTMLSelectElement).value; void loadBoard(); }}>
-          {#each assessments as a (a.id)}
-            <option value={a.id} selected={a.id === assessmentId}>{a.title}</option>
-          {/each}
-        </select></div>
-    </Block>
+  <div style="padding-bottom:148px">
+    {#if !loaded}
+      <Block strong inset class="edu-form-card" aria-busy="true" aria-label={t('gradeinput.loading')}>
+        <div class="edu-skeleton" style="height:16px;width:52%;border-radius:999px"></div>
+        <div class="edu-skeleton" style="height:16px;width:38%;border-radius:999px;margin-top:8px"></div>
+      </Block>
+    {:else if assessmentId}
+      <Block strong inset class="edu-form-card">
+        <div class="grade-context">
+          <span class="grade-context-item">
+            <span class="grade-context-label">{t('gradeinput.class')}</span>
+            <strong>{classLabel}</strong>
+          </span>
+          <span class="grade-context-item">
+            <span class="grade-context-label">{t('gradeinput.assessment')}</span>
+            <strong>{assessmentTitle}</strong>
+          </span>
+          <span class="dash-chip dash-chip-primary">{t('assessments.max', { max: maxScore })}</span>
+        </div>
+      </Block>
+    {/if}
 
     {#if msg}
       <div class="edu-banner {msgKind === 'err' ? 'edu-banner-error' : ''}" role={msgKind === 'err' ? 'alert' : 'status'}>
@@ -236,6 +283,44 @@
       </div>
     {:else if assessmentId}
       {#if roster.length > 0}
+        <h2 class="dash-section grade-summary-title">{t('gradeinput.summary_title')}</h2>
+        <div class="dash-stats grade-stats">
+          <div class="dash-stat">
+            <div class="dash-stat-top">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span class="dash-stat-label">{t('gradeinput.stat_total')}</span>
+            </div>
+            <p class="dash-stat-value">{roster.length}<span>{t('gradeinput.stat_students')}</span></p>
+          </div>
+          <div class="dash-stat">
+            <div class="dash-stat-top">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>
+              <span class="dash-stat-label">{t('gradeinput.stat_filled')}</span>
+            </div>
+            <p class="dash-stat-value">{filledCount}<span>/{roster.length}</span></p>
+          </div>
+          <div class="dash-stat">
+            <div class="dash-stat-top">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              <span class="dash-stat-label">{t('gradeinput.stat_unfilled')}</span>
+            </div>
+            <p class="dash-stat-value">{unfilledCount}<span>/{roster.length}</span></p>
+          </div>
+          <div class="dash-stat">
+            <div class="dash-stat-top">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="6"/><path d="M8.5 13.5 7 22l5-3 5 3-1.5-8.5"/></svg>
+              <span class="dash-stat-label">{t('gradeinput.stat_pass')}</span>
+            </div>
+            <p class="dash-stat-value">{passCount}<span>KKM {passingGrade}</span></p>
+          </div>
+        </div>
+        <div class="dash-chart-card grade-chart-card">
+          <div class="dash-chart-head">
+            <span class="dash-chart-sub">{t('gradeinput.chart_title')}</span>
+            <span class="dash-chip dash-chip-primary">{t('gradeinput.chart_kkm', { kkm: passingGrade })}</span>
+          </div>
+          <ActivityBarChart data={kkmChartData} height={150} ariaLabel={t('gradeinput.chart_title')} />
+        </div>
         <div class="grade-list">
           {#each roster as student (student.id)}
             <div class="grade-row">
@@ -270,13 +355,17 @@
             {t('gradeinput.statusbar', { filled: filledCount, total: roster.length, max: maxScore })}
             {#if pending > 0} {t('gradeinput.pending', { count: pending })}{/if}
           </span>
+          <span class="edu-statusbar-progress" aria-hidden="true"><span class="edu-statusbar-progress-fill" style="width:{filledPercent}%"></span></span>
         </p>
         <Button fill large disabled={busy || roster.length === 0} onclick={submit}>
           {busy ? t('gradeinput.saving') : t('gradeinput.save')}
         </Button>
       </div>
     {:else}
-      <Block strong inset class="edu-empty"><strong>{t('gradeinput.empty_title')}</strong><span>{t('gradeinput.empty_body')}</span></Block>
+      <Block strong inset class="edu-empty">
+        <strong>{t('gradeinput.empty_title')}</strong><span>{t('gradeinput.empty_body')}</span>
+        <a class="prevent-router edu-btn-outline" style="margin-top:8px" href="/grades/assessments" onclick={(e: Event) => tabLink(e, '/grades/assessments')}>{t('assessments.title')}</a>
+      </Block>
     {/if}
   </div>
 </Page>
