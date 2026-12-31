@@ -10,6 +10,7 @@ import ClassesPage from './pages/ClassesPage.svelte';
 import ExtracurricularsPage from './pages/ExtracurricularsPage.svelte';
 import ExamsPage from './pages/ExamsPage.svelte';
 import ExamDetailPage from './pages/ExamDetailPage.svelte';
+import AssessmentsPage from './pages/AssessmentsPage.svelte';
 import GradeClassPage from './pages/GradeClassPage.svelte';
 import GradeInputPage from './pages/GradeInputPage.svelte';
 import GradeNewPage from './pages/GradeNewPage.svelte';
@@ -31,6 +32,7 @@ import TasksPage from './pages/TasksPage.svelte';
 import VideosPage from './pages/VideosPage.svelte';
 import MaterialsPage from './pages/MaterialsPage.svelte';
 import MasterDataPage from './pages/MasterDataPage.svelte';
+import AllServicesPage from './pages/AllServicesPage.svelte';
 
 export const routes: Router.RouteParameters[] = [
   { path: '/', component: HomePage },
@@ -40,9 +42,11 @@ export const routes: Router.RouteParameters[] = [
   { path: '/grades', component: GradesPage },
   { path: '/grades/new', component: GradeNewPage },
   { path: '/grades/input', component: GradeInputPage },
+  { path: '/grades/assessments', component: AssessmentsPage },
   { path: '/grades/:classId', component: GradeClassPage },
   { path: '/classes', component: ClassesPage },
   { path: '/master-data', component: MasterDataPage },
+  { path: '/services', component: AllServicesPage },
   { path: '/students/:id', component: StudentPage },
   { path: '/schedule', component: SchedulePage },
   { path: '/schedule/:id', component: ScheduleDetailPage },
