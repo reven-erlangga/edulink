@@ -51,11 +51,27 @@ test('student/parent detail page: subject, date, teacher, status, arrival, attac
   assert.match(detail, /sessionDate/);
   assert.match(detail, /arrivedAt/);
   assert.match(detail, /attachments/);
-  assert.match(detail, /history\.filter\(\(h\) => h\.reason\)/);
+  assert.match(detail, /\.filter\(\(h\) => Boolean\(h\.reason\)\)/);
   assert.match(detail, /attendance\.teacher/);
   assert.match(detail, /attendance\.lesson_time/);
   const routes = read('frontend/app/education/src/routes.ts');
   assert.match(routes, /path: '\/attendance\/detail\/:sessionId', component: AttendanceDetailPage/);
+});
+
+test('reusable Timeline molecule renders history outside a card', () => {
+  const timeline = read('frontend/packages/mobile-core/src/ui/molecules/timeline/Timeline.svelte');
+  const types = read('frontend/packages/mobile-core/src/ui/molecules/timeline/timeline.types.ts');
+  const exportsFile = read('frontend/packages/mobile-core/src/ui/molecules/timeline/index.ts');
+  const detail = read('frontend/app/education/src/pages/AttendanceDetailPage.svelte');
+  assert.match(types, /export interface TimelineItem/);
+  assert.match(timeline, /\{ items, ariaLabel = 'Timeline'/);
+  assert.match(timeline, /: TimelineProps = \$props\(\)/);
+  assert.match(timeline, /\{#each items as item \(item\.id\)\}/);
+  assert.match(timeline, /class="edu-timeline/);
+  assert.match(exportsFile, /export \{ default as Timeline \}/);
+  assert.match(detail, /import Timeline from '@edulink\/mobile-core\/ui\/molecules\/timeline\/Timeline\.svelte'/);
+  assert.match(detail, /<Timeline items=\{historyItems\} ariaLabel=\{t\('attendance\.history'\)\} \/>/);
+  assert.doesNotMatch(detail, /att-history-list|att-history-item/, 'history uses reusable Timeline, not old list/card');
 });
 
 test('i18n id/en keys available for reason & attachment features', () => {

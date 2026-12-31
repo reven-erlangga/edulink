@@ -4419,5 +4419,3 @@ button { position: relative; }
 .att-attach-btn { display: inline-flex; align-items: center; padding: 7px 10px; border-radius: 999px; border: 1px dashed var(--edu-line); font-size: 12px; font-weight: 600; cursor: pointer; color: var(--edu-muted); }
 .att-attach-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .att-arrival-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--edu-muted); }
-.att-history-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
-.att-history-item { font-size: 12px; color: var(--edu-muted); }

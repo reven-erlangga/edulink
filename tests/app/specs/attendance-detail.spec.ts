@@ -112,6 +112,8 @@ test.describe('app · parent attendance detail (POM)', () => {
       expect(await educationAttendanceDetailPage.attachmentCount()).toBeGreaterThan(0);
       const reasons = await educationAttendanceDetailPage.historyReasons();
       expect(reasons.some((line) => line.includes(reason))).toBe(true);
+      await expect(page.locator('.edu-timeline')).toBeVisible();
+      await expect(page.locator('.edu-card .edu-timeline-item')).toHaveCount(0);
     });
   });
 });

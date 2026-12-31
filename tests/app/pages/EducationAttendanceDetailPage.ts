@@ -31,8 +31,12 @@ export class EducationAttendanceDetailPage extends BasePage {
     return this.page.locator('.att-attach-row img, .att-attach-row a').count();
   }
 
+  timelineItems() {
+    return this.page.locator('.edu-timeline-item');
+  }
+
   async historyReasons(): Promise<string[]> {
-    const items = this.page.locator('.att-history-item');
+    const items = this.page.locator('.edu-timeline-item');
     const count = await items.count();
     const out: string[] = [];
     for (let i = 0; i < count; i++) out.push((await items.nth(i).innerText()).trim());

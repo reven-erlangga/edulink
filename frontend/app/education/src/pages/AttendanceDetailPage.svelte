@@ -4,6 +4,7 @@
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
   import LoadError from '@edulink/mobile-core/ui/molecules/LoadError.svelte';
+  import Timeline from '@edulink/mobile-core/ui/molecules/timeline/Timeline.svelte';
   import { gql } from '@edulink/mobile-core';
   import { CONFIG } from '../lib/config';
   import { t } from '../lib/i18n.svelte';
@@ -53,6 +54,19 @@
   let detail = $state<AttendanceDetail | null>(null);
   let loaded = $state(false);
   let failed = $state(false);
+
+  const historyItems = $derived.by(() => {
+    if (!detail) return [];
+    return detail.history
+      .filter((h) => Boolean(h.reason))
+      .map((h) => ({
+        id: h.id,
+        title: t('attendance.reason', { reason: h.reason ?? '' }),
+        timestamp: fmtDateTime(h.createdAt) || '—',
+        dateTime: h.createdAt,
+        tone: 'info' as const,
+      }));
+  });
 
   function statusLabel(v: string): string {
     return t(`attendance.status_${v}`);
@@ -200,16 +214,10 @@
         </div>
       {/if}
 
-      {#if detail.history.filter((h) => h.reason).length > 0}
+      {#if historyItems.length > 0}
         <h2 class="page-section">{t('attendance.history')}</h2>
-        <div class="edu-card" style="margin:0 16px">
-          <ul class="att-history-list">
-            {#each detail.history.filter((h) => h.reason) as h (h.id)}
-              <li class="att-history-item">
-                <strong>{fmtDateTime(h.createdAt) || '—'}</strong> — {t('attendance.reason', { reason: h.reason ?? '' })}
-              </li>
-            {/each}
-          </ul>
+        <div style="padding:0 16px">
+          <Timeline items={historyItems} ariaLabel={t('attendance.history')} />
         </div>
       {/if}
     {:else}
