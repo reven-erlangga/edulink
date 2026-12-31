@@ -9,18 +9,6 @@
   import { getMe, getMyChildren, resolveEducationRole, type ChildItem } from '../lib/data';
   import { t } from '../lib/i18n.svelte';
 
-  interface AttachmentItem {
-    id: string;
-    url: string;
-    fileName: string | null;
-    mimeType: string | null;
-  }
-  interface HistoryItem {
-    id: string;
-    action: string;
-    reason: string | null;
-    createdAt: string | null;
-  }
   interface StudentSessionItem {
     sessionId: string;
     recordId: string | null;
@@ -28,15 +16,12 @@
     classId: string;
     className: string | null;
     subjectName: string | null;
+    teacherName: string | null;
     startTime: string | null;
     endTime: string | null;
     status: string | null;
-    note: string | null;
-    source: string | null;
     arrivedAt: string | null;
     checkedInAt: string | null;
-    attachments: AttachmentItem[];
-    history: HistoryItem[];
   }
 
   let role = $state<'student' | 'parent' | null>(null);
@@ -45,7 +30,6 @@
   let sessions = $state<StudentSessionItem[]>([]);
   let loaded = $state(false);
   let failed = $state(false);
-  let expanded = $state<string>('');
 
   const isParent = $derived(role === 'parent');
 
@@ -72,6 +56,11 @@
     return '';
   }
 
+  function detailHref(s: StudentSessionItem): string {
+    const childQuery = isParent && childId ? `?child=${encodeURIComponent(childId)}` : '';
+    return `/attendance/detail/${encodeURIComponent(s.sessionId)}${childQuery}`;
+  }
+
   async function loadSessions(): Promise<void> {
     failed = false;
     loaded = false;
@@ -86,10 +75,8 @@
         CONFIG as never,
         `query($studentId: ID) {
           studentAttendance(studentId: $studentId) {
-            sessionId recordId sessionDate classId className subjectName
-            startTime endTime status note source arrivedAt checkedInAt
-            attachments { id url fileName mimeType }
-            history { id action reason createdAt }
+            sessionId recordId sessionDate classId className subjectName teacherName
+            startTime endTime status arrivedAt checkedInAt
           }
         }`,
         { studentId },
@@ -121,7 +108,6 @@
 
   function pickChild(id: string): void {
     childId = id;
-    expanded = '';
     void loadSessions();
   }
 
@@ -161,8 +147,7 @@
     {:else}
       <div class="list-gap">
         {#each sessions as s (s.sessionId)}
-          {@const open = expanded === s.sessionId}
-          <EduCard onclick={() => (expanded = open ? '' : s.sessionId)}>
+          <EduCard href={detailHref(s)}>
             <span class="edu-card-head">
               <span class="edu-card-title">
                 {s.subjectName || s.className || t('attendance.day')}
@@ -176,58 +161,15 @@
             <span class="edu-card-text" style="margin:6px 0 0">
               {fmtDate(s.sessionDate)}{#if timeRange(s)} · {timeRange(s)}{/if}{#if s.className} · {s.className}{/if}
             </span>
+            {#if s.teacherName}
+              <span class="edu-card-text" style="margin:4px 0 0">{t('attendance.teacher')}: {s.teacherName}</span>
+            {/if}
             {#if s.arrivedAt}
               <span class="att-arrival-chip" style="margin-top:4px">
                 {t('attendance.arrived_at', { time: fmtIsoTime(s.arrivedAt) })}
               </span>
             {/if}
           </EduCard>
-          {#if open}
-            <div class="edu-card" style="margin-top:6px">
-              <span class="edu-card-head">
-                <span class="edu-card-title">{t('attendance.record_detail')}</span>
-                {#if s.status}
-                  <span class="edu-status-badge" data-status={s.status}>{statusLabel(s.status)}</span>
-                {:else}
-                  <span class="edu-status-badge">{t('attendance.not_filled')}</span>
-                {/if}
-              </span>
-              {#if s.arrivedAt}
-                <span class="edu-card-text" style="margin:6px 0 0">{t('attendance.arrived_at', { time: fmtIsoTime(s.arrivedAt) })}</span>
-              {/if}
-              {#if s.note}
-                <span class="edu-card-text" style="margin:4px 0 0">{s.note}</span>
-              {/if}
-              {#if s.attachments.length > 0}
-                <div style="margin-top:8px">
-                  <span class="edu-card-text">{t('attendance.attachments')}</span>
-                  <div class="att-attach-row">
-                    {#each s.attachments as a (a.id)}
-                      <a href={a.url} target="_blank" rel="noopener" aria-label={a.fileName ?? t('attendance.attachments')}>
-                        {#if (a.mimeType ?? '').startsWith('image/')}
-                          <img src={a.url} alt={a.fileName ?? ''} class="att-attach-thumb" />
-                        {:else}
-                          {a.fileName ?? a.url}
-                        {/if}
-                      </a>
-                    {/each}
-                  </div>
-                </div>
-              {/if}
-              {#if s.history.filter((h) => h.reason).length > 0}
-                <div style="margin-top:8px">
-                  <span class="edu-card-text">{t('attendance.history')}</span>
-                  <ul class="att-history-list">
-                    {#each s.history.filter((h) => h.reason) as h (h.id)}
-                      <li class="att-history-item">
-                        {fmtDate(h.createdAt ?? '')} {fmtIsoTime(h.createdAt)} — {t('attendance.reason', { reason: h.reason ?? '' })}
-                      </li>
-                    {/each}
-                  </ul>
-                </div>
-              {/if}
-            </div>
-          {/if}
         {/each}
       </div>
     {/if}

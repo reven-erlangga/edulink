@@ -1,5 +1,6 @@
 import type { Router } from 'framework7/types';
 import AttendancePage from './pages/AttendancePage.svelte';
+import AttendanceDetailPage from './pages/AttendanceDetailPage.svelte';
 import CheckinPage from './pages/CheckinPage.svelte';
 import BillsPage from './pages/BillsPage.svelte';
 import ExamsPage from './pages/ExamsPage.svelte';
@@ -30,6 +31,7 @@ export const routes: Router.RouteParameters[] = [
   { path: '/grades', component: GradesPage },
   { path: '/attendance/checkin', component: CheckinPage },
   { path: '/attendance/checkin/:sessionId', component: CheckinPage },
+  { path: '/attendance/detail/:sessionId', component: AttendanceDetailPage },
   { path: '/attendance', component: AttendancePage },
   { path: '/bills', component: BillsPage },
   { path: '/assignments', component: AssignmentsPage },

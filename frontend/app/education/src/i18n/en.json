@@ -463,5 +463,18 @@
   "attendance.attachments": "Attachments",
   "attendance.history": "Change history",
   "attendance.reason": "Reason: {reason}",
-  "attendance.no_sessions": "No attendance yet"
+  "attendance.no_sessions": "No attendance yet",
+  "attendance.detail_title": "Attendance Detail",
+  "attendance.detail_subtitle": "Lesson attendance summary",
+  "attendance.detail_not_found_title": "Attendance not found",
+  "attendance.detail_not_found_body": "Attendance data for this lesson is unavailable or has been removed.",
+  "attendance.subject": "Subject",
+  "attendance.class": "Class",
+  "attendance.date": "Date",
+  "attendance.lesson_time": "Lesson time",
+  "attendance.teacher": "Teacher",
+  "attendance.room": "Room",
+  "attendance.status": "Attendance status",
+  "attendance.arrival_time": "Arrival time",
+  "attendance.note": "Note"
 }

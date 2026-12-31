@@ -468,7 +468,7 @@ async def test_attendance_workflow_end_to_end(monkeypatch) -> None:
         # 7) Parent sees status, arrival time, attachments, and reason history for their child.
         parent_view = await _gql(
             "query($st:ID){ studentAttendance(studentId:$st){ sessionId recordId sessionDate "
-            "subjectName className status arrivedAt attachments { id url fileName } "
+            "subjectName className teacherName status arrivedAt attachments { id url fileName } "
             "history { id action reason } } }",
             parent_tok,
             {"st": str(ids["stu1"])},
@@ -478,9 +478,41 @@ async def test_attendance_workflow_end_to_end(monkeypatch) -> None:
         assert len(pv) == 1
         assert pv[0]["sessionId"] == session_id
         assert pv[0]["status"] == "terlambat"
+        assert pv[0]["teacherName"] == "u_teacher"
         assert pv[0]["arrivedAt"]
         assert pv[0]["attachments"][0]["fileName"] == "late-letter.jpg"
         assert any(h["reason"] == "Attach late letter" for h in pv[0]["history"])
+
+        # Parent detail page query: same session with teacher/subject/date/status/attachments.
+        parent_detail = await _gql(
+            "query($s:ID!,$st:ID){ studentAttendanceDetail(sessionId:$s, studentId:$st){ "
+            "sessionId sessionDate subjectName teacherName status arrivedAt note "
+            "attachments { id fileName } history { id reason } } }",
+            parent_tok,
+            {"s": session_id, "st": str(ids["stu1"])},
+        )
+        assert "errors" not in parent_detail, parent_detail
+        pd = parent_detail["data"]["studentAttendanceDetail"]
+        assert pd["sessionId"] == session_id
+        assert pd["subjectName"] == "Matematika"
+        assert pd["teacherName"] == "u_teacher"
+        assert pd["status"] == "terlambat"
+        assert pd["attachments"][0]["fileName"] == "late-letter.jpg"
+        # Without studentId (e.g. deep link), parent resolves from linked children.
+        parent_detail_no_child = await _gql(
+            "query($s:ID!){ studentAttendanceDetail(sessionId:$s){ sessionId teacherName } }",
+            parent_tok,
+            {"s": session_id},
+        )
+        assert parent_detail_no_child["data"]["studentAttendanceDetail"]["sessionId"] == session_id
+        assert parent_detail_no_child["data"]["studentAttendanceDetail"]["teacherName"] == "u_teacher"
+        # Parent cannot open another child's attendance detail.
+        detail_forbidden = await _gql(
+            "query($s:ID!,$st:ID){ studentAttendanceDetail(sessionId:$s, studentId:$st){ sessionId } }",
+            parent_tok,
+            {"s": session_id, "st": str(ids["stu2"])},
+        )
+        assert detail_forbidden["errors"][0]["extensions"]["code"] == "NOT_FOUND"
 
         # Student sees their own attendance (without studentId).
         student_view = await _gql(

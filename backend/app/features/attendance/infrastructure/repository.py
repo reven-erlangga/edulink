@@ -668,15 +668,34 @@ async def fetch_student_in_scope(
     )).mappings().first()
 
 
+async def fetch_guardian_student_ids(
+    conn: AsyncConnection, user_id: str | UUID
+) -> list[str]:
+    rows = (await conn.execute(
+        sa_text(
+            "SELECT DISTINCT sg.student_id::text FROM student_guardians sg "
+            "JOIN guardians g ON g.id = sg.guardian_id "
+            "JOIN students st ON st.id = sg.student_id AND st.deleted_at IS NULL "
+            "WHERE g.user_id = :u ORDER BY sg.student_id::text"
+        ),
+        {"u": str(user_id)},
+    )).all()
+    return [str(r[0]) for r in rows]
+
+
 async def fetch_student_attendance_list(
     conn: AsyncConnection,
     student_id: str | UUID,
     date_from: str | None = None,
     date_to: str | None = None,
+    session_id: str | UUID | None = None,
 ) -> list[dict[str, Any]]:
     """Attendance sessions for a student (via class enrollment) + status/arrival/check-in."""
     clauses = ["e.student_id = :stu", "e.status = 'active'", "e.class_id = s.class_id"]
     params: dict[str, Any] = {"stu": str(student_id)}
+    if session_id:
+        clauses.append("s.id::text = :sid")
+        params["sid"] = str(session_id)
     if date_from:
         clauses.append("s.session_date >= CAST(:df AS date)")
         params["df"] = date_from
@@ -689,6 +708,7 @@ async def fetch_student_attendance_list(
             "s.subject_id, sub.name AS subject_name, s.status AS session_status, "
             "s.period_start_at, s.period_end_at, s.submitted_at, s.timetable_slot_id, "
             "ts.start_time, ts.end_time, ts.room, "
+            "COALESCE(tt.full_name, rt.full_name) AS teacher_name, "
             "r.id AS record_id, r.status AS record_status, r.note, r.source, "
             "r.arrived_at, r.edited_at, "
             "chk.checked_in_at, chk.method AS checkin_method "
@@ -697,6 +717,8 @@ async def fetch_student_attendance_list(
             "LEFT JOIN classes c ON c.id = s.class_id "
             "LEFT JOIN subjects sub ON sub.id = s.subject_id "
             "LEFT JOIN timetable_slots ts ON ts.id = s.timetable_slot_id "
+            "LEFT JOIN users tt ON tt.id = ts.teacher_id "
+            "LEFT JOIN users rt ON rt.id = s.recorded_by "
             "LEFT JOIN attendance_records r ON r.session_id = s.id AND r.student_id = :stu "
             "LEFT JOIN attendance_checkins chk ON chk.session_id = s.id AND chk.student_id = :stu "
             "WHERE " + " AND ".join(clauses[1:]) + " "

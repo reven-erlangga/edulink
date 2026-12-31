@@ -93,6 +93,45 @@ async def _att_history_map(
     return out
 
 
+async def _student_attendance_objs(
+    conn: AsyncConnection, rows: list[dict[str, Any]]
+) -> list[StudentAttendanceSessionType]:
+    record_ids = [str(r["record_id"]) for r in rows if r.get("record_id")]
+    att_map = await _att_attachment_map(conn, record_ids)
+    hist_map = await _att_history_map(conn, record_ids)
+    out: list[StudentAttendanceSessionType] = []
+    for r in rows:
+        rid = str(r["record_id"]) if r.get("record_id") else None
+        status = r.get("record_status") or (
+            "hadir" if r.get("checked_in_at") and r.get("checkin_method") else None
+        )
+        arrived = r.get("arrived_at") or r.get("checked_in_at")
+        out.append(StudentAttendanceSessionType(
+            session_id=gid(r["session_id"]),
+            record_id=gid(rid) if rid else None,
+            session_date=str(r["session_date"]),
+            class_id=gid(r["class_id"]),
+            class_name=r.get("class_name"),
+            subject_id=gid_opt(r.get("subject_id")) if r.get("subject_id") else None,
+            subject_name=r.get("subject_name"),
+            start_time=r.get("start_time"),
+            end_time=r.get("end_time"),
+            room=r.get("room"),
+            teacher_name=r.get("teacher_name"),
+            period_start_at=_iso(r.get("period_start_at")),
+            period_end_at=_iso(r.get("period_end_at")),
+            status=status,
+            note=r.get("note"),
+            source=r.get("source") or r.get("checkin_method"),
+            arrived_at=_iso(arrived),
+            checked_in_at=_iso(r.get("checked_in_at")),
+            checkin_method=r.get("checkin_method"),
+            attachments=att_map.get(rid or "", []),
+            history=hist_map.get(rid or "", []),
+        ))
+    return out
+
+
 async def _build_record_objs(
     conn: AsyncConnection,
     rows: Any,
@@ -199,38 +238,58 @@ class AttendanceQuery:
                 ok = await att_repo.fetch_student_in_scope(conn, target_id, scope_sql, scope_params)
                 if ok is None:
                     raise GraphQLError("siswa tidak ditemukan/out-of-scope", extensions={"code": "NOT_FOUND"})
-            rows = await att_repo.fetch_student_attendance_list(conn, target_id, from_date, to_date)
-            record_ids = [str(r["record_id"]) for r in rows if r.get("record_id")]
-            att_map = await _att_attachment_map(conn, record_ids)
-            hist_map = await _att_history_map(conn, record_ids)
-            out: list[StudentAttendanceSessionType] = []
-            for r in rows:
-                rid = str(r["record_id"]) if r.get("record_id") else None
-                status = r.get("record_status") or ("hadir" if r.get("checked_in_at") and r.get("checkin_method") else None)
-                arrived = r.get("arrived_at") or r.get("checked_in_at")
-                out.append(StudentAttendanceSessionType(
-                    session_id=gid(r["session_id"]),
-                    record_id=gid(rid) if rid else None,
-                    session_date=str(r["session_date"]),
-                    class_id=gid(r["class_id"]),
-                    class_name=r.get("class_name"),
-                    subject_id=gid_opt(r.get("subject_id")) if r.get("subject_id") else None,
-                    subject_name=r.get("subject_name"),
-                    start_time=r.get("start_time"),
-                    end_time=r.get("end_time"),
-                    room=r.get("room"),
-                    period_start_at=_iso(r.get("period_start_at")),
-                    period_end_at=_iso(r.get("period_end_at")),
-                    status=status,
-                    note=r.get("note"),
-                    source=r.get("source") or r.get("checkin_method"),
-                    arrived_at=_iso(arrived),
-                    checked_in_at=_iso(r.get("checked_in_at")),
-                    checkin_method=r.get("checkin_method"),
-                    attachments=att_map.get(rid or "", []),
-                    history=hist_map.get(rid or "", []),
-                ))
+            rows = await att_repo.fetch_student_attendance_list(
+                conn, target_id, from_date, to_date
+            )
+            out = await _student_attendance_objs(conn, rows)
         return out
+
+    @strawberry.field
+    async def student_attendance_detail(
+        self,
+        info: "strawberry.Info",
+        session_id: strawberry.ID,
+        student_id: strawberry.ID | None = None,
+    ) -> StudentAttendanceSessionType:
+        """Detail of one attendance session for a student/parent detail page."""
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        require_permission(access, Permission.ATTENDANCE_READ)
+        roles = set(access.roles)
+        engine = ctx.db
+        async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
+            candidates: list[str] = []
+            if student_id:
+                candidates = [str(student_id)]
+            elif "student" in roles:
+                me = await att_repo.fetch_student_by_user_id(conn, access.user_id)
+                if me is None:
+                    raise GraphQLError("Akun siswa tidak ditemukan", extensions={"code": "NOT_FOUND"})
+                candidates = [str(me["id"])]
+            elif "parent" in roles:
+                # Parent opens a detail link without ?child=: resolve from linked children.
+                candidates = await att_repo.fetch_guardian_student_ids(conn, access.user_id)
+            if not candidates:
+                raise GraphQLError("studentId wajib diisi", extensions={"code": "BAD_REQUEST"})
+            if "parent" in roles or "student" in roles:
+                scope_sql, scope_params = access.students_scope()
+                scoped: list[str] = []
+                for cid in candidates:
+                    ok = await att_repo.fetch_student_in_scope(conn, cid, scope_sql, scope_params)
+                    if ok is not None:
+                        scoped.append(cid)
+                candidates = scoped
+                if not candidates:
+                    raise GraphQLError("siswa tidak ditemukan/out-of-scope", extensions={"code": "NOT_FOUND"})
+            for cid in candidates:
+                rows = await att_repo.fetch_student_attendance_list(
+                    conn, cid, session_id=session_id
+                )
+                if rows:
+                    objs = await _student_attendance_objs(conn, rows)
+                    if objs:
+                        return objs[0]
+            raise GraphQLError("presensi tidak ditemukan", extensions={"code": "NOT_FOUND"})
     @strawberry.field
     async def attendance_session(self, info: "strawberry.Info", session_id: strawberry.ID) -> AttendanceSessionType:
         ctx: TenantContext = info.context

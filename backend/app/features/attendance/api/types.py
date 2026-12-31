@@ -116,6 +116,7 @@ class StudentAttendanceSessionType:
     start_time: str | None = None
     end_time: str | None = None
     room: str | None = None
+    teacher_name: str | None = None
     period_start_at: str | None = None
     period_end_at: str | None = None
     status: str | None = None

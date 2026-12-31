@@ -463,5 +463,18 @@
   "attendance.attachments": "Lampiran",
   "attendance.history": "Riwayat perubahan",
   "attendance.reason": "Alasan: {reason}",
-  "attendance.no_sessions": "Belum ada presensi"
+  "attendance.no_sessions": "Belum ada presensi",
+  "attendance.detail_title": "Detail Presensi",
+  "attendance.detail_subtitle": "Ringkasan kehadiran pelajaran",
+  "attendance.detail_not_found_title": "Presensi tidak ditemukan",
+  "attendance.detail_not_found_body": "Data presensi untuk pelajaran ini tidak tersedia atau sudah dihapus.",
+  "attendance.subject": "Mata pelajaran",
+  "attendance.class": "Kelas",
+  "attendance.date": "Tanggal",
+  "attendance.lesson_time": "Jam pelajaran",
+  "attendance.teacher": "Guru",
+  "attendance.room": "Ruang",
+  "attendance.status": "Status kehadiran",
+  "attendance.arrival_time": "Jam masuk",
+  "attendance.note": "Catatan"
 }

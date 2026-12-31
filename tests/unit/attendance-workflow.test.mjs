@@ -31,15 +31,30 @@ test('teacher: late-letter photo attachment (upload + mutation + delete)', () =>
   assert.match(core, /uploadAttendancePhoto/);
 });
 
-test('student/parent: arrival time, attachments, reason history from studentAttendance', () => {
+test('student/parent: attendance list navigates to a detail page', () => {
   const page = read('frontend/app/education/src/pages/AttendancePage.svelte');
   assert.match(page, /studentAttendance\(studentId:\s*\$studentId\)/);
   assert.match(page, /arrivedAt/);
-  assert.match(page, /attachments/);
-  assert.match(page, /history\.filter\(\(h\) => h\.reason\)/);
   assert.match(page, /attendance\.arrived_at/);
-  assert.match(page, /attendance\.history/);
   assert.match(page, /edu-status-badge/);
+  assert.match(page, /\/attendance\/detail\//);
+  assert.match(page, /<EduCard href=\{detailHref\(s\)\}>/);
+  assert.doesNotMatch(page, /expanded = /, 'no inline expand; click navigates to detail page');
+});
+
+test('student/parent detail page: subject, date, teacher, status, arrival, attachments, history', () => {
+  const detail = read('frontend/app/education/src/pages/AttendanceDetailPage.svelte');
+  assert.match(detail, /studentAttendanceDetail\(sessionId:\s*\$sid, studentId:\s*\$studentId\)/);
+  assert.match(detail, /teacherName/);
+  assert.match(detail, /subjectName/);
+  assert.match(detail, /sessionDate/);
+  assert.match(detail, /arrivedAt/);
+  assert.match(detail, /attachments/);
+  assert.match(detail, /history\.filter\(\(h\) => h\.reason\)/);
+  assert.match(detail, /attendance\.teacher/);
+  assert.match(detail, /attendance\.lesson_time/);
+  const routes = read('frontend/app/education/src/routes.ts');
+  assert.match(routes, /path: '\/attendance\/detail\/:sessionId', component: AttendanceDetailPage/);
 });
 
 test('i18n id/en keys available for reason & attachment features', () => {
