@@ -228,6 +228,27 @@ services:
         limits:       { cpus: "1.00", memory: 512M }
         reservations: { cpus: "0.10", memory: 256M }
 
+  cosmo-router:
+    image: ghcr.io/wundergraph/cosmo/router:0.389.0
+    container_name: edulink-cosmo-router
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "3002:3002"
+    environment:
+      CONFIG_PATH: /config/config.yaml
+    volumes:
+      - ./apps/gateway/config.yaml:/config/config.yaml:ro
+      - ./apps/gateway/router.json:/config/router.json:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
   client:
     build:
       context: .

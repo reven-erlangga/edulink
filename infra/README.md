@@ -44,6 +44,7 @@ compose/build yang sama seperti pemindahan folder frontend (selesai 2026-12-20).
 | Service | Peran | Port host dev |
 |---|---|---:|
 | `backend` | FastAPI GraphQL + HTTP edge endpoint | `8101` |
+| `cosmo-router` | GraphQL Gateway (Cosmo Router) untuk supergraph tenant; config ada di `apps/gateway/` | `3002` |
 | `client` | Astro SSR aplikasi sekolah/admin | `4323` pada compose dev host saat ini; port aplikasi tetap `4321` di dalam image/config |
 | `portal` | Laravel/Filament control plane platform | `4322` |
 
