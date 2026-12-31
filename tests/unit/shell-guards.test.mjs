@@ -777,7 +777,7 @@ test('Shimmer merata: Home reservasi tinggi + semua halaman punya state shimmer'
   assert.match(home, /dash-chart-card" aria-busy/, 'Home: skeleton chart berbentuk kartu yang sama');
   assert.match(read('frontend/packages/mobile-core/src/styles/native.css'), /\.edu-btn-loading::after/, 'shimmer tombol saat menyimpan');
   for (const file of readdirSync(join(root, 'frontend/app/teacher/src/pages')).filter((f) => f.endsWith('.svelte'))) {
-    if (file === 'CallbackPage.svelte') continue;
+    if (file === 'CallbackPage.svelte' || file === 'AllServicesPage.svelte') continue;
     const src = read(`frontend/app/teacher/src/pages/${file}`);
     assert.ok(src.includes('edu-skeleton') || src.includes('edu-btn-loading') || src.includes('ChatRoomScreen'), `frontend/app/teacher/${file}: punya shimmer loading`);
   }
@@ -830,7 +830,8 @@ test('Plan Midtrans + Education + Chat: i18n frontend/app/education/Tolgee, char
     assert.ok(existsSync(join(root, `${APP_DIRS[app]}/src/pages/GroupsPage.svelte`)), `${app}: halaman groups`);
   }
   const tHome = read('frontend/app/teacher/src/pages/HomePage.svelte');
-  assert.match(tHome, /Grup Kelas/, 'entry Grup Kelas di beranda guru');
+  assert.match(read('frontend/app/teacher/src/lib/menus.ts'), /labelKey: 'home\.menu\.groups'/, 'entry Grup Kelas di registry menu guru');
+  assert.match(tHome, /m\.id === 'groups'/, 'badge unread Grup Kelas di beranda guru');
   assert.match(read('frontend/app/teacher/src/pages/GroupsPage.svelte'), /chooseAudience\('parent'\)/, 'pilih grup orang tua');
   assert.match(read('frontend/app/teacher/src/pages/GroupsPage.svelte'), /chooseAudience\('student'\)/, 'pilih grup siswa');
   // backend payment + chat + webhook + SSE
@@ -1436,7 +1437,8 @@ test('CBT / ujian daring + proctoring browser (plans/32): backend, proctor, guru
   const tRoutes = read('frontend/app/teacher/src/routes.ts');
   assert.match(tRoutes, /path: '\/exams', component: ExamsPage/, 'route exams teacher');
   assert.match(tRoutes, /path: '\/exams\/:id', component: ExamDetailPage/, 'route detail exams teacher');
-  assert.match(read('frontend/app/teacher/src/pages/HomePage.svelte'), /href="\/exams"/, 'menu ujian di beranda guru');
+  assert.match(read('frontend/app/teacher/src/lib/menus.ts'), /href: '\/exams'/, 'menu ujian di registry menu guru');
+  assert.match(read('frontend/app/teacher/src/pages/HomePage.svelte'), /homeMenus/, 'beranda guru merender menu dari registry');
   // Siswa: halaman + route + menu + proctoring UX
   const eExams = read('frontend/app/education/src/pages/ExamsPage.svelte');
   assert.match(eExams, /getMyExams/, 'daftar ujian siswa');
@@ -1495,4 +1497,151 @@ test('folder frontend tergrup (plans/34): path lama hilang, path baru ada', () =
   for (const glob of ['frontend/client', 'frontend/app/teacher', 'frontend/app/education', 'frontend/packages/*']) {
     assert.ok(ws.includes(glob), `workspace glob baru: ${glob}`);
   }
+});
+
+
+test('Objective: mobile toast native untuk sukses/error aksi + error penyimpanan file', () => {
+  const toast = read('frontend/packages/mobile-core/src/toast.svelte.ts');
+  assert.match(toast, /export const toastState = \$state/, 'state runes toast');
+  assert.match(toast, /export const toast = \{[\s\S]*?success\(/, 'helper toast.success');
+  assert.match(toast, /error\(title: string/, 'helper toast.error');
+  assert.match(toast, /actionLabel\?: string/, 'dukungan aksi retry/muat ulang');
+  assert.match(toast, /MAX_VISIBLE = 2/, 'batasi toast bertumpuk');
+  assert.match(toast, /DEFAULT_DURATION[\s\S]*?error: 4800/, 'error tampil lebih lama dari sukses');
+  // Timer bisa dijeda/dilanjutkan (hover/fokus) dan progress ikut berhenti.
+  assert.match(toast, /export function pauseToast\(id: string\)/, 'pauseToast');
+  assert.match(toast, /export function resumeToast\(id: string\)/, 'resumeToast');
+  assert.match(toast, /item\.paused = true/, 'tandai pause');
+  assert.match(toast, /remaining - \(Date\.now\(\) - started\)/, 'sisa waktu dihitung saat pause');
+  assert.match(toast, /pause: pauseToast[\s\S]*?resume: resumeToast/, 'API toast.pause/resume');
+  const host = read('frontend/packages/mobile-core/src/ui/organisms/MobileToastHost.svelte');
+  assert.match(host, /class="m-toast-host"/, 'host toast');
+  assert.match(host, /transition:fly=/, 'animasi masuk/keluar');
+  assert.match(host, /role=\{item\.kind === 'error' \? 'alert' : 'status'\}/, 'a11y role');
+  assert.match(host, /class="m-toast-progress-track"/, 'track progress bawah');
+  assert.match(host, /class="m-toast-progress"/, 'progress bar');
+  assert.match(host, /animation-duration:\{item\.duration\}ms/, 'durasi progress = timer');
+  assert.match(host, /onmouseenter=\{\(\) => pauseToast\(item\.id\)\}/, 'hover pause');
+  assert.match(host, /onmouseleave=\{\(\) => resumeToast\(item\.id\)\}/, 'hover leave resume');
+  assert.match(host, /onfocusin=\{\(\) => pauseToast\(item\.id\)\}/, 'focus pause');
+  assert.match(host, /m-toast-progress-paused/, 'class paused pada progress');
+  assert.match(host, /aria-label="Tutup notifikasi"/, 'tombol tutup berlabel');
+  const css = read('frontend/packages/mobile-core/src/styles/native.css');
+  assert.match(css, /\.m-toast-host \{[\s\S]*?bottom: calc\(env\(safe-area-inset-bottom, 0px\) \+ 88px\)/, 'posisi native di atas tab bar');
+  assert.match(css, /--edu-toast-bg: #ffffff;/, 'token light toast');
+  assert.match(css, /--edu-toast-bg: #2f2a40;/, 'token dark toast');
+  assert.match(css, /\.m-toast-progress-track \{[\s\S]*?height: 3px/, 'progress bar di bagian bawah');
+  assert.match(css, /\.m-toast-progress \{[\s\S]*?animation: m-toast-progress linear forwards/, 'animasi progress menyusut');
+  assert.match(css, /@keyframes m-toast-progress[\s\S]*?scaleX\(1\)[\s\S]*?scaleX\(0\)/, 'penuh → kosong');
+  assert.match(css, /\.m-toast-paused \.m-toast-progress,[\s\S]*?animation-play-state: paused/, 'progress berhenti saat pause/hover');
+  for (const app of ['education', 'teacher']) {
+    assert.match(read(`${APP_DIRS[app]}/src/App.svelte`), /<MobileToastHost \/>/, `${app}: host terpasang`);
+  }
+  // Aksi unggah/simpan memberi feedback toast (bukan banner inline), termasuk detail 503 storage.
+  const chatView = read('frontend/packages/mobile-core/src/ui/organisms/ChatRoomView.svelte');
+  assert.match(chatView, /toast\.error\(e instanceof ApiError \? e\.message/, 'chat upload error -> toast');
+  assert.match(chatView, /toast\.error\(failedText\)/, 'chat kirim gagal -> toast');
+  const profile = read('frontend/app/education/src/pages/ProfilePage.svelte');
+  assert.match(profile, /toast\.error\(e instanceof Error && e\.message/, 'profile upload error -> toast');
+  assert.match(profile, /toast\.success\('Foto profil diperbarui\.'\)/, 'profile sukses -> toast');
+  assert.match(read('frontend/app/education/src/pages/SettingsProfilePage.svelte'), /toast\.success\(t\('settings_profile\.saved'\)\)/, 'simpan profil sukses -> toast');
+  for (const f of ['frontend/app/teacher/src/pages/MaterialsPage.svelte', 'frontend/app/teacher/src/pages/VideosPage.svelte', 'frontend/app/teacher/src/pages/AssignmentsPage.svelte']) {
+    assert.match(read(f), /toast\.(success|error)\(/, `${f}: memakai toast`);
+  }
+});
+
+
+test('Objective: redesign beranda (scroll ringkas) + empty state ikon tengah + tanpa Pengumuman di Menu Anak', () => {
+  const css = read('frontend/packages/mobile-core/src/styles/native.css');
+  // EmptyState: ikon lingkaran di tengah, teks di bawahnya, ikon tengah horizontal.
+  assert.match(css, /\.empty-state \{[^}]*flex-direction: column;[^}]*align-items: center;[^}]*text-align: center;/, 'empty state vertikal & terpusat');
+  assert.match(css, /\.empty-state-icon \{[^}]*width: 54px;[^}]*height: 54px;[^}]*border-radius: 999px;/, 'ikon empty state bulat 54px');
+  assert.match(css, /\.empty-state-text \{[^}]*align-items: center;/, 'teks empty state rata tengah');
+  assert.match(css, /\.empty-state-compact \{[^}]*padding: 16px 14px;/, 'varian compact untuk kartu');
+  assert.match(css, /:root\[data-theme='dark'\] \.empty-state-icon \{/, 'ikon empty state menyesuaikan dark mode');
+
+  // Beranda ringkas: .dash tidak lagi memaksa min-height + padding box melebihi viewport.
+  assert.doesNotMatch(css, /\.dash \{[^}]*min-height: 100%;/, '.dash tidak memaksa tinggi ekstra (scroll kosong)');
+  assert.match(css, /\.dash-quick-4 \{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/, 'grid menu 4 kolom');
+  assert.match(css, /@media \(max-width: 340px\) \{\s*\.dash-quick-4 \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \}/, 'grid 4 kolom turun ke 3 kolom di layar sempit');
+  assert.match(css, /\.dash-exam-card \{/, 'kartu ujian ringkas');
+  assert.match(css, /\.dash-quick-badge \{/, 'badge unread di menu cepat');
+
+  const eduHome = read('frontend/app/education/src/pages/HomePage.svelte');
+  // Menu Anak (orang tua) tanpa Pengumuman (notifikasi sudah di header).
+  const parentStart = eduHome.indexOf("t('home.parent_menu')");
+  const parentChart = eduHome.indexOf("t('home.chart_section')", parentStart);
+  assert.ok(parentStart > 0 && parentChart > parentStart, 'blok Menu Anak ditemukan');
+  const parentBlock = eduHome.slice(parentStart, parentChart);
+  assert.match(parentBlock, /class="dash-quick dash-quick-4"/, 'Menu Anak memakai grid 4 kolom');
+  assert.doesNotMatch(parentBlock, /\/announcements/, 'Pengumuman dihapus dari Menu Anak');
+  assert.doesNotMatch(parentBlock, /home\.menu_announcements/, 'label Pengumuman tidak dipakai di Menu Anak');
+  assert.match(parentBlock, /href=\{chatHref\}/, 'Grup Kelas tetap ada di Menu Anak');
+
+  // Menu Belajar siswa: kartu ujian ringkas + grid 6 item, chart dipindah setelah menu.
+  assert.match(eduHome, /<h2 class="dash-section">\{t\('home\.student_menu'\)\}<\/h2>/, 'judul Menu Belajar');
+  assert.match(eduHome, /class="prevent-router dash-exam-card" href="\/exams"/, 'kartu Ujian CBT ringkas menuju /exams');
+  assert.ok(eduHome.indexOf("t('home.student_menu')") < eduHome.indexOf("t('home.chart_section')", eduHome.indexOf('{:else if student}')), 'chart setelah Menu Belajar');
+  for (const k of ['home.menu_assignments', 'home.menu_videos', 'home.menu_materials', 'home.menu_extracurriculars', 'home.menu_announcements', 'home.quick_groups']) {
+    assert.ok(eduHome.includes(k), `item menu siswa ${k}`);
+  }
+  assert.match(eduHome, /EmptyState compact title=\{t\('home\.chart_empty_title'\)\}/, 'empty chart siswa memakai varian compact');
+
+  for (const lang of ['id', 'en']) {
+    const dict = JSON.parse(read(`frontend/app/education/src/i18n/${lang}.json`));
+    assert.ok(dict['home.student_menu'], `kamus ${lang} punya home.student_menu`);
+  }
+
+  // Teacher: menu ikut ringkas 4 kolom dan empty chart compact (ikon tengah).
+  const teacherHome = read('frontend/app/teacher/src/pages/HomePage.svelte');
+  assert.match(teacherHome, /<nav class="dash-quick dash-quick-4" aria-label="Menu guru">/, 'menu guru grid 4 kolom');
+  assert.match(teacherHome, /EmptyState compact title=\{t\('home\.chart_empty_title'\)\}/, 'empty chart guru compact');
+});
+
+test('Menu guru: 7 menu + Lihat Semua di beranda, filter, halaman semua layanan per kategori', () => {
+  const home = read('frontend/app/teacher/src/pages/HomePage.svelte');
+  const menus = read('frontend/app/teacher/src/lib/menus.ts');
+  const services = read('frontend/app/teacher/src/pages/AllServicesPage.svelte');
+  const css = read('frontend/packages/mobile-core/src/styles/native.css');
+  const routes = read('frontend/app/teacher/src/routes.ts');
+
+  assert.match(menus, /MAX_HOME_MENUS = 7/, 'batas 7 menu beranda');
+  assert.match(home, /homeMenus/, 'beranda merender menu dari registry');
+  assert.match(home, /href="\/services"/, 'tile Lihat Semua menuju /services');
+  assert.match(home, /dash-section-action/, 'tombol filter di kanan label Menu Guru');
+  assert.match(home, /<Sheet\b/, 'sheet filter menu memakai komponen Sheet reusable');
+  assert.match(home, /loadHomeMenuIds\(\)/, 'pilihan menu dibaca dari penyimpanan');
+  assert.match(home, /saveHomeMenuIds\(/);
+  assert.match(routes, /path: '\/services', component: AllServicesPage/, 'route semua layanan');
+  assert.match(services, /MENU_CATEGORIES/, 'halaman semua layanan mengelompokkan per kategori');
+  assert.match(css, /\.dash-section-head \{/, 'header section dengan aksi');
+  assert.match(css, /\.menu-filter-row input:checked \+ \.menu-filter-check/);
+  for (const lang of ['id', 'en']) {
+    const dict = JSON.parse(read(`frontend/app/teacher/src/i18n/${lang}.json`));
+    for (const k of ['home.view_all', 'home.menu_filter', 'home.menu_filter_title', 'services.title', 'services.cat_pembelajaran', 'services.cat_penilaian', 'services.cat_komunikasi', 'services.cat_administrasi']) {
+      assert.ok(dict[k], `kamus ${lang} punya ${k}`);
+    }
+  }
+});
+
+test('Sheet reusable: dialog slide up/down, backdrop fade, Escape, fokus & scroll lock', () => {
+  const sheet = read('frontend/packages/mobile-core/src/ui/molecules/Sheet.svelte');
+  const css = read('frontend/packages/mobile-core/src/styles/native.css');
+  const home = read('frontend/app/teacher/src/pages/HomePage.svelte');
+
+  assert.match(sheet, /import \{ fade, fly \} from 'svelte\/transition'/, 'transisi Svelte');
+  assert.match(sheet, /transition:fly=\{\{ y: 360/, 'panel slide up/down via fly');
+  assert.match(sheet, /transition:fade=\{\{ duration: fadeMs/, 'backdrop fade');
+  assert.match(sheet, /role="dialog"/, 'role dialog');
+  assert.match(sheet, /aria-modal="true"/, 'aria-modal');
+  assert.match(sheet, /tabindex="-1"/, 'panel dapat difokus');
+  assert.match(sheet, /e\.key === 'Escape'/, 'Escape menutup sheet');
+  assert.match(sheet, /prefers-reduced-motion: reduce/, 'hormati prefers-reduced-motion');
+  assert.match(sheet, /body\.style\.overflow = 'hidden'/, 'scroll body dikunci');
+  assert.match(sheet, /prevFocus\?\.focus\?\.\(\)/, 'fokus kembali ke pemicu');
+  assert.match(sheet, /\{#snippet footer\(\)\}|footer\?/, 'slot footer');
+  assert.match(css, /\.edu-sheet-root \{/, 'css root sheet');
+  assert.match(css, /\.edu-sheet-panel \{/, 'css panel sheet');
+  assert.match(home, /import Sheet from '@edulink\/mobile-core\/ui\/molecules\/Sheet\.svelte'/);
+  assert.match(home, /closeLabel=\{t\('home\.menu_filter_close'\)\}/);
 });
