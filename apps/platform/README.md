@@ -1,9 +1,16 @@
 # Platform Service
 
-Go **Kratos** platform microservice (feature-driven) that owns the platform
-control-plane data: `users`, `staff`, `students`, `parents`, `tickets`, and
-`settings`, plus a `profile` feature, plus `schoolsettings` for school/class attendance geofence,
-config registry/overrides, voice consent, and consent overview.
+Go **Kratos** platform microservice (feature-driven) that owns platform
+identity/school data and the merged S4 School Admin **People + Operations**
+scope: `users`, `staff`, `students`, `parents`, `teachers`, guardian links,
+`activation_codes`, student imports/exports, `ppdb_applications`,
+`staff_attendances`, `teacher_leaves`, `extracurriculars`, and `staff_tasks`,
+plus `tickets`, `settings`, `profile`, and `schoolsettings` (schools/classes,
+config registry/overrides, attendance geofence, voice consent, consent
+overview).
+
+Finance (`bill_types`, `student_bills`, `payments`, Midtrans webhook) is **not**
+part of this service; it remains in `apps/finance`.
 
 The service owns its own PostgreSQL database (`edulink_platform`), communicates
 internally over gRPC, and exposes the same protobuf contract over HTTP/JSON
@@ -22,6 +29,11 @@ internally over gRPC, and exposes the same protobuf contract over HTTP/JSON
 | `settings` | `settings` | typed key/value config (`json`, `int`, `bool`, `text`, `string`, `float`), module grouping (default `core`), nullable `value` for keys seeded before being filled, key regex `^[a-z][a-z0-9_.-]*$`, localized `description` map, JSON value validated against `type` when set |
 | `profile` | joins `users` + relations | `GET/PATCH/PUT /me` returns the current user with linked staff/student/parent; updates are patch-style (empty field leaves the value unchanged) |
 | `schoolsettings` | `school`, `class`, `cfg_reg`, `cfg_ovr`, `consent` | Schools/classes, config registry (72 seeded keys) + org/school overrides with type/range coercion, school & class attendance geofence, voice consent policy status/record, consent overview with active policies/per-school status, generic consent record; JWT `org` + `schools` scope and role permissions (`owner`/`admin`/`principal`/`superadmin`) |
+| `teachers` | `teachers` | 1:1 with `users` (`user_id` unique), NIP unique when set, active flag, list/search/pagination, lookup by user |
+| `guardians` | `student_guardians` | Student ↔ guardian (parent) link/unlink, link listing by student/guardian, `my-children` for the authenticated parent |
+| `activation` | `activation_codes` | Issue single-use activation codes (`EDU-XXXX-XXXX`, role `student`/`parent`, optional student/guardian link, expiry), list/filter, activate/mark used, revoke |
+| `studentimports` | `students` | CSV template, preview (validation/duplicates/existing NIS), confirm (creates placeholder users + student profiles), CSV export |
+| `operations` | `ppdb_applications`, `staff_attendances`, `teacher_leaves`, `extracurriculars`, `staff_tasks` | PPDB submit/list/get/status/convert, staff attendance check-in/out upsert, teacher leave request + status, extracurriculars, staff tasks (+ `my-tasks`) |
 
 All timestamps are UTC and all user-facing error messages are in Indonesian.
 
@@ -43,6 +55,11 @@ apps/platform/
 │   │   ├── tickets/
 │   │   ├── settings/
 │   │   ├── schoolsettings/                # biz / data (memory + postgres) / service
+│   │   ├── teachers/                      # School Admin (People) HTTP/JSON
+│   │   ├── guardians/                     # guardian links + my-children
+│   │   ├── activation/                    # activation codes
+│   │   ├── studentimports/                # CSV preview/confirm/export
+│   │   ├── operations/                    # PPDB, staff attendance, leaves, extracurriculars, tasks
 │   │   └── profile/
 │   ├── server/                            # Kratos HTTP/gRPC servers + auth filter/interceptor
 │   └── shared/                            # apperr, authctx, grpcx, httpx, pagination,
@@ -50,6 +67,7 @@ apps/platform/
 ├── migrations/0001_init.sql               # six tables, enum, constraints, indexes
 ├── migrations/0002_settings_module.sql    # settings.module + nullable value
 ├── migrations/0003_school_settings.sql    # school settings tables + 72 config registry keys
+├── migrations/0004_school_admin.sql       # merged School Admin people/operations tables
 ├── scripts/seed_dev.sql                   # dev-only fixtures
 ├── scripts/seed_settings.sql              # default core school settings keys (NULL values)
 ├── tests/
@@ -91,6 +109,15 @@ and enums use protobuf enum names (for example `TICKET_STATUS_OPEN`,
 | Settings | `POST/GET /settings`, `GET/PUT/DELETE /settings/{key}` | `SettingService` |
 | School settings | `POST/GET /schools`, `GET /schools/{id}`, `POST/GET /classes`, `GET /classes/{id}`, `GET /classes?school_id=`, `GET/PUT /school-settings/config[/{key}]`, `GET/PUT /school-settings/geofence/{school_id}`, `PUT /school-settings/classes/{class_id}/geofence`, `GET/POST /school-settings/voice-consent/{school_id}`, `GET /school-settings/consent-overview`, `POST /school-settings/consents` | HTTP/JSON only |
 | Profile | `GET/PATCH/PUT /me`, aliases under `/profile/me` | `ProfileService` (`GetMe`, `UpdateProfile`) |
+| Teachers | `POST/GET /teachers`, `GET /teachers/by-user/{user_id}`, `GET/PUT/DELETE /teachers/{id}` | HTTP/JSON only |
+| Guardian links | `POST/GET /students/{student_id}/guardians`, `DELETE /students/{student_id}/guardians/{guardian_id}`, `GET /guardians/{guardian_id}/students`, `GET /my-children` | HTTP/JSON only |
+| Activation codes | `POST/GET /activation-codes`, `POST /activation-codes/activate`, `DELETE /activation-codes/{id}` | HTTP/JSON only |
+| Student imports | `GET /student-imports/template`, `POST /student-imports/preview`, `POST /student-imports/confirm`, `GET /student-imports/export` | HTTP/JSON only |
+| PPDB | `POST/GET /ppdb/applications`, `GET /ppdb/applications/{id}`, `PATCH /ppdb/applications/{id}/status`, `POST /ppdb/applications/{id}/convert` | HTTP/JSON only |
+| Staff attendance | `POST/GET /staff-attendances` | HTTP/JSON only |
+| Teacher leaves | `POST/GET /teacher-leaves`, `PATCH /teacher-leaves/{id}/status` | HTTP/JSON only |
+| Extracurriculars | `POST/GET /extracurriculars` | HTTP/JSON only |
+| Staff tasks | `POST/GET /staff-tasks`, `GET /my-tasks`, `PATCH /staff-tasks/{id}/status`, `DELETE /staff-tasks/{id}` | HTTP/JSON only |
 
 School settings consume JWT `org`/`organization_id` and `schools`/`accessible_schools` claims.
 Create school/class requires `org.school.create`/`school.config.update`; principals

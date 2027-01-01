@@ -3,6 +3,7 @@
 package httpx
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -69,6 +70,34 @@ func WriteProto(ctx khttp.Context, httpStatus int, msg proto.Message) error {
 	}
 	ctx.Response().Header().Set("Content-Type", "application/json; charset=utf-8")
 	ctx.Response().WriteHeader(httpStatus)
+	_, err = ctx.Response().Write(body)
+	return err
+}
+
+// DecodeJSON reads a bounded JSON request body into out.
+func DecodeJSON(r *http.Request, out any) error {
+	if r == nil || r.Body == nil {
+		return apperr.Validation("body JSON wajib diisi")
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, maxBodyBytes+1))
+	dec.UseNumber()
+	if err := dec.Decode(out); err != nil {
+		if errors.Is(err, io.EOF) {
+			return apperr.Validation("body JSON wajib diisi")
+		}
+		return apperr.Validation("body JSON tidak valid")
+	}
+	return nil
+}
+
+// WriteJSON writes payload as a JSON response with the given HTTP status.
+func WriteJSON(ctx khttp.Context, status int, payload any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return apperr.Internal("")
+	}
+	ctx.Response().Header().Set("Content-Type", "application/json; charset=utf-8")
+	ctx.Response().WriteHeader(status)
 	_, err = ctx.Response().Write(body)
 	return err
 }

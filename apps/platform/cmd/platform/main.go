@@ -12,6 +12,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/edulink/platform/internal/conf"
+	activationbiz "github.com/edulink/platform/internal/feature/activation/biz"
+	activationdata "github.com/edulink/platform/internal/feature/activation/data"
+	activationservice "github.com/edulink/platform/internal/feature/activation/service"
+	guardiansbiz "github.com/edulink/platform/internal/feature/guardians/biz"
+	guardiansdata "github.com/edulink/platform/internal/feature/guardians/data"
+	guardiansservice "github.com/edulink/platform/internal/feature/guardians/service"
+	operationsbiz "github.com/edulink/platform/internal/feature/operations/biz"
+	operationsdata "github.com/edulink/platform/internal/feature/operations/data"
+	operationsservice "github.com/edulink/platform/internal/feature/operations/service"
 	parentsbiz "github.com/edulink/platform/internal/feature/parents/biz"
 	parentsdata "github.com/edulink/platform/internal/feature/parents/data"
 	parentsservice "github.com/edulink/platform/internal/feature/parents/service"
@@ -26,9 +35,14 @@ import (
 	staffbiz "github.com/edulink/platform/internal/feature/staff/biz"
 	staffdata "github.com/edulink/platform/internal/feature/staff/data"
 	staffservice "github.com/edulink/platform/internal/feature/staff/service"
+	studentimportsbiz "github.com/edulink/platform/internal/feature/studentimports/biz"
+	studentimportsservice "github.com/edulink/platform/internal/feature/studentimports/service"
 	studentsbiz "github.com/edulink/platform/internal/feature/students/biz"
 	studentsdata "github.com/edulink/platform/internal/feature/students/data"
 	studentsservice "github.com/edulink/platform/internal/feature/students/service"
+	teachersbiz "github.com/edulink/platform/internal/feature/teachers/biz"
+	teachersdata "github.com/edulink/platform/internal/feature/teachers/data"
+	teachersservice "github.com/edulink/platform/internal/feature/teachers/service"
 	ticketsbiz "github.com/edulink/platform/internal/feature/tickets/biz"
 	ticketsdata "github.com/edulink/platform/internal/feature/tickets/data"
 	ticketsservice "github.com/edulink/platform/internal/feature/tickets/service"
@@ -73,14 +87,18 @@ func main() {
 	}
 
 	var (
-		usersRepo    usersbiz.Repository
-		staffRepo    staffbiz.Repository
-		studentsRepo studentsbiz.Repository
-		parentsRepo  parentsbiz.Repository
-		ticketsRepo  ticketsbiz.Repository
-		settingsRepo settingsbiz.Repository
-		schoolsRepo  schoolsettingsbiz.Repository
-		closeRepo    func()
+		usersRepo      usersbiz.Repository
+		staffRepo      staffbiz.Repository
+		studentsRepo   studentsbiz.Repository
+		parentsRepo    parentsbiz.Repository
+		ticketsRepo    ticketsbiz.Repository
+		settingsRepo   settingsbiz.Repository
+		schoolsRepo    schoolsettingsbiz.Repository
+		guardiansRepo  guardiansbiz.Repository
+		teachersRepo   teachersbiz.Repository
+		activationRepo activationbiz.Repository
+		operationsRepo operationsbiz.Repository
+		closeRepo      func()
 	)
 	initCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -101,6 +119,10 @@ func main() {
 		ticketsRepo = ticketsdata.NewPostgresRepository(pool)
 		settingsRepo = settingsdata.NewPostgresRepository(pool)
 		schoolsRepo = schoolsettingsdata.NewPostgresRepository(pool)
+		guardiansRepo = guardiansdata.NewPostgresRepository(pool)
+		teachersRepo = teachersdata.NewPostgresRepository(pool)
+		activationRepo = activationdata.NewPostgresRepository(pool)
+		operationsRepo = operationsdata.NewPostgresRepository(pool)
 		closeRepo = pool.Close
 	default:
 		usersRepo = usersdata.NewMemoryRepository()
@@ -110,6 +132,10 @@ func main() {
 		ticketsRepo = ticketsdata.NewMemoryRepository()
 		settingsRepo = settingsdata.NewMemoryRepository()
 		schoolsRepo = schoolsettingsdata.NewMemoryRepository()
+		guardiansRepo = guardiansdata.NewMemoryRepository()
+		teachersRepo = teachersdata.NewMemoryRepository()
+		activationRepo = activationdata.NewMemoryRepository()
+		operationsRepo = operationsdata.NewMemoryRepository()
 		closeRepo = func() {}
 		log.Warn("PLATFORM_DB_STORE=memory: using in-memory repositories; do not use in production")
 	}
@@ -123,6 +149,11 @@ func main() {
 	settingsUC := settingsbiz.NewUsecase(settingsRepo)
 	schoolSettingsUC := schoolsettingsbiz.NewUsecase(schoolsRepo)
 	profileUC := profilebiz.NewUsecase(usersUC, staffUC, studentsUC, parentsUC)
+	guardiansUC := guardiansbiz.NewUsecase(guardiansRepo, studentsUC, parentsUC)
+	teachersUC := teachersbiz.NewUsecase(teachersRepo, usersUC)
+	activationUC := activationbiz.NewUsecase(activationRepo, studentsUC, parentsUC)
+	studentImportsUC := studentimportsbiz.NewUsecase(studentsRepo, usersUC)
+	operationsUC := operationsbiz.NewUsecase(operationsRepo, usersUC, studentsUC)
 
 	usersSvc := usersservice.New(usersUC, logger)
 	staffSvc := staffservice.New(staffUC, logger)
@@ -132,6 +163,11 @@ func main() {
 	settingsSvc := settingsservice.New(settingsUC, logger)
 	schoolSettingsSvc := schoolsettingsservice.New(schoolSettingsUC, logger)
 	profileSvc := profileservice.New(profileUC, logger)
+	guardiansSvc := guardiansservice.New(guardiansUC, logger)
+	teachersSvc := teachersservice.New(teachersUC, logger)
+	activationSvc := activationservice.New(activationUC, logger)
+	studentImportsSvc := studentimportsservice.New(studentImportsUC, logger)
+	operationsSvc := operationsservice.New(operationsUC, logger)
 
 	registerHTTP := func(r *khttp.Router) {
 		usersSvc.RegisterHTTP(r)
@@ -142,6 +178,11 @@ func main() {
 		settingsSvc.RegisterHTTP(r)
 		schoolSettingsSvc.RegisterHTTP(r)
 		profileSvc.RegisterHTTP(r)
+		guardiansSvc.RegisterHTTP(r)
+		teachersSvc.RegisterHTTP(r)
+		activationSvc.RegisterHTTP(r)
+		studentImportsSvc.RegisterHTTP(r)
+		operationsSvc.RegisterHTTP(r)
 	}
 	registerGRPC := func(s *kgrpc.Server) {
 		usersSvc.RegisterGRPC(s)

@@ -30,6 +30,15 @@ import (
 
 	platformv1 "github.com/edulink/platform/gen/platform/v1"
 	"github.com/edulink/platform/internal/conf"
+	activationbiz "github.com/edulink/platform/internal/feature/activation/biz"
+	activationdata "github.com/edulink/platform/internal/feature/activation/data"
+	activationservice "github.com/edulink/platform/internal/feature/activation/service"
+	guardiansbiz "github.com/edulink/platform/internal/feature/guardians/biz"
+	guardiansdata "github.com/edulink/platform/internal/feature/guardians/data"
+	guardiansservice "github.com/edulink/platform/internal/feature/guardians/service"
+	operationsbiz "github.com/edulink/platform/internal/feature/operations/biz"
+	operationsdata "github.com/edulink/platform/internal/feature/operations/data"
+	operationsservice "github.com/edulink/platform/internal/feature/operations/service"
 	parentsbiz "github.com/edulink/platform/internal/feature/parents/biz"
 	parentsdata "github.com/edulink/platform/internal/feature/parents/data"
 	parentsservice "github.com/edulink/platform/internal/feature/parents/service"
@@ -44,9 +53,14 @@ import (
 	staffbiz "github.com/edulink/platform/internal/feature/staff/biz"
 	staffdata "github.com/edulink/platform/internal/feature/staff/data"
 	staffservice "github.com/edulink/platform/internal/feature/staff/service"
+	studentimportsbiz "github.com/edulink/platform/internal/feature/studentimports/biz"
+	studentimportsservice "github.com/edulink/platform/internal/feature/studentimports/service"
 	studentsbiz "github.com/edulink/platform/internal/feature/students/biz"
 	studentsdata "github.com/edulink/platform/internal/feature/students/data"
 	studentsservice "github.com/edulink/platform/internal/feature/students/service"
+	teachersbiz "github.com/edulink/platform/internal/feature/teachers/biz"
+	teachersdata "github.com/edulink/platform/internal/feature/teachers/data"
+	teachersservice "github.com/edulink/platform/internal/feature/teachers/service"
 	ticketsbiz "github.com/edulink/platform/internal/feature/tickets/biz"
 	ticketsdata "github.com/edulink/platform/internal/feature/tickets/data"
 	ticketsservice "github.com/edulink/platform/internal/feature/tickets/service"
@@ -126,7 +140,9 @@ func newE2EStack(t *testing.T) *e2eStack {
 		t.Fatalf("apply migration: %v", err)
 	}
 	conn.Release()
-	if _, err := pool.Exec(ctx, `TRUNCATE consent, cfg_ovr, class, school, tickets, settings, parents, students, staff, users CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE student_guardians, teachers, activation_codes, ppdb_applications,
+		staff_attendances, teacher_leaves, extracurriculars, staff_tasks,
+		consent, cfg_ovr, class, school, tickets, settings, parents, students, staff, users CASCADE`); err != nil {
 		pool.Close()
 		t.Fatalf("truncate tables: %v", err)
 	}
@@ -152,6 +168,10 @@ func newE2EStack(t *testing.T) *e2eStack {
 	ticketsRepo := ticketsdata.NewPostgresRepository(pool)
 	settingsRepo := settingsdata.NewPostgresRepository(pool)
 	schoolsRepo := schoolsettingsdata.NewPostgresRepository(pool)
+	guardiansRepo := guardiansdata.NewPostgresRepository(pool)
+	teachersRepo := teachersdata.NewPostgresRepository(pool)
+	activationRepo := activationdata.NewPostgresRepository(pool)
+	operationsRepo := operationsdata.NewPostgresRepository(pool)
 
 	usersUC := usersbiz.NewUsecase(usersRepo)
 	staffUC := staffbiz.NewUsecase(staffRepo, usersUC)
@@ -161,6 +181,11 @@ func newE2EStack(t *testing.T) *e2eStack {
 	settingsUC := settingsbiz.NewUsecase(settingsRepo)
 	schoolSettingsUC := schoolsettingsbiz.NewUsecase(schoolsRepo)
 	profileUC := profilebiz.NewUsecase(usersUC, staffUC, studentsUC, parentsUC)
+	guardiansUC := guardiansbiz.NewUsecase(guardiansRepo, studentsUC, parentsUC)
+	teachersUC := teachersbiz.NewUsecase(teachersRepo, usersUC)
+	activationUC := activationbiz.NewUsecase(activationRepo, studentsUC, parentsUC)
+	studentImportsUC := studentimportsbiz.NewUsecase(studentsRepo, usersUC)
+	operationsUC := operationsbiz.NewUsecase(operationsRepo, usersUC, studentsUC)
 
 	usersSvc := usersservice.New(usersUC, logger)
 	staffSvc := staffservice.New(staffUC, logger)
@@ -170,6 +195,11 @@ func newE2EStack(t *testing.T) *e2eStack {
 	settingsSvc := settingsservice.New(settingsUC, logger)
 	schoolSettingsSvc := schoolsettingsservice.New(schoolSettingsUC, logger)
 	profileSvc := profileservice.New(profileUC, logger)
+	guardiansSvc := guardiansservice.New(guardiansUC, logger)
+	teachersSvc := teachersservice.New(teachersUC, logger)
+	activationSvc := activationservice.New(activationUC, logger)
+	studentImportsSvc := studentimportsservice.New(studentImportsUC, logger)
+	operationsSvc := operationsservice.New(operationsUC, logger)
 
 	registerHTTP := func(r *khttp.Router) {
 		usersSvc.RegisterHTTP(r)
@@ -180,6 +210,11 @@ func newE2EStack(t *testing.T) *e2eStack {
 		settingsSvc.RegisterHTTP(r)
 		schoolSettingsSvc.RegisterHTTP(r)
 		profileSvc.RegisterHTTP(r)
+		guardiansSvc.RegisterHTTP(r)
+		teachersSvc.RegisterHTTP(r)
+		activationSvc.RegisterHTTP(r)
+		studentImportsSvc.RegisterHTTP(r)
+		operationsSvc.RegisterHTTP(r)
 	}
 	registerGRPC := func(s *kgrpc.Server) {
 		usersSvc.RegisterGRPC(s)

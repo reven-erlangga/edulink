@@ -60,8 +60,9 @@ services:
       - ./migrations/0001_init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
       - ./migrations/0002_settings_module.sql:/docker-entrypoint-initdb.d/02_settings_module.sql:ro
       - ./migrations/0003_school_settings.sql:/docker-entrypoint-initdb.d/03_school_settings.sql:ro
-      - ./scripts/seed_dev.sql:/docker-entrypoint-initdb.d/04_seed_dev.sql:ro
-      - ./scripts/seed_settings.sql:/docker-entrypoint-initdb.d/05_seed_settings.sql:ro
+      - ./migrations/0004_school_admin.sql:/docker-entrypoint-initdb.d/04_school_admin.sql:ro
+      - ./scripts/seed_dev.sql:/docker-entrypoint-initdb.d/05_seed_dev.sql:ro
+      - ./scripts/seed_settings.sql:/docker-entrypoint-initdb.d/06_seed_settings.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U platform -d edulink_platform"]
       interval: 5s

@@ -101,9 +101,9 @@ services:
     consumes:
       - identity.permission_check
       - identity.config
-      - school_admin.student_lookup
-      - school_admin.teacher_lookup
-    depends_on: [S1, S4]
+      - platform.student_lookup
+      - platform.teacher_lookup
+    depends_on: [S1, S6]
 
   - id: S3
     name: attendance_cbt
@@ -137,50 +137,9 @@ services:
     consumes:
       - identity.permission_check
       - identity.config
-      - school_admin.student_lookup
+      - platform.student_lookup
       - academic.class_lookup
-    depends_on: [S1, S2, S4, S5]
-
-  - id: S4
-    name: school_admin
-    display_name: School Admin
-    type: domain
-    responsibilities:
-      - students, guardians, teachers
-      - activation codes and imports
-      - PPDB admissions
-      - staff attendance, leaves, extracurriculars, tasks
-      - bills, payments, payment gateway webhooks
-    owns_data:
-      - students
-      - guardians
-      - student_guardians
-      - teachers
-      - activation_codes
-      - student_import_jobs
-      - ppdb_applications
-      - staff_attendance
-      - teacher_leaves
-      - extracurriculars
-      - staff_tasks
-      - bill_types
-      - student_bills
-      - bulk_bill_runs
-      - payments
-      - payment_gateway_credentials
-      - payment_gateway_transactions
-    source_modules:
-      - backend/app/features/people
-      - backend/app/features/operations
-      - backend/app/features/finance
-      - backend/app/domains/tenant/services/finance.py
-      - backend/app/domains/tenant/services/import_engine.py
-      - payment webhook in backend/app/main.py
-    consumes:
-      - identity.permission_check
-      - identity.config
-      - academic.class_lookup
-    depends_on: [S1, S2, S5]
+    depends_on: [S1, S2, S5, S6]
 
   - id: S5
     name: communication
@@ -226,8 +185,12 @@ services:
 
   - id: S6
     name: platform
-    display_name: Platform
+    display_name: Platform & School Admin
     type: domain
+    implementation:
+      language: Go
+      framework: Kratos
+      database: PostgreSQL
     responsibilities:
       - platform admin authentication and permissions
       - /admin/graphql
@@ -235,6 +198,10 @@ services:
       - tenant provisioning and activation
       - platform billing gates and subscriptions
       - platform audit and support operations
+      - users, staff, students, parents, and school profiles (S4 People merged here)
+      - activation codes, student imports/exports, guardian links
+      - PPDB admissions, staff attendance, teacher leaves, extracurriculars, staff tasks
+      - school/class settings, attendance geofence, consent (S1 school settings merged here)
     owns_data:
       - edulink_platform database
       - platform_users
@@ -248,13 +215,36 @@ services:
       - school_invitations
       - support tickets and messages
       - portal_settings
+      - students
+      - guardians
+      - student_guardians
+      - teachers
+      - activation_codes
+      - student_import_jobs
+      - ppdb_applications
+      - staff_attendance
+      - teacher_leaves
+      - extracurriculars
+      - staff_tasks
+      - school
+      - class
+      - cfg_reg
+      - cfg_ovr
+      - consent
     source_modules:
       - backend/app/api/graphql/platform.py
       - backend/app/domains/platform
       - migrations/platform
+      - backend/app/features/people
+      - backend/app/features/operations
+      - backend/app/domains/tenant/services/import_engine.py
+      - backend/app/features/school_settings
+      - apps/platform
     consumes:
       - identity_core.organization_onboard
       - identity_core.cache_invalidate
+      - identity.permission_check
+      - identity.config
     depends_on: [S1]
 
   - id: G0
@@ -277,4 +267,4 @@ services:
       - all domain service schemas
       - identity_core.auth_verification
       - platform.tenant_resolution
-    depends_on: [S1, S2, S3, S4, S5, S6]
+    depends_on: [S1, S2, S3, S5, S6]
