@@ -9,8 +9,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/edulink/platform/internal/shared/apperr"
@@ -23,11 +25,13 @@ type contextKey struct{}
 type Identity struct {
 	UserID         string
 	Email          string
+	Name           string
 	OrganizationID string
 	Tenant         string
 	Role           string
 	Roles          []string
 	Schools        []string
+	Classes        []string
 }
 
 // WithIdentity stores the authenticated identity in a request context.
@@ -43,19 +47,29 @@ func FromContext(ctx context.Context) (Identity, bool) {
 
 // Config controls JWT verification.
 type Config struct {
-	Secret   string
-	Issuer   string
-	Audience string
-	Leeway   time.Duration
+	Secret                    string
+	Issuer                    string
+	Audience                  string
+	Leeway                    time.Duration
+	IntrospectionURL          string
+	IntrospectionClientID     string
+	IntrospectionClientSecret string
+	IntrospectionTimeout      time.Duration
 }
 
 // Verifier verifies HS256 JWT access tokens.
 type Verifier struct {
-	secret   []byte
-	issuer   string
-	audience string
-	leeway   time.Duration
-	now      func() time.Time
+	secret            []byte
+	issuer            string
+	audience          string
+	leeway            time.Duration
+	now               func() time.Time
+	introURL          string
+	introClientID     string
+	introClientSecret string
+	httpClient        *http.Client
+	cacheMu           sync.Mutex
+	cache             map[string]introspectionCacheEntry
 }
 
 // NewVerifier builds a verifier from configuration.
@@ -67,12 +81,25 @@ func NewVerifier(cfg Config) (*Verifier, error) {
 	if leeway < 0 {
 		leeway = 0
 	}
+	introURL := strings.TrimSpace(cfg.IntrospectionURL)
+	if introURL != "" && !(strings.HasPrefix(introURL, "http://") || strings.HasPrefix(introURL, "https://")) {
+		return nil, errors.New("auth.introspection_url must start with http:// or https://")
+	}
+	timeout := cfg.IntrospectionTimeout
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
 	return &Verifier{
-		secret:   []byte(cfg.Secret),
-		issuer:   strings.TrimSpace(cfg.Issuer),
-		audience: strings.TrimSpace(cfg.Audience),
-		leeway:   leeway,
-		now:      time.Now,
+		secret:            []byte(cfg.Secret),
+		issuer:            strings.TrimSpace(cfg.Issuer),
+		audience:          strings.TrimSpace(cfg.Audience),
+		leeway:            leeway,
+		now:               time.Now,
+		introURL:          introURL,
+		introClientID:     strings.TrimSpace(cfg.IntrospectionClientID),
+		introClientSecret: strings.TrimSpace(cfg.IntrospectionClientSecret),
+		httpClient:        &http.Client{Timeout: timeout},
+		cache:             map[string]introspectionCacheEntry{},
 	}, nil
 }
 
@@ -99,6 +126,9 @@ func ParseBearer(header string) (string, error) {
 
 // Verify validates token signature, claims, and expiry, returning the identity.
 func (v *Verifier) Verify(token string) (Identity, error) {
+	if v.introURL != "" && !looksLikeHS256(token) {
+		return v.verifyIntrospection(token)
+	}
 	invalid := apperr.Unauthorized("token autentikasi tidak valid atau kedaluwarsa")
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
@@ -171,6 +201,7 @@ func (v *Verifier) Verify(token string) (Identity, error) {
 		Role:           role,
 		Roles:          roles,
 		Schools:        schools,
+		Classes:        claimList(claims, "classes", "class_ids", "taught_classes", "homeroom_classes"),
 	}, nil
 }
 

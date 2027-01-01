@@ -30,11 +30,13 @@ services:
       ACCESS_JWT_SECRET: "${ACCESS_JWT_SECRET:-dev-only-access-jwt-secret-change-me}"
       ACCESS_JWT_ISSUER: "${ACCESS_JWT_ISSUER:-edulink}"
       ACCESS_JWT_AUDIENCE: "${ACCESS_JWT_AUDIENCE:-}"
-      ACCESS_HYDRA_INTROSPECTION_URL: "${ACCESS_HYDRA_INTROSPECTION_URL:-http://hydra:4445/admin/oauth2/introspect}"
+      ACCESS_HYDRA_INTROSPECTION_URL: "${ACCESS_HYDRA_INTROSPECTION_URL:-http://auth:8102/api/v1/auth/introspect}"
       ACCESS_HYDRA_CLIENT_ID: "${ACCESS_HYDRA_CLIENT_ID:-edulink-access}"
       ACCESS_HYDRA_CLIENT_SECRET: "${ACCESS_HYDRA_CLIENT_SECRET:-dev-only-hydra-access-secret}"
       ACCESS_HYDRA_ISSUER: "${HYDRA_ISSUER:-http://localhost:4444/}"
       ACCESS_HYDRA_AUDIENCE: "${ACCESS_HYDRA_AUDIENCE:-}"
+      ACCESS_AUTH_SYNC_URL: "${ACCESS_AUTH_SYNC_URL:-http://auth:8102/api/v1/auth/internal/roles/sync}"
+      ACCESS_AUTH_SYNC_SECRET: "${ACCESS_AUTH_SYNC_SECRET:-dev-only-auth-internal-secret-change-me}"
       DOPBASE_SERVER: http://dopbase.local:8840
       DOPBASE_ENV: access/development
       DOPBASE_TOKEN: "${DOPBASE_ACCESS_TOKEN:-${DOPBASE_AUTH_TOKEN:-}}"

@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     hydra_issuer: str = "http://localhost:4444/"
     # Hydra v26: introspection hanya di Admin API (port internal 4445)
     hydra_introspection_url: str = "http://localhost:4445/admin/oauth2/introspect"
+    # Normalized introspection endpoint on apps/auth. When set it takes
+    # precedence over direct Hydra introspection and returns flat claims.
+    auth_introspect_url: str = ""
     hydra_client_id: str = ""
     hydra_client_secret: str = ""
     hydra_audience: str = "https://api.edulink.id"

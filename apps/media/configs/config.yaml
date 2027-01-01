@@ -13,6 +13,12 @@ auth:
   jwt_issuer: "edulink"
   jwt_audience: ""
   jwt_leeway_seconds: 0
+  # Normalized token introspection contract (POST /api/v1/auth/introspect).
+  # Empty disables introspection (legacy HS256 only).
+  introspection_url: ""
+  introspection_client_id: ""
+  introspection_client_secret: ""
+  introspection_timeout: 3
 
 gateways:
   # Academic owns classes/rosters/attendance; platform owns school settings.

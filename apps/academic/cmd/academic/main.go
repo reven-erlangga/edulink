@@ -54,10 +54,14 @@ func main() {
 	)
 
 	verifier, err := authctx.NewVerifier(authctx.Config{
-		Secret:   cfg.Auth.JWTSecret,
-		Issuer:   cfg.Auth.JWTIssuer,
-		Audience: cfg.Auth.JWTAudience,
-		Leeway:   cfg.Auth.JWTLeeway.Duration,
+		Secret:                    cfg.Auth.JWTSecret,
+		Issuer:                    cfg.Auth.JWTIssuer,
+		Audience:                  cfg.Auth.JWTAudience,
+		Leeway:                    cfg.Auth.JWTLeeway.Duration,
+		IntrospectionURL:          cfg.Auth.IntrospectionURL,
+		IntrospectionClientID:     cfg.Auth.IntrospectionClientID,
+		IntrospectionClientSecret: cfg.Auth.IntrospectionClientSecret,
+		IntrospectionTimeout:      cfg.Auth.IntrospectionTimeout.Duration,
 	})
 	if err != nil {
 		log.Fatalf("init auth verifier: %v", err)

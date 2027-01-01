@@ -18,6 +18,10 @@ public class FinanceProperties {
         private String issuer = "edulink";
         private String audience = "";
         private long leewaySeconds = 0;
+        private String introspectionUrl = "";
+        private String introspectionClientId = "";
+        private String introspectionClientSecret = "";
+        private int introspectionTimeoutSeconds = 3;
 
         public String getSecret() { return secret; }
         public void setSecret(String secret) { this.secret = secret; }
@@ -27,6 +31,14 @@ public class FinanceProperties {
         public void setAudience(String audience) { this.audience = audience; }
         public long getLeewaySeconds() { return leewaySeconds; }
         public void setLeewaySeconds(long leewaySeconds) { this.leewaySeconds = leewaySeconds; }
+        public String getIntrospectionUrl() { return introspectionUrl; }
+        public void setIntrospectionUrl(String introspectionUrl) { this.introspectionUrl = introspectionUrl; }
+        public String getIntrospectionClientId() { return introspectionClientId; }
+        public void setIntrospectionClientId(String introspectionClientId) { this.introspectionClientId = introspectionClientId; }
+        public String getIntrospectionClientSecret() { return introspectionClientSecret; }
+        public void setIntrospectionClientSecret(String introspectionClientSecret) { this.introspectionClientSecret = introspectionClientSecret; }
+        public int getIntrospectionTimeoutSeconds() { return introspectionTimeoutSeconds; }
+        public void setIntrospectionTimeoutSeconds(int introspectionTimeoutSeconds) { this.introspectionTimeoutSeconds = introspectionTimeoutSeconds; }
     }
 
     public static class Midtrans {

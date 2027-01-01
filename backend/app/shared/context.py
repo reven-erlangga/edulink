@@ -50,7 +50,9 @@ class TenantContext(BaseContext):
         user_id: uuid.UUID
         org_id: uuid.UUID | None = None
         tenant_claim: str | None = None
-        if _settings().hydra_enabled and not hydra_auth.looks_like_legacy_jwt(token):
+        # Dual-mode: legacy HS256 (iss=edulink) stays accepted during
+        # migration; every other token is verified via auth/Hydra introspection.
+        if not hydra_auth.looks_like_legacy_jwt(token):
             claims = hydra_auth.verify_hydra_token(token)
             user_id = uuid.UUID(str(claims["sub"]))
             tenant_claim = claims.get("tenant")

@@ -23,15 +23,15 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 }
 
 const userColumns = `id::text, email, full_name, COALESCE(phone,''), COALESCE(photo_url,''),
-	COALESCE(password_hash,''), roles, is_active, last_login_at, created_at, updated_at`
+	is_active, last_login_at, created_at, updated_at`
 
 func (r *PostgresRepository) Create(ctx context.Context, user *biz.User) error {
 	const query = `
-		INSERT INTO users (id, email, full_name, phone, photo_url, password_hash, roles, is_active, last_login_at, created_at, updated_at)
-		VALUES ($1::uuid, $2, $3, NULLIF($4,''), NULLIF($5,''), NULLIF($6,''), $7, $8, $9, $10, $11)`
+		INSERT INTO users (id, email, full_name, phone, photo_url, is_active, last_login_at, created_at, updated_at)
+		VALUES ($1::uuid, $2, $3, NULLIF($4,''), NULLIF($5,''), $6, $7, $8, $9)`
 	_, err := r.pool.Exec(ctx, query,
-		user.ID, user.Email, user.FullName, user.Phone, user.PhotoURL, user.PasswordHash,
-		user.Roles, user.IsActive, user.LastLoginAt, user.CreatedAt, user.UpdatedAt,
+		user.ID, user.Email, user.FullName, user.Phone, user.PhotoURL,
+		user.IsActive, user.LastLoginAt, user.CreatedAt, user.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("insert user: %w", pgxerr.Map(err))
@@ -96,11 +96,11 @@ func (r *PostgresRepository) List(ctx context.Context, filter biz.ListFilter) ([
 func (r *PostgresRepository) Update(ctx context.Context, user *biz.User) error {
 	const query = `
 		UPDATE users SET email = $2, full_name = $3, phone = NULLIF($4,''), photo_url = NULLIF($5,''),
-			roles = $6, is_active = $7, updated_at = $8
+			is_active = $6, updated_at = $7
 		WHERE id = $1::uuid`
 	tag, err := r.pool.Exec(ctx, query,
 		user.ID, user.Email, user.FullName, user.Phone, user.PhotoURL,
-		user.Roles, user.IsActive, user.UpdatedAt,
+		user.IsActive, user.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("update user: %w", pgxerr.Map(err))
@@ -133,10 +133,11 @@ func scanUser(row scanner) (*biz.User, error) {
 	)
 	if err := row.Scan(
 		&user.ID, &user.Email, &user.FullName, &user.Phone, &user.PhotoURL,
-		&user.PasswordHash, &user.Roles, &user.IsActive, &lastAt, &user.CreatedAt, &user.UpdatedAt,
+		&user.IsActive, &lastAt, &user.CreatedAt, &user.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
 	user.LastLoginAt = lastAt
+	user.Roles = []string{}
 	return &user, nil
 }

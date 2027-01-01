@@ -32,6 +32,14 @@ func AccountDisabled() *Error {
 	return New(403, "ACCOUNT_DISABLED", "akun dinonaktifkan, hubungi admin sekolah")
 }
 
+func AccountLocked() *Error {
+	return New(423, "ACCOUNT_LOCKED", "akun terkunci sementara karena terlalu banyak percobaan gagal")
+}
+
+func RateLimited() *Error {
+	return New(429, "RATE_LIMITED", "terlalu banyak percobaan gagal, coba lagi 15 menit")
+}
+
 func RoleNotAllowed() *Error {
 	return New(403, "ROLE_NOT_ALLOWED", "akun tidak memiliki role yang diminta")
 }
@@ -40,8 +48,54 @@ func Validation(message string) *Error {
 	return New(400, "VALIDATION_FAILED", message)
 }
 
+func Unauthorized(message string) *Error {
+	if message == "" {
+		message = "autentikasi diperlukan"
+	}
+	return New(401, "UNAUTHORIZED", message)
+}
+
 func TokenInvalid() *Error {
+	return New(401, "TOKEN_INVALID", "token autentikasi tidak valid atau sudah dicabut")
+}
+
+func TokenRequired() *Error {
 	return New(401, "TOKEN_INVALID", "refresh token tidak valid atau sudah dicabut")
+}
+
+func PermissionDenied(message string) *Error {
+	if message == "" {
+		message = "anda tidak memiliki izin untuk aksi ini"
+	}
+	return New(403, "PERMISSION_DENIED", message)
+}
+
+func Conflict(message string) *Error {
+	if message == "" {
+		message = "data sudah terdaftar"
+	}
+	return New(409, "CONFLICT", message)
+}
+
+func NotFound(message string) *Error {
+	if message == "" {
+		message = "data tidak ditemukan"
+	}
+	return New(404, "NOT_FOUND", message)
+}
+
+func InvalidInvitation(message string) *Error {
+	if message == "" {
+		message = "undangan tidak valid"
+	}
+	return New(400, "INVITATION_INVALID", message)
+}
+
+func InvalidActivation(message string) *Error {
+	if message == "" {
+		message = "kode aktivasi tidak valid"
+	}
+	return New(400, "ACTIVATION_INVALID", message)
 }
 
 func HydraUnavailable(message string) *Error {

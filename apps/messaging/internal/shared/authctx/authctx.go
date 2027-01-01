@@ -7,8 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/edulink/messaging/internal/shared/apperr"
@@ -38,18 +40,28 @@ func FromContext(ctx context.Context) (Identity, bool) {
 }
 
 type Config struct {
-	Secret   string
-	Issuer   string
-	Audience string
-	Leeway   time.Duration
+	Secret                    string
+	Issuer                    string
+	Audience                  string
+	Leeway                    time.Duration
+	IntrospectionURL          string
+	IntrospectionClientID     string
+	IntrospectionClientSecret string
+	IntrospectionTimeout      time.Duration
 }
 
 type Verifier struct {
-	secret   []byte
-	issuer   string
-	audience string
-	leeway   time.Duration
-	now      func() time.Time
+	secret            []byte
+	issuer            string
+	audience          string
+	leeway            time.Duration
+	now               func() time.Time
+	introURL          string
+	introClientID     string
+	introClientSecret string
+	httpClient        *http.Client
+	cacheMu           sync.Mutex
+	cache             map[string]introspectionCacheEntry
 }
 
 func NewVerifier(cfg Config) (*Verifier, error) {
@@ -60,12 +72,25 @@ func NewVerifier(cfg Config) (*Verifier, error) {
 	if leeway < 0 {
 		leeway = 0
 	}
+	introURL := strings.TrimSpace(cfg.IntrospectionURL)
+	if introURL != "" && !(strings.HasPrefix(introURL, "http://") || strings.HasPrefix(introURL, "https://")) {
+		return nil, errors.New("auth.introspection_url must start with http:// or https://")
+	}
+	timeout := cfg.IntrospectionTimeout
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
 	return &Verifier{
-		secret:   []byte(cfg.Secret),
-		issuer:   strings.TrimSpace(cfg.Issuer),
-		audience: strings.TrimSpace(cfg.Audience),
-		leeway:   leeway,
-		now:      time.Now,
+		secret:            []byte(cfg.Secret),
+		issuer:            strings.TrimSpace(cfg.Issuer),
+		audience:          strings.TrimSpace(cfg.Audience),
+		leeway:            leeway,
+		now:               time.Now,
+		introURL:          introURL,
+		introClientID:     strings.TrimSpace(cfg.IntrospectionClientID),
+		introClientSecret: strings.TrimSpace(cfg.IntrospectionClientSecret),
+		httpClient:        &http.Client{Timeout: timeout},
+		cache:             map[string]introspectionCacheEntry{},
 	}, nil
 }
 
@@ -89,6 +114,9 @@ func ParseBearer(header string) (string, error) {
 }
 
 func (v *Verifier) Verify(token string) (Identity, error) {
+	if v.introURL != "" && !looksLikeHS256(token) {
+		return v.verifyIntrospection(token)
+	}
 	invalid := apperr.Unauthorized("token autentikasi tidak valid atau kedaluwarsa")
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {

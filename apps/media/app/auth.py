@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -93,8 +94,103 @@ def _claim_audience_match(raw: Any, expected: str) -> bool:
     return False
 
 
+# --- Normalized auth introspection (Hydra opaque/JWT tokens) ----------------
+_INTRO_CACHE: dict[str, tuple[float, AuthUser]] = {}
+_INTRO_LOCK = threading.Lock()
+
+
+def _looks_like_hs256(token: str) -> bool:
+    try:
+        parts = token.split(".")
+        if len(parts) != 3:
+            return False
+        header = json.loads(_b64decode(parts[0]))
+        return isinstance(header, dict) and header.get("alg") == "HS256"
+    except Exception:
+        return False
+
+
+def _verify_introspection(token: str, url: str, client_id: str, client_secret: str,
+                          timeout: float, now: float | None = None) -> AuthUser:
+    import hashlib as _hashlib
+    import requests
+
+    current = time.time() if now is None else now
+    key = _hashlib.sha256(token.encode()).hexdigest()
+    with _INTRO_LOCK:
+        hit = _INTRO_CACHE.get(key)
+        if hit and hit[0] > current:
+            cached = hit[1]
+            cached.raw_token = token
+            return cached
+    try:
+        resp = requests.post(
+            url,
+            data={"token": token},
+            auth=(client_id, client_secret) if client_id else None,
+            headers={"Accept": "application/json"},
+            timeout=timeout,
+        )
+    except Exception:
+        raise ApiError(503, "AUTH_UNAVAILABLE", "layanan autentikasi tidak tersedia") from None
+    if resp.status_code < 200 or resp.status_code >= 300:
+        raise ApiError(503, "AUTH_UNAVAILABLE", "layanan autentikasi tidak tersedia")
+    try:
+        data = resp.json()
+    except Exception:
+        raise unauthorized() from None
+    if not isinstance(data, dict) or data.get("active") is not True:
+        raise unauthorized()
+    exp = data.get("exp")
+    if isinstance(exp, (int, float)) and exp <= current:
+        raise unauthorized()
+    sub = _claim_str(data, "sub") or _claim_str(data, "user_id")
+    if not UUID_RE.match(sub):
+        raise unauthorized()
+    org = (_claim_str(data, "org") or _claim_str(data, "org_id")
+           or _claim_str(data, "organization_id"))
+    if not UUID_RE.match(org):
+        raise unauthorized()
+    roles = _claim_list(data, "roles", "role")
+    if not roles:
+        roles = ["user"]
+    role = _claim_str(data, "role").lower()
+    if role and role not in roles:
+        roles.append(role)
+    schools = _claim_list(data, "schools", "accessible_schools", "school_ids")
+    classes = _claim_list(data, "classes", "class_ids", "taught_classes", "homeroom_classes")
+    name = _claim_str(data, "name") or _claim_str(data, "full_name") or "Pengguna"
+    kwargs = dict(
+        user_id=sub,
+        org_id=org,
+        email=_claim_str(data, "email"),
+        name=name,
+        roles=roles,
+        schools=schools,
+        classes=classes,
+        raw_token=token,
+    )
+    if "tenant" in AuthUser.__dataclass_fields__:
+        kwargs["tenant"] = _claim_str(data, "tenant") or _claim_str(data, "subdomain")
+    user = AuthUser(**kwargs)
+    ttl = 30.0
+    if isinstance(exp, (int, float)):
+        ttl = min(ttl, max(0.0, float(exp) - current))
+    if ttl > 0:
+        with _INTRO_LOCK:
+            _INTRO_CACHE[key] = (current + ttl, user)
+    return user
+
+
 def verify_token(token: str, secret: str, issuer: str = "edulink", audience: str = "", leeway: int = 0,
-                 now: float | None = None) -> AuthUser:
+                 now: float | None = None, introspection_url: str = "",
+                 introspection_client_id: str = "", introspection_client_secret: str = "",
+                 introspection_timeout: float = 3.0) -> AuthUser:
+    if introspection_url and not _looks_like_hs256(token):
+        return _verify_introspection(
+            token, introspection_url, introspection_client_id,
+            introspection_client_secret, introspection_timeout, now=now,
+        )
     try:
         parts = token.split(".")
         if len(parts) != 3:

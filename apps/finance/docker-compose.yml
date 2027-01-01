@@ -27,6 +27,7 @@ services:
       FINANCE_DATABASE_PASSWORD: "finance"
       FINANCE_JWT_SECRET: "${FINANCE_JWT_SECRET:-dev-only-finance-jwt-secret-change-me}"
       FINANCE_JWT_ISSUER: "${FINANCE_JWT_ISSUER:-edulink}"
+      FINANCE_JWT_INTROSPECTION_URL: "${FINANCE_JWT_INTROSPECTION_URL:-http://auth:8102/api/v1/auth/introspect}"
       FINANCE_SECRET_KEY: "${FINANCE_SECRET_KEY:-dev-only-finance-aes-secret-change-me}"
       FINANCE_MIDTRANS_ENVIRONMENT: "${FINANCE_MIDTRANS_ENVIRONMENT:-sandbox}"
       FINANCE_MIDTRANS_MERCHANT_ID: "${FINANCE_MIDTRANS_MERCHANT_ID:-}"

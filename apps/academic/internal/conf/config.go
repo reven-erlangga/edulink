@@ -54,10 +54,14 @@ type DatabaseConfig struct {
 
 // AuthConfig controls JWT access-token verification for protected endpoints.
 type AuthConfig struct {
-	JWTSecret   string   `yaml:"jwt_secret"`
-	JWTIssuer   string   `yaml:"jwt_issuer"`
-	JWTAudience string   `yaml:"jwt_audience"`
-	JWTLeeway   Duration `yaml:"jwt_leeway"`
+	JWTSecret                 string   `yaml:"jwt_secret"`
+	JWTIssuer                 string   `yaml:"jwt_issuer"`
+	JWTAudience               string   `yaml:"jwt_audience"`
+	JWTLeeway                 Duration `yaml:"jwt_leeway"`
+	IntrospectionURL          string   `yaml:"introspection_url"`
+	IntrospectionClientID     string   `yaml:"introspection_client_id"`
+	IntrospectionClientSecret string   `yaml:"introspection_client_secret"`
+	IntrospectionTimeout      Duration `yaml:"introspection_timeout"`
 }
 
 // IntegrationConfig controls platform, storage, and URL integration.
@@ -236,6 +240,20 @@ func applyEnv(cfg *Config) {
 			cfg.Auth.JWTLeeway = Duration{d}
 		}
 	}
+	if v := os.Getenv("ACADEMIC_AUTH_INTROSPECTION_URL"); v != "" {
+		cfg.Auth.IntrospectionURL = v
+	}
+	if v := os.Getenv("ACADEMIC_AUTH_INTROSPECTION_CLIENT_ID"); v != "" {
+		cfg.Auth.IntrospectionClientID = v
+	}
+	if v := os.Getenv("ACADEMIC_AUTH_INTROSPECTION_CLIENT_SECRET"); v != "" {
+		cfg.Auth.IntrospectionClientSecret = v
+	}
+	if v := os.Getenv("ACADEMIC_AUTH_INTROSPECTION_TIMEOUT"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Auth.IntrospectionTimeout = Duration{d}
+		}
+	}
 	if v := os.Getenv("ACADEMIC_PLATFORM_URL"); v != "" {
 		cfg.Integration.PlatformBaseURL = v
 	}
@@ -314,6 +332,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Auth.JWTLeeway.Duration < 0 {
 		return fmt.Errorf("auth.jwt_leeway must not be negative")
+	}
+	if u := strings.TrimSpace(c.Auth.IntrospectionURL); u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		return fmt.Errorf("auth.introspection_url must start with http:// or https://")
+	}
+	if c.Auth.IntrospectionTimeout.Duration < 0 {
+		return fmt.Errorf("auth.introspection_timeout must not be negative")
 	}
 	switch c.Integration.StorageDriver {
 	case "memory", "fs":

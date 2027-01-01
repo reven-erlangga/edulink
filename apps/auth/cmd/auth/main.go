@@ -66,15 +66,33 @@ func main() {
 
 	hydra := data.NewHydraClient(cfg.Hydra)
 	plunk := data.NewPlunkClient(cfg.Plunk)
-	uc := biz.NewUsecase(users, hydra, cfg.Hydra.PublicURL,
+	options := []biz.UsecaseOption{
 		biz.WithPasswordReset(resets, plunk, biz.PasswordResetPolicy{
 			ResetURL:          cfg.PasswordReset.URL,
 			TokenTTL:          cfg.PasswordReset.TokenTTL.Duration,
 			Cooldown:          cfg.PasswordReset.Cooldown.Duration,
 			MinPasswordLength: cfg.PasswordReset.MinPasswordLength,
 		}),
-	)
+		biz.WithInvitationMailer(plunk),
+		biz.WithPolicy(biz.SecurityPolicy{
+			LoginMaxAttempts:  cfg.Security.LoginMaxAttempts,
+			LoginLockDuration: time.Duration(cfg.Security.LoginLockMinutes) * time.Minute,
+			IPMaxAttempts:     cfg.Security.IPMaxAttempts,
+			IPWindow:          time.Duration(cfg.Security.IPWindowSeconds) * time.Second,
+			SessionTTL:        cfg.Security.SessionTTL.Duration,
+			InvitationTTL:     cfg.Invitations.TTL.Duration,
+			InvitationURL:     cfg.Invitations.URL,
+			ActivationTTL:     cfg.Security.ActivationTTL.Duration,
+			MinPasswordLength: cfg.PasswordReset.MinPasswordLength,
+			IntrospectionTTL:  cfg.Security.IntrospectionCacheTTL.Duration,
+		}),
+	}
+	if cfg.LegacyJWT.Secret != "" {
+		options = append(options, biz.WithLegacyJWT(cfg.LegacyJWT.Secret, cfg.LegacyJWT.Issuer))
+	}
+	uc := biz.NewUsecase(users, hydra, cfg.Hydra.PublicURL, options...)
 	svc := service.NewHTTPService(uc, logger)
+	svc.SetInternalSecret(cfg.Internal.Secret)
 	httpSrv := server.NewHTTPServer(cfg, svc, logger)
 
 	app := kratos.New(

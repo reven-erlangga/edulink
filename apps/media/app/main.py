@@ -68,6 +68,10 @@ def create_app(config: Config | None = None, repo: Any | None = None, storage: A
             g.auth = verify_token(
                 token, cfg.jwt_secret, issuer=cfg.jwt_issuer,
                 audience=cfg.jwt_audience, leeway=cfg.jwt_leeway_seconds,
+                introspection_url=cfg.auth_introspection_url,
+                introspection_client_id=cfg.auth_introspection_client_id,
+                introspection_client_secret=cfg.auth_introspection_client_secret,
+                introspection_timeout=cfg.auth_introspection_timeout_seconds,
             )
         except ApiError:
             raise

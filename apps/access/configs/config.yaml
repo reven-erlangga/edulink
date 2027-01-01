@@ -22,3 +22,7 @@ auth:
   hydra_client_secret: ""
   hydra_issuer: "http://localhost:4444/"
   hydra_audience: ""
+  # Internal identity-sync contract: role assignments are pushed to auth so the
+  # next login token carries the updated roles/schools. Empty disables sync.
+  auth_sync_url: ""
+  auth_sync_secret: ""

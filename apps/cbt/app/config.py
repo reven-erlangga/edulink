@@ -18,6 +18,10 @@ class Config:
     jwt_issuer: str = "edulink"
     jwt_audience: str = ""
     jwt_leeway_seconds: int = 0
+    auth_introspection_url: str = ""
+    auth_introspection_client_id: str = ""
+    auth_introspection_client_secret: str = ""
+    auth_introspection_timeout_seconds: int = 3
     messaging_url: str = ""
     messaging_timeout_seconds: int = 3
     proctoring_enabled: bool = True
@@ -59,6 +63,14 @@ class Config:
             cfg.jwt_audience = str(auth["jwt_audience"])
         if auth.get("jwt_leeway_seconds") is not None:
             cfg.jwt_leeway_seconds = int(auth["jwt_leeway_seconds"])
+        if auth.get("introspection_url") is not None:
+            cfg.auth_introspection_url = str(auth["introspection_url"])
+        if auth.get("introspection_client_id") is not None:
+            cfg.auth_introspection_client_id = str(auth["introspection_client_id"])
+        if auth.get("introspection_client_secret") is not None:
+            cfg.auth_introspection_client_secret = str(auth["introspection_client_secret"])
+        if auth.get("introspection_timeout") is not None:
+            cfg.auth_introspection_timeout_seconds = int(auth["introspection_timeout"])
         msg = raw.get("messaging") or {}
         if msg.get("base_url") is not None:
             cfg.messaging_url = str(msg["base_url"])
@@ -97,6 +109,14 @@ class Config:
             cfg.jwt_audience = os.environ["CBT_JWT_AUDIENCE"]
         if os.getenv("CBT_JWT_LEEWAY_SECONDS"):
             cfg.jwt_leeway_seconds = int(os.environ["CBT_JWT_LEEWAY_SECONDS"])
+        if "CBT_AUTH_INTROSPECTION_URL" in os.environ:
+            cfg.auth_introspection_url = os.environ["CBT_AUTH_INTROSPECTION_URL"]
+        if os.getenv("CBT_AUTH_INTROSPECTION_CLIENT_ID"):
+            cfg.auth_introspection_client_id = os.environ["CBT_AUTH_INTROSPECTION_CLIENT_ID"]
+        if os.getenv("CBT_AUTH_INTROSPECTION_CLIENT_SECRET"):
+            cfg.auth_introspection_client_secret = os.environ["CBT_AUTH_INTROSPECTION_CLIENT_SECRET"]
+        if os.getenv("CBT_AUTH_INTROSPECTION_TIMEOUT_SECONDS"):
+            cfg.auth_introspection_timeout_seconds = int(os.environ["CBT_AUTH_INTROSPECTION_TIMEOUT_SECONDS"])
         if "CBT_MESSAGING_URL" in os.environ:
             cfg.messaging_url = os.environ["CBT_MESSAGING_URL"]
         if os.getenv("CBT_MESSAGING_TIMEOUT_SECONDS"):
@@ -130,6 +150,10 @@ class Config:
             raise ValueError("database.url is required for postgres store")
         if self.jwt_leeway_seconds < 0:
             raise ValueError("auth.jwt_leeway_seconds must not be negative")
+        if self.auth_introspection_url and not self.auth_introspection_url.startswith(("http://", "https://")):
+            raise ValueError("auth.introspection_url must start with http:// or https://")
+        if self.auth_introspection_timeout_seconds <= 0:
+            raise ValueError("auth.introspection_timeout_seconds must be positive")
         if self.port < 1 or self.port > 65535:
             raise ValueError("server.port must be between 1 and 65535")
         if self.max_violations < 0:

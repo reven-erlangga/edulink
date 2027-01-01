@@ -262,6 +262,14 @@ impl AccessService {
         list_users_by_role(self.repo.as_ref(), foundation_id, role).await
     }
 
+    pub async fn get_user_roles(
+        &self,
+        foundation_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<Role>, AccessError> {
+        self.repo.get_user_roles(foundation_id, user_id).await
+    }
+
     pub async fn seed_default_roles(
         &self,
         foundation_id: Uuid,

@@ -37,6 +37,19 @@ services:
       AUTH_PASSWORD_RESET_TTL: "${AUTH_PASSWORD_RESET_TTL:-30m}"
       AUTH_PASSWORD_RESET_COOLDOWN: "${AUTH_PASSWORD_RESET_COOLDOWN:-60s}"
       AUTH_PASSWORD_MIN_LENGTH: "${AUTH_PASSWORD_MIN_LENGTH:-8}"
+      AUTH_LOGIN_MAX_ATTEMPTS: "${AUTH_LOGIN_MAX_ATTEMPTS:-5}"
+      AUTH_LOGIN_LOCK_MINUTES: "${AUTH_LOGIN_LOCK_MINUTES:-15}"
+      AUTH_IP_MAX_ATTEMPTS: "${AUTH_IP_MAX_ATTEMPTS:-5}"
+      AUTH_IP_WINDOW_SECONDS: "${AUTH_IP_WINDOW_SECONDS:-900}"
+      AUTH_SESSION_TTL: "${AUTH_SESSION_TTL:-720h}"
+      AUTH_INTROSPECTION_CACHE_TTL: "${AUTH_INTROSPECTION_CACHE_TTL:-30s}"
+      AUTH_ACTIVATION_TTL: "${AUTH_ACTIVATION_TTL:-168h}"
+      AUTH_INVITATION_URL: "${AUTH_INVITATION_URL:-http://localhost:4321/auth/invite}"
+      AUTH_INVITATION_TTL: "${AUTH_INVITATION_TTL:-168h}"
+      AUTH_INTERNAL_SECRET: "${AUTH_INTERNAL_SECRET:-dev-only-auth-internal-secret-change-me}"
+      # Optional dual-mode verification of legacy HS256 tokens during migration.
+      AUTH_LEGACY_JWT_SECRET: "${AUTH_LEGACY_JWT_SECRET:-}"
+      AUTH_LEGACY_JWT_ISSUER: "${AUTH_LEGACY_JWT_ISSUER:-edulink}"
       # Resolved over the shared Compose network when COMPOSE_PROFILES includes email.
       AUTH_PLUNK_URL: "${AUTH_PLUNK_URL:-http://plunk:80}"
       AUTH_PLUNK_API_KEY: "${AUTH_PLUNK_API_KEY:-sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx}"
@@ -77,6 +90,7 @@ services:
       - ./migrations/0001_init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
       - ./scripts/seed_dev_users.sql:/docker-entrypoint-initdb.d/02_seed_dev_users.sql:ro
       - ./migrations/0002_password_reset.sql:/docker-entrypoint-initdb.d/03_password_reset.sql:ro
+      - ./migrations/0003_identity_core.sql:/docker-entrypoint-initdb.d/04_identity_core.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U auth -d edulink_auth"]
       interval: 5s

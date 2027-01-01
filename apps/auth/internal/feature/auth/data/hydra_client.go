@@ -347,7 +347,7 @@ func (c *HydraClient) RevokeToken(ctx context.Context, token, hint string) error
 	return nil
 }
 
-// Introspect returns active state and subject for a token.
+// Introspect returns active state and normalized fields for a token.
 func (c *HydraClient) Introspect(ctx context.Context, token string) (biz.Introspection, error) {
 	form := url.Values{}
 	form.Set("token", token)
@@ -360,21 +360,68 @@ func (c *HydraClient) Introspect(ctx context.Context, token string) (biz.Introsp
 		return biz.Introspection{}, apperr.HydraUnavailable(fmt.Sprintf("introspection ditolak Hydra (HTTP %d): %s", status, strings.TrimSpace(string(raw))))
 	}
 	var parsed struct {
-		Active bool   `json:"active"`
-		Sub    string `json:"sub"`
-		Scope  string `json:"scope"`
-		Exp    int64  `json:"exp"`
+		Active    bool            `json:"active"`
+		Sub       string          `json:"sub"`
+		Scope     string          `json:"scope"`
+		Exp       int64           `json:"exp"`
+		Iss       string          `json:"iss"`
+		Aud       json.RawMessage `json:"aud"`
+		Username  string          `json:"username"`
+		TokenType string          `json:"token_type"`
+		ClientID  string          `json:"client_id"`
+		Session   map[string]any  `json:"session"`
+		Ext       map[string]any  `json:"ext"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return biz.Introspection{}, apperr.HydraUnavailable("respons introspection Hydra tidak valid")
 	}
-	return biz.Introspection{Active: parsed.Active, Sub: parsed.Sub, Scope: parsed.Scope, Exp: parsed.Exp}, nil
+	return biz.Introspection{
+		Active:    parsed.Active,
+		Sub:       parsed.Sub,
+		Scope:     parsed.Scope,
+		Exp:       parsed.Exp,
+		Iss:       parsed.Iss,
+		Aud:       parseAudience(parsed.Aud),
+		Username:  parsed.Username,
+		TokenType: parsed.TokenType,
+		ClientID:  parsed.ClientID,
+		Session:   parsed.Session,
+		Ext:       parsed.Ext,
+	}, nil
+}
+
+func parseAudience(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var single string
+	if err := json.Unmarshal(raw, &single); err == nil {
+		if strings.TrimSpace(single) != "" {
+			return []string{single}
+		}
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err == nil {
+		return list
+	}
+	return nil
 }
 
 // DeleteLoginSessions invalidates all Hydra login sessions for subject.
 func (c *HydraClient) DeleteLoginSessions(ctx context.Context, subject string) error {
+	return c.deleteSessionEndpoint(ctx, "/admin/oauth2/auth/sessions/login?subject="+url.QueryEscape(subject), false)
+}
+
+// DeleteConsentSessions invalidates all consent sessions (and associated
+// access/refresh tokens) for subject.
+func (c *HydraClient) DeleteConsentSessions(ctx context.Context, subject string) error {
+	return c.deleteSessionEndpoint(ctx, "/admin/oauth2/auth/sessions/consent?subject="+url.QueryEscape(subject)+"&all=true", true)
+}
+
+func (c *HydraClient) deleteSessionEndpoint(ctx context.Context, path string, ignoreNotFound bool) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete,
-		strings.TrimRight(c.cfg.AdminURL, "/")+"/admin/oauth2/auth/sessions/login?subject="+url.QueryEscape(subject), nil)
+		strings.TrimRight(c.cfg.AdminURL, "/")+path, nil)
 	if err != nil {
 		return apperr.HydraUnavailable("gagal membuat request hapus sesi Hydra")
 	}
@@ -385,6 +432,9 @@ func (c *HydraClient) DeleteLoginSessions(ctx context.Context, subject string) e
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if ignoreNotFound && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) {
+		return nil
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return apperr.HydraUnavailable(fmt.Sprintf("hapus login session Hydra gagal (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body))))
 	}

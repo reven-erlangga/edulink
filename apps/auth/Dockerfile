@@ -6,7 +6,8 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/auth ./cmd/auth \
-    && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/hydra-register ./cmd/hydra-register
+    && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/hydra-register ./cmd/hydra-register \
+    && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/backfill ./cmd/backfill
 
 FROM alpine:3.20 AS dopbase-cli
 ARG TARGETARCH
@@ -21,6 +22,7 @@ RUN apk add --no-cache ca-certificates tzdata wget \
 WORKDIR /app
 COPY --from=builder /out/auth /app/auth
 COPY --from=builder /out/hydra-register /app/hydra-register
+COPY --from=builder /out/backfill /app/backfill
 COPY --from=dopbase-cli /usr/local/bin/dopbase /usr/local/bin/dopbase
 COPY configs ./configs
 COPY migrations ./migrations

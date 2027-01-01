@@ -27,6 +27,7 @@ services:
       MEDIA_DATABASE_URL: "postgresql://media:media@media-postgres:5432/edulink_media"
       MEDIA_JWT_SECRET: "${MEDIA_JWT_SECRET:-dev-only-media-jwt-secret-change-me}"
       MEDIA_JWT_ISSUER: "${MEDIA_JWT_ISSUER:-edulink}"
+      MEDIA_AUTH_INTROSPECTION_URL: "${MEDIA_AUTH_INTROSPECTION_URL:-http://auth:8102/api/v1/auth/introspect}"
       MEDIA_ACADEMIC_URL: "${MEDIA_ACADEMIC_URL:-http://academic:8105}"
       MEDIA_PLATFORM_URL: "${MEDIA_PLATFORM_URL:-http://platform:8104}"
       MEDIA_STORAGE_DRIVER: "s3"

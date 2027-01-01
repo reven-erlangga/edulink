@@ -42,6 +42,9 @@ pub struct AuthConfig {
     pub hydra_client_secret: String,
     pub hydra_issuer: String,
     pub hydra_audience: String,
+    /// Internal auth role-sync endpoint (e.g. http://auth:8102/api/v1/auth/internal/roles/sync).
+    pub auth_sync_url: String,
+    pub auth_sync_secret: String,
 }
 
 impl Default for Config {
@@ -65,6 +68,8 @@ impl Default for Config {
                 hydra_client_secret: String::new(),
                 hydra_issuer: "http://localhost:4444/".to_string(),
                 hydra_audience: String::new(),
+                auth_sync_url: String::new(),
+                auth_sync_secret: String::new(),
             },
         }
     }
@@ -130,6 +135,12 @@ impl Config {
         if let Some(v) = env_value("ACCESS_HYDRA_AUDIENCE") {
             self.auth.hydra_audience = v;
         }
+        if let Some(v) = env_value("ACCESS_AUTH_SYNC_URL") {
+            self.auth.auth_sync_url = v;
+        }
+        if let Some(v) = env_value("ACCESS_AUTH_SYNC_SECRET") {
+            self.auth.auth_sync_secret = v;
+        }
         Ok(())
     }
 
@@ -160,6 +171,10 @@ impl Config {
         }
         if !introspection.is_empty() && self.auth.hydra_client_id.trim().is_empty() {
             bail!("auth.hydra_client_id is required when introspection is enabled");
+        }
+        let sync = self.auth.auth_sync_url.trim();
+        if !sync.is_empty() && !(sync.starts_with("http://") || sync.starts_with("https://")) {
+            bail!("auth.auth_sync_url must start with http:// or https://");
         }
         Ok(())
     }

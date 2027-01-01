@@ -18,7 +18,7 @@ test-e2e:
 	$(GO) test -tags e2e -count=1 -v ./tests/e2e
 
 build:
-	$(GO) build ./cmd/auth ./cmd/hydra-register
+	$(GO) build ./cmd/auth ./cmd/hydra-register ./cmd/backfill
 
 test-report:
 	RP_SERVICE=auth RP_LAYER=all $(RP_RUN) apps/auth edulink-auth-all ./...

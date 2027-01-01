@@ -39,3 +39,27 @@ plunk:
   from_email: "noreply@edulink.local"
   from_name: "EduLink"
   timeout: 5s
+
+security:
+  # Login throttling and lockout (backend parity).
+  login_max_attempts: 5
+  login_lock_minutes: 15
+  ip_max_attempts: 5
+  ip_window_seconds: 900
+  session_ttl: 720h
+  introspection_cache_ttl: 30s
+  activation_ttl: 168h
+
+invitations:
+  url: "http://localhost:4321/auth/invite"
+  ttl: 168h
+
+internal:
+  # Protects /api/v1/auth/internal/* (role sync from access/backfill).
+  secret: "dev-only-auth-internal-secret-change-me"
+
+legacy_jwt:
+  # Optional dual-mode verification of legacy HS256 tokens during migration.
+  # Empty disables legacy verification; new tokens are always Hydra tokens.
+  secret: ""
+  issuer: "edulink"

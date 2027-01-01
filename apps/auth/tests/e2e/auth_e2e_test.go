@@ -643,3 +643,86 @@ func TestE2EPasswordResetWithPostgresRepository(t *testing.T) {
 		t.Fatalf("reused Postgres token = %d %v", status, reused)
 	}
 }
+
+func TestE2EIntrospectionContractAndSessionRevoke(t *testing.T) {
+	h := newE2EHydra(t)
+	baseURL := startE2EAuthServer(t, h)
+
+	status, login := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+		"tenant": "demo", "identifier": "teacher@demo.sch.id",
+		"password": "demo-password", "role": "teacher", "device": "e2e-laptop",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("login HTTP %d: %v", status, login)
+	}
+	token := fmt.Sprint(login["access_token"])
+	secondStatus, second := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+		"tenant": "demo", "identifier": "teacher@demo.sch.id",
+		"password": "demo-password", "role": "teacher", "device": "e2e-phone",
+	})
+	if secondStatus != http.StatusOK {
+		t.Fatalf("second login HTTP %d: %v", secondStatus, second)
+	}
+	secondToken := fmt.Sprint(second["access_token"])
+	secondSession := fmt.Sprint(second["session_id"])
+
+	status, claims := postE2EJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": token})
+	if status != http.StatusOK || claims["active"] != true {
+		t.Fatalf("auth introspect HTTP %d: %v", status, claims)
+	}
+	if claims["sub"] != login["subject"] || claims["org"] != login["organization_id"] ||
+		claims["org_id"] != login["organization_id"] || claims["tenant"] != "demo" ||
+		claims["email"] != "teacher@demo.sch.id" || claims["role"] != "teacher" {
+		t.Fatalf("normalized introspection claims mismatch: %v", claims)
+	}
+	for _, key := range []string{"roles", "schools", "accessible_schools", "classes"} {
+		if _, ok := claims[key].([]any); !ok {
+			t.Fatalf("introspection claim %q must be an array: %v", key, claims[key])
+		}
+	}
+
+	status, me := postE2EJSONAllowGET(t, baseURL+"/api/v1/auth/me", token)
+	if status != http.StatusOK || me["user_id"] != login["subject"] {
+		t.Fatalf("me HTTP %d: %v", status, me)
+	}
+
+	req, err := http.NewRequest(http.MethodPost, baseURL+"/api/v1/auth/sessions/"+secondSession+"/revoke", nil)
+	if err != nil {
+		t.Fatalf("build revoke: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("revoke request: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("revoke session HTTP %d", resp.StatusCode)
+	}
+	status, revokedClaims := postE2EJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": secondToken})
+	if status != http.StatusOK || revokedClaims["active"] != false {
+		t.Fatalf("revoked session token should be inactive: %d %v", status, revokedClaims)
+	}
+	status, activeClaims := postE2EJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": token})
+	if status != http.StatusOK || activeClaims["active"] != true {
+		t.Fatalf("current session token should stay active: %d %v", status, activeClaims)
+	}
+}
+
+func postE2EJSONAllowGET(t *testing.T, endpoint, token string) (int, map[string]any) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", endpoint, err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	out := map[string]any{}
+	_ = json.Unmarshal(raw, &out)
+	return resp.StatusCode, out
+}

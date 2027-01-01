@@ -1,10 +1,10 @@
 -- Dev-only seed data for the platform service. Never mount in production.
-INSERT INTO users (id, email, full_name, phone, roles, is_active)
+INSERT INTO users (id, email, full_name, phone, is_active)
 VALUES
-    ('00000000-0000-0000-0000-000000000201', 'admin@edulink.id', 'Platform Admin', NULL, ARRAY['superadmin'], TRUE),
-    ('00000000-0000-0000-0000-000000000202', 'staff@edulink.id', 'Staff Demo', '081200000002', ARRAY['staff'], TRUE),
-    ('00000000-0000-0000-0000-000000000203', 'student@edulink.id', 'Student Demo', NULL, ARRAY['student'], TRUE),
-    ('00000000-0000-0000-0000-000000000204', 'parent@edulink.id', 'Parent Demo', '081200000004', ARRAY['parent'], TRUE)
+    ('00000000-0000-0000-0000-000000000201', 'admin@edulink.id', 'Platform Admin', NULL, TRUE),
+    ('00000000-0000-0000-0000-000000000202', 'staff@edulink.id', 'Staff Demo', '081200000002', TRUE),
+    ('00000000-0000-0000-0000-000000000203', 'student@edulink.id', 'Student Demo', NULL, TRUE),
+    ('00000000-0000-0000-0000-000000000204', 'parent@edulink.id', 'Parent Demo', '081200000004', TRUE)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO staff (id, user_id, nip, position, department, employment_status, joined_at, is_active)

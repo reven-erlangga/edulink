@@ -12,7 +12,8 @@ use rocket::State;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::auth::AccessAuth;
+use crate::auth::{sync_roles_to_auth, AccessAuth};
+use crate::config::AuthConfig;
 use crate::error::AccessError;
 use crate::features::access::application::AccessService;
 use crate::features::access::domain::{validate_role, PermissionCheck, RoleDefinition};
@@ -20,6 +21,7 @@ use crate::features::access::domain::{validate_role, PermissionCheck, RoleDefini
 #[derive(Clone)]
 pub struct AppState {
     pub service: Arc<AccessService>,
+    pub auth: AuthConfig,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -76,6 +78,9 @@ pub async fn assign_role(
         .service
         .assign_role(actor.org_id, req.user_id, role, actor.user_id)
         .await?;
+    if let Err(err) = sync_user_roles(&state, actor.org_id, req.user_id).await {
+        return Err(err);
+    }
     Ok(Json(RoleAssignmentResponse {
         success: true,
         message: "Role berhasil ditugaskan".to_string(),
@@ -95,10 +100,28 @@ pub async fn revoke_role(
         .service
         .revoke_role(actor.org_id, req.user_id, role, actor.user_id)
         .await?;
+    if let Err(err) = sync_user_roles(&state, actor.org_id, req.user_id).await {
+        return Err(err);
+    }
     Ok(Json(RoleAssignmentResponse {
         success: true,
         message: "Role berhasil dibatalkan".to_string(),
     }))
+}
+
+async fn sync_user_roles(
+    state: &AppState,
+    foundation_id: Uuid,
+    user_id: Uuid,
+) -> Result<(), AccessError> {
+    if state.auth.auth_sync_url.trim().is_empty() {
+        return Ok(());
+    }
+    let roles = state.service.get_user_roles(foundation_id, user_id).await?;
+    let role_names: Vec<String> = roles.iter().map(|r| r.as_str().to_string()).collect();
+    sync_roles_to_auth(&state.auth, user_id, foundation_id, role_names)
+        .await
+        .map_err(|message| AccessError::ServiceUnavailable { message })
 }
 
 #[derive(Debug, Serialize, Deserialize)]

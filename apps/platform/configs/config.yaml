@@ -14,3 +14,9 @@ auth:
   jwt_issuer: "edulink"
   jwt_audience: ""
   jwt_leeway: 0s
+  # Normalized token introspection contract (POST /api/v1/auth/introspect).
+  # Empty disables introspection (legacy HS256 only).
+  introspection_url: ""
+  introspection_client_id: ""
+  introspection_client_secret: ""
+  introspection_timeout: 3s

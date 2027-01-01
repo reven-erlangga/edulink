@@ -62,7 +62,10 @@ pub fn build_rocket(cfg: &Config, deps: AccessDeps) -> anyhow::Result<Rocket<Bui
 
     let rocket = rocket::custom(figment)
         .manage(Arc::new(verifier))
-        .manage(AppState { service })
+        .manage(AppState {
+            service,
+            auth: cfg.auth.clone(),
+        })
         .mount(
             "/",
             rocket::routes![

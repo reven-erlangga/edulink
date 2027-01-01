@@ -37,6 +37,38 @@ type Config struct {
 	Database      DatabaseConfig      `yaml:"database"`
 	PasswordReset PasswordResetConfig `yaml:"password_reset"`
 	Plunk         PlunkConfig         `yaml:"plunk"`
+	Security      SecurityConfig      `yaml:"security"`
+	Invitations   InvitationConfig    `yaml:"invitations"`
+	Internal      InternalConfig      `yaml:"internal"`
+	LegacyJWT     LegacyJWTConfig     `yaml:"legacy_jwt"`
+}
+
+// SecurityConfig controls login throttling, lockout, sessions, and cache.
+type SecurityConfig struct {
+	LoginMaxAttempts      int      `yaml:"login_max_attempts"`
+	LoginLockMinutes      int      `yaml:"login_lock_minutes"`
+	IPMaxAttempts         int      `yaml:"ip_max_attempts"`
+	IPWindowSeconds       int      `yaml:"ip_window_seconds"`
+	SessionTTL            Duration `yaml:"session_ttl"`
+	IntrospectionCacheTTL Duration `yaml:"introspection_cache_ttl"`
+	ActivationTTL         Duration `yaml:"activation_ttl"`
+}
+
+// InvitationConfig controls invitation link URL and lifetime.
+type InvitationConfig struct {
+	URL string   `yaml:"url"`
+	TTL Duration `yaml:"ttl"`
+}
+
+// InternalConfig protects internal sync endpoints.
+type InternalConfig struct {
+	Secret string `yaml:"secret"`
+}
+
+// LegacyJWTConfig enables dual-mode verification of legacy HS256 access tokens.
+type LegacyJWTConfig struct {
+	Secret string `yaml:"secret"`
+	Issuer string `yaml:"issuer"`
 }
 
 // PasswordResetConfig controls forgot/reset password token policy and link URL.
@@ -141,6 +173,26 @@ func Default() *Config {
 			FromName:   "EduLink",
 			Timeout:    Duration{5 * time.Second},
 		},
+		Security: SecurityConfig{
+			LoginMaxAttempts:      5,
+			LoginLockMinutes:      15,
+			IPMaxAttempts:         5,
+			IPWindowSeconds:       900,
+			SessionTTL:            Duration{30 * 24 * time.Hour},
+			IntrospectionCacheTTL: Duration{30 * time.Second},
+			ActivationTTL:         Duration{7 * 24 * time.Hour},
+		},
+		Invitations: InvitationConfig{
+			URL: "http://localhost:4321/auth/invite",
+			TTL: Duration{7 * 24 * time.Hour},
+		},
+		Internal: InternalConfig{
+			Secret: "dev-only-auth-internal-secret-change-me",
+		},
+		LegacyJWT: LegacyJWTConfig{
+			Secret: "",
+			Issuer: "edulink",
+		},
 	}
 }
 
@@ -229,6 +281,58 @@ func applyEnv(cfg *Config) {
 			cfg.Plunk.Timeout = Duration{d}
 		}
 	}
+	if v := os.Getenv("AUTH_LOGIN_MAX_ATTEMPTS"); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.Security.LoginMaxAttempts = n
+		}
+	}
+	if v := os.Getenv("AUTH_LOGIN_LOCK_MINUTES"); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.Security.LoginLockMinutes = n
+		}
+	}
+	if v := os.Getenv("AUTH_IP_MAX_ATTEMPTS"); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.Security.IPMaxAttempts = n
+		}
+	}
+	if v := os.Getenv("AUTH_IP_WINDOW_SECONDS"); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.Security.IPWindowSeconds = n
+		}
+	}
+	if v := os.Getenv("AUTH_SESSION_TTL"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Security.SessionTTL = Duration{d}
+		}
+	}
+	if v := os.Getenv("AUTH_INTROSPECTION_CACHE_TTL"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Security.IntrospectionCacheTTL = Duration{d}
+		}
+	}
+	if v := os.Getenv("AUTH_ACTIVATION_TTL"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Security.ActivationTTL = Duration{d}
+		}
+	}
+	if v := os.Getenv("AUTH_INVITATION_URL"); v != "" {
+		cfg.Invitations.URL = v
+	}
+	if v := os.Getenv("AUTH_INVITATION_TTL"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Invitations.TTL = Duration{d}
+		}
+	}
+	if v := os.Getenv("AUTH_INTERNAL_SECRET"); v != "" {
+		cfg.Internal.Secret = v
+	}
+	if v := os.Getenv("AUTH_LEGACY_JWT_SECRET"); v != "" {
+		cfg.LegacyJWT.Secret = v
+	}
+	if v := os.Getenv("AUTH_LEGACY_JWT_ISSUER"); v != "" {
+		cfg.LegacyJWT.Issuer = v
+	}
 }
 
 func splitCSV(v string) []string {
@@ -287,6 +391,24 @@ func (c *Config) Validate() error {
 	}
 	if c.Plunk.Timeout.Duration <= 0 {
 		return fmt.Errorf("plunk.timeout must be positive")
+	}
+	if c.Security.LoginMaxAttempts <= 0 || c.Security.LoginLockMinutes <= 0 {
+		return fmt.Errorf("security.login_max_attempts and login_lock_minutes must be positive")
+	}
+	if c.Security.IPMaxAttempts <= 0 || c.Security.IPWindowSeconds <= 0 {
+		return fmt.Errorf("security.ip_max_attempts and ip_window_seconds must be positive")
+	}
+	if c.Security.SessionTTL.Duration <= 0 || c.Security.IntrospectionCacheTTL.Duration <= 0 || c.Security.ActivationTTL.Duration <= 0 {
+		return fmt.Errorf("security durations must be positive")
+	}
+	if strings.TrimSpace(c.Invitations.URL) == "" || c.Invitations.TTL.Duration <= 0 {
+		return fmt.Errorf("invitations.url and invitations.ttl are required")
+	}
+	if strings.TrimSpace(c.Internal.Secret) == "" {
+		return fmt.Errorf("internal.secret is required")
+	}
+	if strings.TrimSpace(c.LegacyJWT.Issuer) == "" {
+		return fmt.Errorf("legacy_jwt.issuer is required")
 	}
 	return nil
 }

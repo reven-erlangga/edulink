@@ -397,6 +397,47 @@ fn claim_audience(raw: Option<&Value>, expected: &str) -> bool {
     }
 }
 
+/// Push the user's current foundation roles to the auth identity sync endpoint
+/// so the next login token reflects the assignment. No-op when unconfigured.
+pub async fn sync_roles_to_auth(
+    cfg: &AuthConfig,
+    user_id: Uuid,
+    org_id: Uuid,
+    roles: Vec<String>,
+) -> Result<(), String> {
+    let url = cfg.auth_sync_url.trim();
+    if url.is_empty() {
+        return Ok(());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .map_err(|e| format!("gagal membuat klien sinkronisasi role: {e}"))?;
+    let payload = serde_json::json!({
+        "user_id": user_id.to_string(),
+        "organization_id": org_id.to_string(),
+        "roles": roles,
+    });
+    let mut req = client
+        .post(url)
+        .json(&payload)
+        .header("Accept", "application/json");
+    if !cfg.auth_sync_secret.trim().is_empty() {
+        req = req.header("X-Internal-Secret", cfg.auth_sync_secret.trim());
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("sinkronisasi role ke auth gagal: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!(
+            "sinkronisasi role ke auth ditolak (HTTP {})",
+            resp.status().as_u16()
+        ));
+    }
+    Ok(())
+}
+
 /// Parse `Authorization: Bearer <token>` and return the token.
 pub fn parse_bearer(header: Option<&str>) -> Result<String, AccessError> {
     let header = header.unwrap_or("").trim();

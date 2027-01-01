@@ -26,6 +26,12 @@ finance:
     issuer: ${FINANCE_JWT_ISSUER:edulink}
     audience: ${FINANCE_JWT_AUDIENCE:}
     leeway-seconds: ${FINANCE_JWT_LEEWAY_SECONDS:0}
+    # Normalized auth introspection endpoint (POST /api/v1/auth/introspect).
+    # Empty disables introspection (legacy HS256 only).
+    introspection-url: ${FINANCE_JWT_INTROSPECTION_URL:}
+    introspection-client-id: ${FINANCE_JWT_INTROSPECTION_CLIENT_ID:}
+    introspection-client-secret: ${FINANCE_JWT_INTROSPECTION_CLIENT_SECRET:}
+    introspection-timeout-seconds: ${FINANCE_JWT_INTROSPECTION_TIMEOUT_SECONDS:3}
   secret-key: ${FINANCE_SECRET_KEY:dev-only-finance-aes-secret-change-me}
   allow-prorate: ${FINANCE_ALLOW_PRORATE:true}
   allow-backdated: ${FINANCE_ALLOW_BACKDATED:true}

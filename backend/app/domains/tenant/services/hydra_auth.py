@@ -36,13 +36,17 @@ def looks_like_legacy_jwt(token: str) -> bool:
 
 
 def _introspect(token: str) -> dict[str, Any]:
-    """Panggil endpoint introspection Hydra (dapat di-monkeypatch di test)."""
+    """Panggil endpoint introspection (auth normalized atau Hydra langsung)."""
     s = settings()
-    basic = base64.b64encode(f"{s.hydra_client_id}:{s.hydra_client_secret}".encode()).decode()
+    url = (getattr(s, "auth_introspect_url", "") or "").strip() or s.hydra_introspection_url
+    headers = {}
+    if s.hydra_client_id and s.hydra_client_secret:
+        basic = base64.b64encode(f"{s.hydra_client_id}:{s.hydra_client_secret}".encode()).decode()
+        headers["Authorization"] = f"Basic {basic}"
     resp = httpx.post(
-        s.hydra_introspection_url,
+        url,
         data={"token": token},
-        headers={"Authorization": f"Basic {basic}"},
+        headers=headers,
         timeout=3.0,
     )
     resp.raise_for_status()
@@ -93,14 +97,18 @@ def verify_hydra_token(token: str) -> dict[str, Any]:
     if audiences and settings().hydra_audience not in audiences:
         raise AuthError("token invalid", code="TOKEN_INVALID")
 
-    claims = {
-        "sub": data.get("sub"),
-        "org_id": _first_claim(data, ("org_id", "edulink_org_id")),
+    claims: dict[str, Any] = {
+        "sub": data.get("sub") or data.get("user_id"),
+        "org_id": _first_claim(data, ("org_id", "org", "organization_id", "edulink_org_id")),
         "tenant": _first_claim(data, ("tenant", "edulink_tenant")),
         "email": data.get("username") or _first_claim(data, ("email",)),
     }
     if not claims["sub"]:
         raise AuthError("token invalid", code="TOKEN_INVALID")
+    for claim_key in ("name", "role", "roles", "schools", "accessible_schools", "classes"):
+        value = data.get(claim_key)
+        if value:
+            claims[claim_key] = value
 
     ttl = min(30, int(exp) - int(now)) if exp else 30
     if ttl > 0:

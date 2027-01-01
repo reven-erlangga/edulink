@@ -93,6 +93,7 @@ func newFakeHydra(t *testing.T, clientID, secret string) *fakeHydra {
 	mux.HandleFunc("/oauth2/revoke", f.handleRevoke)
 	mux.HandleFunc("/admin/oauth2/introspect", f.handleIntrospect)
 	mux.HandleFunc("/admin/oauth2/auth/sessions/login", f.handleDeleteLoginSessions)
+	mux.HandleFunc("/admin/oauth2/auth/sessions/consent", f.handleDeleteLoginSessions)
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f
@@ -323,10 +324,12 @@ func (f *fakeHydra) handleIntrospect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{
-		"active": true,
-		"sub":    tok.subject,
-		"scope":  "openid offline_access",
-		"exp":    time.Now().Add(15 * time.Minute).Unix(),
+		"active":   true,
+		"sub":      tok.subject,
+		"scope":    "openid offline_access",
+		"exp":      time.Now().Add(15 * time.Minute).Unix(),
+		"username": tok.claims["email"],
+		"ext":      tok.claims,
 	})
 }
 
@@ -374,6 +377,7 @@ type featureStack struct {
 	baseURL string
 	hydra   *fakeHydra
 	plunk   *fakePlunk
+	repo    *data.MemoryUserRepository
 }
 
 type fakePlunkRequest struct {
@@ -499,16 +503,31 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 
 	repo := data.NewMemoryUserRepository(users)
 	hydraClient := data.NewHydraClient(cfg.Hydra)
+	plunkClient := data.NewPlunkClient(cfg.Plunk)
 	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL,
-		biz.WithPasswordReset(repo, data.NewPlunkClient(cfg.Plunk), biz.PasswordResetPolicy{
+		biz.WithPasswordReset(repo, plunkClient, biz.PasswordResetPolicy{
 			ResetURL:          cfg.PasswordReset.URL,
 			TokenTTL:          cfg.PasswordReset.TokenTTL.Duration,
 			Cooldown:          cfg.PasswordReset.Cooldown.Duration,
 			MinPasswordLength: cfg.PasswordReset.MinPasswordLength,
 		}),
+		biz.WithInvitationMailer(plunkClient),
+		biz.WithPolicy(biz.SecurityPolicy{
+			LoginMaxAttempts:  cfg.Security.LoginMaxAttempts,
+			LoginLockDuration: time.Duration(cfg.Security.LoginLockMinutes) * time.Minute,
+			IPMaxAttempts:     cfg.Security.IPMaxAttempts,
+			IPWindow:          time.Duration(cfg.Security.IPWindowSeconds) * time.Second,
+			SessionTTL:        cfg.Security.SessionTTL.Duration,
+			InvitationTTL:     cfg.Invitations.TTL.Duration,
+			InvitationURL:     cfg.Invitations.URL,
+			ActivationTTL:     cfg.Security.ActivationTTL.Duration,
+			MinPasswordLength: cfg.PasswordReset.MinPasswordLength,
+			IntrospectionTTL:  cfg.Security.IntrospectionCacheTTL.Duration,
+		}),
 	)
 	logger := log.NewStdLogger(io.Discard)
 	svc := service.NewHTTPService(uc, logger)
+	svc.SetInternalSecret(cfg.Internal.Secret)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -525,7 +544,7 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 		_ = httpSrv.Stop(context.Background())
 		<-done
 	})
-	return &featureStack{baseURL: baseURL, hydra: hydra, plunk: plunk}
+	return &featureStack{baseURL: baseURL, hydra: hydra, plunk: plunk, repo: repo}
 }
 
 func resetTokenFromPlunk(t *testing.T, req fakePlunkRequest) string {

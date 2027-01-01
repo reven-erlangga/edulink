@@ -3,17 +3,25 @@ package com.edulink.finance.shared;
 import com.edulink.finance.config.FinanceProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -22,12 +30,21 @@ public class JwtTokenVerifier {
             "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
     private final FinanceProperties properties;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final ConcurrentHashMap<String, CachedUser> cache = new ConcurrentHashMap<>();
+    private final HttpClient http = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(3))
+            .build();
+
+    private record CachedUser(Instant expires, AuthUser user) {}
 
     public JwtTokenVerifier(FinanceProperties properties) {
         this.properties = properties;
     }
 
     public AuthUser verify(String token) {
+        if (!looksLikeHs256(token)) {
+            return verifyIntrospection(token);
+        }
         try {
             String[] parts = token.split("\\.");
             if (parts.length != 3) {
@@ -90,6 +107,99 @@ public class JwtTokenVerifier {
                 name = "Pengguna";
             }
             return new AuthUser(sub, org, text(claims, "email"), name, roles, schools, classes);
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw unauthorized();
+        }
+    }
+
+
+    private boolean looksLikeHs256(String token) {
+        try {
+            String[] parts = token.split("\\.");
+            if (parts.length != 3) {
+                return false;
+            }
+            Base64.Decoder decoder = Base64.getUrlDecoder();
+            JsonNode header = mapper.readTree(decoder.decode(parts[0]));
+            return "HS256".equals(header.path("alg").asText());
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private AuthUser verifyIntrospection(String token) {
+        String url = properties.getJwt().getIntrospectionUrl();
+        if (url == null || url.isBlank()) {
+            throw unauthorized();
+        }
+        long now = Instant.now().getEpochSecond();
+        CachedUser cached = cache.get(token);
+        if (cached != null && cached.expires().getEpochSecond() > now) {
+            return cached.user();
+        }
+        try {
+            String form = "token=" + URLEncoder.encode(token, StandardCharsets.UTF_8);
+            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url.trim()))
+                    .timeout(Duration.ofSeconds(Math.max(1, properties.getJwt().getIntrospectionTimeoutSeconds())))
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .header("Accept", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(form));
+            String clientId = properties.getJwt().getIntrospectionClientId();
+            if (clientId != null && !clientId.isBlank()) {
+                String secret = properties.getJwt().getIntrospectionClientSecret();
+                String basic = Base64.getEncoder().encodeToString(
+                        (clientId + ":" + (secret == null ? "" : secret)).getBytes(StandardCharsets.UTF_8));
+                builder.header("Authorization", "Basic " + basic);
+            }
+            HttpResponse<String> resp;
+            try {
+                resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            } catch (Exception ex) {
+                throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AUTH_UNAVAILABLE", "layanan autentikasi tidak tersedia");
+            }
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AUTH_UNAVAILABLE", "layanan autentikasi tidak tersedia");
+            }
+            JsonNode data = mapper.readTree(resp.body());
+            if (!data.path("active").asBoolean(false)) {
+                throw unauthorized();
+            }
+            long exp = data.path("exp").asLong(0);
+            if (exp > 0 && exp <= now) {
+                throw unauthorized();
+            }
+            String sub = firstNonBlank(text(data, "sub"), text(data, "user_id"));
+            if (!UUID_PATTERN.matcher(sub).matches()) {
+                throw unauthorized();
+            }
+            String org = firstNonBlank(text(data, "org"), text(data, "org_id"), text(data, "organization_id"));
+            if (!UUID_PATTERN.matcher(org).matches()) {
+                throw unauthorized();
+            }
+            List<String> roles = claimList(data, "roles", "role");
+            if (roles.isEmpty()) {
+                roles = List.of("user");
+            }
+            String role = text(data, "role");
+            if (!role.isBlank() && !roles.contains(role.toLowerCase())) {
+                List<String> merged = new ArrayList<>(roles);
+                merged.add(role.toLowerCase());
+                roles = List.copyOf(merged);
+            }
+            List<String> schools = claimList(data, "schools", "accessible_schools", "school_ids");
+            List<String> classes = claimList(data, "classes", "class_ids", "taught_classes", "homeroom_classes");
+            String name = firstNonBlank(text(data, "name"), text(data, "full_name"));
+            if (name.isBlank()) {
+                name = "Pengguna";
+            }
+            AuthUser user = new AuthUser(sub, org, text(data, "email"), name, roles, schools, classes);
+            long ttl = exp > 0 ? Math.min(30, exp - now) : 30;
+            if (ttl > 0) {
+                cache.put(token, new CachedUser(Instant.now().plusSeconds(ttl), user));
+            }
+            return user;
         } catch (ApiException ex) {
             throw ex;
         } catch (Exception ex) {

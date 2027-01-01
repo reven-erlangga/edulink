@@ -30,6 +30,7 @@ services:
       EDULINK_HYDRA_ENABLED: "${EDULINK_HYDRA_ENABLED:-false}"
       EDULINK_HYDRA_ISSUER: "${HYDRA_ISSUER:-http://localhost:4444/}"
       EDULINK_HYDRA_INTROSPECTION_URL: http://hydra:4445/admin/oauth2/introspect
+      EDULINK_AUTH_INTROSPECT_URL: "${EDULINK_AUTH_INTROSPECT_URL:-}"
       EDULINK_HYDRA_CLIENT_ID: edulink-backend
       EDULINK_HYDRA_CLIENT_SECRET: "${HYDRA_BACKEND_CLIENT_SECRET:-dev-only-hydra-backend-secret}"
     extra_hosts:
