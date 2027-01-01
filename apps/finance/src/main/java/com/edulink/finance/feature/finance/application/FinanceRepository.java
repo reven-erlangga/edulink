@@ -46,6 +46,9 @@ public interface FinanceRepository {
     Optional<GatewayCredentials> findGateway(String orgId);
     void upsertGateway(GatewayCredentials credentials);
     void insertGatewayTransaction(GatewayTransaction transaction);
+    Optional<GatewayTransaction> findGatewayTransactionByOrderId(String orderId);
+    void updateGatewayTransactionStatus(String orgId, String transactionId, String status,
+                                        String providerStatus, String paymentId);
     Optional<StudentBill> findPaymentLinkBill(String orgId, String billId);
     boolean payerCanAccessBill(String orgId, String studentId, String userId);
 

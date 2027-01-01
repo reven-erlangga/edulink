@@ -318,6 +318,24 @@ public class MemoryFinanceRepository implements FinanceRepository {
     }
 
     @Override
+    public synchronized Optional<GatewayTransaction> findGatewayTransactionByOrderId(String orderId) {
+        return gatewayTransactions.values().stream()
+                .filter(t -> t.orderId().equals(orderId))
+                .findFirst();
+    }
+
+    @Override
+    public synchronized void updateGatewayTransactionStatus(String orgId, String transactionId, String status,
+                                                            String providerStatus, String paymentId) {
+        GatewayTransaction t = gatewayTransactions.get(transactionId);
+        if (t == null || !t.orgId().equals(orgId)) return;
+        gatewayTransactions.put(transactionId, new GatewayTransaction(
+                t.id(), t.orgId(), t.schoolId(), t.studentBillId(), t.provider(), t.environment(),
+                t.orderId(), t.grossAmount(), t.snapToken(), t.redirectUrl(), status,
+                t.createdAt(), Instant.now()));
+    }
+
+    @Override
     public synchronized Optional<StudentBill> findPaymentLinkBill(String orgId, String billId) {
         return Optional.ofNullable(bills.get(billId))
                 .filter(b -> b.orgId().equals(orgId) && !"void".equals(b.status()));

@@ -33,6 +33,10 @@ public class FinanceProperties {
         private String sandboxBase = "https://app.sandbox.midtrans.com";
         private String productionBase = "https://app.midtrans.com";
         private int timeoutSeconds = 12;
+        private String environment = "sandbox";
+        private String merchantId = "";
+        private String clientKey = "";
+        private String serverKey = "";
 
         public String getSandboxBase() { return sandboxBase; }
         public void setSandboxBase(String sandboxBase) { this.sandboxBase = sandboxBase; }
@@ -40,6 +44,14 @@ public class FinanceProperties {
         public void setProductionBase(String productionBase) { this.productionBase = productionBase; }
         public int getTimeoutSeconds() { return timeoutSeconds; }
         public void setTimeoutSeconds(int timeoutSeconds) { this.timeoutSeconds = timeoutSeconds; }
+        public String getEnvironment() { return environment; }
+        public void setEnvironment(String environment) { this.environment = environment; }
+        public String getMerchantId() { return merchantId; }
+        public void setMerchantId(String merchantId) { this.merchantId = merchantId; }
+        public String getClientKey() { return clientKey; }
+        public void setClientKey(String clientKey) { this.clientKey = clientKey; }
+        public String getServerKey() { return serverKey; }
+        public void setServerKey(String serverKey) { this.serverKey = serverKey; }
     }
 
     public String getStore() { return store; }

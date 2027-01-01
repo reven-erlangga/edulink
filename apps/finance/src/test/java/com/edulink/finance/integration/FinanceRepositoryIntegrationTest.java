@@ -119,5 +119,28 @@ class FinanceRepositoryIntegrationTest {
                 "production", "EDU-ORDER-1", 50000, "snap", "https://snap.test/1", "pending", now, now);
         repo.insertGatewayTransaction(txn);
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM gateway_transactions WHERE order_id='EDU-ORDER-1'", Integer.class));
+        GatewayTransaction foundTxn = repo.findGatewayTransactionByOrderId("EDU-ORDER-1").orElseThrow();
+        assertEquals(txn.id(), foundTxn.id());
+        assertEquals(org, foundTxn.orgId());
+        assertEquals(50000, foundTxn.grossAmount());
+        assertTrue(repo.findGatewayTransactionByOrderId("EDU-MISSING").isEmpty());
+
+        Payment webhookPayment = new Payment(UUID.randomUUID().toString(), org, school, b1.id(), b1.studentId(),
+                50000, "midtrans", "EDU-ORDER-1", "verified", null, now, now, "Midtrans EDU-ORDER-1", now);
+        repo.insertPayment(webhookPayment);
+        Payment storedWebhookPayment = repo.findPayment(org, webhookPayment.id()).orElseThrow();
+        assertEquals("verified", storedWebhookPayment.status());
+        assertEquals("midtrans", storedWebhookPayment.method());
+        assertNull(storedWebhookPayment.verifiedBy());
+        assertNotNull(storedWebhookPayment.verifiedAt());
+
+        repo.updateGatewayTransactionStatus(org, txn.id(), "paid", "settlement", webhookPayment.id());
+        assertEquals("paid", repo.findGatewayTransactionByOrderId("EDU-ORDER-1").orElseThrow().status());
+        var txRow = jdbc.queryForMap(
+                "SELECT status, provider_status, payment_id::text AS payment_id FROM gateway_transactions WHERE id=?::uuid",
+                txn.id());
+        assertEquals("paid", txRow.get("status"));
+        assertEquals("settlement", txRow.get("provider_status"));
+        assertEquals(webhookPayment.id(), txRow.get("payment_id"));
     }
 }

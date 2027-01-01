@@ -35,3 +35,10 @@ finance:
     sandbox-base: ${FINANCE_MIDTRANS_SANDBOX_BASE:https://app.sandbox.midtrans.com}
     production-base: ${FINANCE_MIDTRANS_PRODUCTION_BASE:https://app.midtrans.com}
     timeout-seconds: 12
+    # Optional global Midtrans fallback credentials, injected from DopBase
+    # finance/development. Per-tenant settings (encrypted with FINANCE_SECRET_KEY)
+    # take precedence when present.
+    environment: ${FINANCE_MIDTRANS_ENVIRONMENT:sandbox}
+    merchant-id: ${FINANCE_MIDTRANS_MERCHANT_ID:}
+    client-key: ${FINANCE_MIDTRANS_CLIENT_KEY:}
+    server-key: ${FINANCE_MIDTRANS_SERVER_KEY:}

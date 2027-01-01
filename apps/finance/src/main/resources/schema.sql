@@ -104,9 +104,13 @@ CREATE TABLE IF NOT EXISTS gateway_transactions (
     snap_token TEXT,
     redirect_url TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    provider_status VARCHAR(30),
+    payment_id UUID,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE gateway_transactions ADD COLUMN IF NOT EXISTS provider_status VARCHAR(30);
+ALTER TABLE gateway_transactions ADD COLUMN IF NOT EXISTS payment_id UUID;
 CREATE INDEX IF NOT EXISTS ix_gateway_txn_bill ON gateway_transactions (org_id, student_bill_id);
 
 -- Read-model projections of student/guardian/enrollment data owned by S4/S2.

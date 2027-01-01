@@ -2,6 +2,7 @@ package com.edulink.finance.e2e;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.edulink.finance.feature.finance.domain.MidtransSignature;
 import com.edulink.finance.support.TestGatewayConfig;
 import com.edulink.finance.support.TestTokens;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -161,5 +162,36 @@ class FinanceE2ETest {
         Resp linkOk = call(HttpMethod.POST, "/api/v1/finance/bills/" + partialBillId + "/payment-link", owner, null);
         assertEquals(HttpStatus.OK, linkOk.status(), linkOk.raw());
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM gateway_transactions WHERE org_id=?::uuid", Integer.class, org));
+
+        // Midtrans webhook verifies SHA-512 with the decrypted stored server key,
+        // creates a verified payment, settles the bill and is idempotent.
+        String orderId = linkOk.body().path("order_id").asText();
+        String sig = MidtransSignature.signatureKey(orderId, "200", "100000", "sk");
+        Map<String, Object> hook = map("order_id", orderId, "status_code", "200",
+                "gross_amount", "100000", "transaction_status", "settlement", "signature_key", sig);
+        Resp badHook = call(HttpMethod.POST, "/webhooks/midtrans/demo", null,
+                map("order_id", orderId, "status_code", "200", "gross_amount", "100000",
+                        "transaction_status", "settlement", "signature_key", "bad"));
+        assertEquals(HttpStatus.FORBIDDEN, badHook.status(), badHook.raw());
+        Resp settled = call(HttpMethod.POST, "/webhooks/midtrans/demo", null, hook);
+        assertEquals(HttpStatus.OK, settled.status(), settled.raw());
+        assertEquals("ok", settled.body().path("status").asText());
+        assertEquals("paid", jdbc.queryForObject("SELECT status FROM bills WHERE id=?::uuid", String.class, partialBillId));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM payments WHERE org_id=?::uuid AND student_bill_id=?::uuid AND method='midtrans' AND status='verified'",
+                Integer.class, org, partialBillId));
+        Map<String, Object> tx = jdbc.queryForMap(
+                "SELECT status, provider_status, payment_id IS NOT NULL AS has_payment FROM gateway_transactions WHERE order_id=?",
+                orderId);
+        assertEquals("paid", tx.get("status"));
+        assertEquals("settlement", tx.get("provider_status"));
+        assertEquals(Boolean.TRUE, tx.get("has_payment"));
+
+        Resp dup = call(HttpMethod.POST, "/webhooks/midtrans/demo", null, hook);
+        assertEquals(HttpStatus.OK, dup.status(), dup.raw());
+        assertTrue(dup.body().path("duplicate").asBoolean());
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM payments WHERE org_id=?::uuid AND student_bill_id=?::uuid AND method='midtrans'",
+                Integer.class, org, partialBillId));
     }
 }

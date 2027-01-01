@@ -193,9 +193,11 @@ public class JdbcFinanceRepository implements FinanceRepository {
     @Override
     public void insertPayment(Payment p) {
         jdbc.update("INSERT INTO payments (id, org_id, school_id, student_bill_id, student_id, amount, method, "
-                        + "reference_no, status, paid_at, notes, created_at) VALUES (?::uuid,?::uuid,?::uuid,?::uuid,?::uuid,?,?,?,?,?,?,?)",
+                        + "reference_no, status, verified_by, verified_at, paid_at, notes, created_at) "
+                        + "VALUES (?::uuid,?::uuid,?::uuid,?::uuid,?::uuid,?,?,?,?,?::uuid,?,?,?,?)",
                 p.id(), p.orgId(), p.schoolId(), p.studentBillId(), p.studentId(), p.amount(),
-                p.method(), p.referenceNo(), p.status(), ts(p.paidAt()), p.notes(), ts(p.createdAt()));
+                p.method(), p.referenceNo(), p.status(), p.verifiedBy(), ts(p.verifiedAt()),
+                ts(p.paidAt()), p.notes(), ts(p.createdAt()));
     }
 
     @Override
@@ -416,5 +418,29 @@ public class JdbcFinanceRepository implements FinanceRepository {
                         + "VALUES (?::uuid,?::uuid,?::uuid,?::uuid,'midtrans',?,?,?,?,?,?,?,?)",
                 t.id(), t.orgId(), t.schoolId(), t.studentBillId(), t.environment(), t.orderId(),
                 t.grossAmount(), t.snapToken(), t.redirectUrl(), t.status(), ts(t.createdAt()), ts(t.updatedAt()));
+    }
+
+    @Override
+    public Optional<GatewayTransaction> findGatewayTransactionByOrderId(String orderId) {
+        List<GatewayTransaction> rows = jdbc.query(
+                "SELECT id::text, org_id::text, school_id::text, student_bill_id::text, provider, environment, "
+                        + "order_id, gross_amount, snap_token, redirect_url, status, created_at, updated_at "
+                        + "FROM gateway_transactions WHERE order_id=?",
+                (rs, n) -> new GatewayTransaction(rs.getString("id"), rs.getString("org_id"),
+                        rs.getString("school_id"), rs.getString("student_bill_id"), rs.getString("provider"),
+                        rs.getString("environment"), rs.getString("order_id"), rs.getInt("gross_amount"),
+                        rs.getString("snap_token"), rs.getString("redirect_url"), rs.getString("status"),
+                        instant(rs.getTimestamp("created_at")), instant(rs.getTimestamp("updated_at"))),
+                orderId);
+        return rows.stream().findFirst();
+    }
+
+    @Override
+    public void updateGatewayTransactionStatus(String orgId, String transactionId, String status,
+                                               String providerStatus, String paymentId) {
+        jdbc.update("UPDATE gateway_transactions SET status=?, provider_status=?, "
+                        + "payment_id=COALESCE(?::uuid, payment_id), updated_at=now() "
+                        + "WHERE org_id=?::uuid AND id=?::uuid",
+                status, providerStatus, paymentId, orgId, transactionId);
     }
 }

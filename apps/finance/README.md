@@ -3,8 +3,11 @@
 Spring Boot 3 (Java 21) microservice for EduLink finance: bill types, student
 bills, bulk billing preview/generate (idempotent + proration), payment
 recording/verification with overpayment auto-allocation, voiding, finance
-summary, `my-bills`, and per-tenant Midtrans payment gateway settings/links.
-Logic mirrors `backend/app/features/finance` and
+summary, `my-bills`, per-tenant Midtrans payment gateway settings/links, and
+the public Midtrans settlement webhook (SHA-512 signature verification with the
+tenant's decrypted server key). Midtrans secrets/encryption key are injected
+from DopBase (`finance/development`). Logic mirrors
+`backend/app/features/finance` and
 `backend/app/domains/tenant/services/finance.py`.
 
 ## Stack
@@ -15,7 +18,7 @@ Logic mirrors `backend/app/features/finance` and
 | Framework | Spring Boot 3.5 (Spring Web MVC, Validation, JDBC) |
 | Database | PostgreSQL (`edulink_finance`) |
 | Auth | Shared HS256 JWT filter + backend-equivalent finance RBAC permissions |
-| Gateway | Midtrans port (`PaymentGatewayClient`), AES-GCM encrypted server key |
+| Gateway | Midtrans port (`PaymentGatewayClient`), AES-GCM encrypted server key, Midtrans webhook, DopBase-injected secrets |
 | Tests | JUnit 5: unit, feature (`@SpringBootTest` memory), integration (JDBC + Postgres), E2E (HTTP + Postgres) |
 
 ## Feature layout
@@ -56,6 +59,7 @@ apps/finance/
 | `GET/PUT` | `/gateway/settings` | Owner/admin; Midtrans credentials, masked server key |
 | `POST` | `/gateway/test` | Owner/admin; validates stored server key |
 | `POST` | `/bills/{id}/payment-link` | Owner/admin/principal/finance or bill payer; creates Snap transaction |
+| `POST` | `/webhooks/midtrans/{subdomain}` | Public (signature-authenticated); verifies SHA-512 signature, records verified Midtrans payment on capture/settlement, updates bill/transaction, idempotent on duplicate settlement |
 | `GET` | `/healthz` | Public liveness + DB ping |
 
 Error body: `{"error":{"code":"...","message":"..."}}` with codes such as
@@ -74,6 +78,31 @@ Error body: `{"error":{"code":"...","message":"..."}}` with codes such as
 | `FINANCE_SECRET_KEY` | dev fallback | Key material for AES-GCM gateway secret encryption |
 | `FINANCE_ALLOW_PRORATE` / `FINANCE_ALLOW_BACKDATED` | `true` / `true` | Billing policy switches (backend config equivalents) |
 | `FINANCE_FRONTEND_URL` | `http://localhost:4321` | Midtrans finish URL base |
+| `FINANCE_MIDTRANS_ENVIRONMENT` | `sandbox` | Global Midtrans fallback environment (`sandbox`/`production`) |
+| `FINANCE_MIDTRANS_MERCHANT_ID` | empty | Global Midtrans fallback merchant id |
+| `FINANCE_MIDTRANS_CLIENT_KEY` | empty | Global Midtrans fallback client key |
+| `FINANCE_MIDTRANS_SERVER_KEY` | empty | Global Midtrans fallback server key (store in DopBase) |
+
+### DopBase secrets (Midtrans)
+
+The container entrypoint (`dopbase run finance/development -- ...`) injects
+secrets from DopBase environment **`finance/development`**; the compose file
+only passes `DOPBASE_SERVER`, `DOPBASE_ENV`, and `DOPBASE_TOKEN`
+(`DOPBASE_FINANCE_TOKEN`). Store there:
+
+| Secret key | Purpose |
+|---|---|
+| `FINANCE_JWT_SECRET` | Shared HS256 JWT verification |
+| `FINANCE_SECRET_KEY` | AES-GCM key material for encrypting per-tenant Midtrans server keys |
+| `FINANCE_MIDTRANS_SERVER_KEY` | Midtrans server key fallback when tenant settings are not configured |
+| `FINANCE_MIDTRANS_CLIENT_KEY` / `FINANCE_MIDTRANS_MERCHANT_ID` / `FINANCE_MIDTRANS_ENVIRONMENT` | Optional global Midtrans fallback display/config |
+| `FINANCE_DATABASE_URL` / `FINANCE_DATABASE_USER` / `FINANCE_DATABASE_PASSWORD` | Postgres connection |
+
+Tenant admins may still save per-org Midtrans credentials via
+`PUT /api/v1/finance/gateway/settings`; those are encrypted with
+`FINANCE_SECRET_KEY` and take precedence over the DopBase global fallback. The
+webhook verifies the signature against the tenant's stored server key when
+present, otherwise the DopBase `FINANCE_MIDTRANS_SERVER_KEY`.
 
 Schema `src/main/resources/schema.sql` is applied idempotently at startup.
 It also contains read-model projection tables (`student_refs`,

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.edulink.finance.feature.finance.application.FinanceRepository;
 import com.edulink.finance.feature.finance.domain.FinanceModels.*;
+import com.edulink.finance.feature.finance.domain.MidtransSignature;
 import com.edulink.finance.support.TestGatewayConfig;
 import com.edulink.finance.support.TestTokens;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -267,6 +268,89 @@ class FinanceFeatureTest {
         Resp voidDenied = call(HttpMethod.POST, "/api/v1/finance/bills/" + marchFirst + "/void", finance,
                 map("reason", "x"));
         assertEquals(HttpStatus.FORBIDDEN, voidDenied.status());
+    }
+
+    @Test
+    void midtransWebhookVerifiesSignatureSettlesBillAndIsIdempotent() {
+        String org = org();
+        seedStudent(org, TestTokens.STUDENT_ID, "NIS1", "Budi", TestTokens.STUDENT_USER,
+                LocalDate.of(2027, 2, 1), TestTokens.PARENT_USER);
+        String owner = TestTokens.owner(org);
+        String finance = TestTokens.finance(org);
+        String btId = createBillType(org, owner, "SPP");
+        call(HttpMethod.POST, "/api/v1/finance/bills/bulk/generate", owner, map(
+                "school_id", TestTokens.SCHOOL, "bill_type_id", btId, "title", "SPP Feb",
+                "due_date", "2027-02-01", "period_month", "2027-02"));
+        String billId = call(HttpMethod.GET, "/api/v1/finance/bills", owner, null)
+                .body().get(0).path("id").asText();
+
+        Resp saved = call(HttpMethod.PUT, "/api/v1/finance/gateway/settings", owner, map(
+                "environment", "sandbox", "client_key", "ck", "server_key", "webhook-secret-key",
+                "merchant_id", "M-1", "is_active", true));
+        assertEquals(HttpStatus.OK, saved.status(), saved.raw());
+        Resp link = call(HttpMethod.POST, "/api/v1/finance/bills/" + billId + "/payment-link", owner, null);
+        assertEquals(HttpStatus.OK, link.status(), link.raw());
+        String orderId = link.body().path("order_id").asText();
+        String gross = "100000";
+
+        // Missing fields -> 400; unknown order -> 404; bad signature -> 403.
+        Resp missing = call(HttpMethod.POST, "/webhooks/midtrans/demo", null, map("order_id", orderId));
+        assertEquals(HttpStatus.BAD_REQUEST, missing.status(), missing.raw());
+        assertEquals("BAD_REQUEST", missing.body().path("error").path("code").asText());
+        Resp unknown = call(HttpMethod.POST, "/webhooks/midtrans/demo", null, map(
+                "order_id", "EDU-UNKNOWN", "status_code", "200", "gross_amount", gross,
+                "transaction_status", "settlement",
+                "signature_key", MidtransSignature.signatureKey("EDU-UNKNOWN", "200", gross, "webhook-secret-key")));
+        assertEquals(HttpStatus.NOT_FOUND, unknown.status(), unknown.raw());
+        Resp badSig = call(HttpMethod.POST, "/webhooks/midtrans/demo", null, map(
+                "order_id", orderId, "status_code", "200", "gross_amount", gross,
+                "transaction_status", "settlement", "signature_key", "deadbeef"));
+        assertEquals(HttpStatus.FORBIDDEN, badSig.status(), badSig.raw());
+        assertEquals("PERMISSION_DENIED", badSig.body().path("error").path("code").asText());
+
+        // Amount mismatch (valid signature for a smaller amount) -> 400.
+        Resp mismatch = call(HttpMethod.POST, "/webhooks/midtrans/demo", null, map(
+                "order_id", orderId, "status_code", "200", "gross_amount", "90000",
+                "transaction_status", "settlement",
+                "signature_key", MidtransSignature.signatureKey(orderId, "200", "90000", "webhook-secret-key")));
+        assertEquals(HttpStatus.BAD_REQUEST, mismatch.status(), mismatch.raw());
+
+        // Pending notification records no payment and keeps bill unpaid.
+        Resp pending = call(HttpMethod.POST, "/webhooks/midtrans/demo", null, map(
+                "order_id", orderId, "status_code", "201", "gross_amount", gross,
+                "transaction_status", "pending",
+                "signature_key", MidtransSignature.signatureKey(orderId, "201", gross, "webhook-secret-key")));
+        assertEquals(HttpStatus.OK, pending.status(), pending.raw());
+        assertEquals("ok", pending.body().path("status").asText());
+        assertTrue(pending.body().path("duplicate").isMissingNode());
+        assertEquals(0, call(HttpMethod.GET, "/api/v1/finance/payments?student_bill_id=" + billId, finance, null)
+                .body().size());
+
+        // Settlement settles bill and inserts verified Midtrans payment.
+        String settlementSig = MidtransSignature.signatureKey(orderId, "200", gross, "webhook-secret-key");
+        Resp settled = call(HttpMethod.POST, "/webhooks/midtrans/demo", null, map(
+                "order_id", orderId, "status_code", "200", "gross_amount", gross,
+                "transaction_status", "settlement", "signature_key", settlementSig));
+        assertEquals(HttpStatus.OK, settled.status(), settled.raw());
+        assertEquals("ok", settled.body().path("status").asText());
+        Resp payments = call(HttpMethod.GET, "/api/v1/finance/payments?student_bill_id=" + billId, finance, null);
+        assertEquals(1, payments.body().size());
+        assertEquals("verified", payments.body().get(0).path("status").asText());
+        assertEquals("midtrans", payments.body().get(0).path("method").asText());
+        assertEquals(orderId, payments.body().get(0).path("reference_no").asText());
+        Resp bills = call(HttpMethod.GET, "/api/v1/finance/bills?status=paid", owner, null);
+        assertEquals(1, bills.body().size());
+        assertEquals(100000, bills.body().get(0).path("paid_amount").asInt());
+
+        // Duplicate settlement is idempotent (no second payment).
+        Resp duplicate = call(HttpMethod.POST, "/webhooks/midtrans/demo", null, map(
+                "order_id", orderId, "status_code", "200", "gross_amount", gross,
+                "transaction_status", "settlement", "signature_key", settlementSig));
+        assertEquals(HttpStatus.OK, duplicate.status(), duplicate.raw());
+        assertEquals("ok", duplicate.body().path("status").asText());
+        assertTrue(duplicate.body().path("duplicate").asBoolean());
+        assertEquals(1, call(HttpMethod.GET, "/api/v1/finance/payments?student_bill_id=" + billId, finance, null)
+                .body().size());
     }
 
     @Test

@@ -23,7 +23,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return "/healthz".equals(path) || "OPTIONS".equalsIgnoreCase(request.getMethod());
+        return "/healthz".equals(path)
+                || path.startsWith("/webhooks/midtrans/")
+                || "OPTIONS".equalsIgnoreCase(request.getMethod());
     }
 
     @Override
