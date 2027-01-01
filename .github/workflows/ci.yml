@@ -256,6 +256,102 @@ jobs:
           COMM_E2E_MONGO_URI: mongodb://comm:comm@127.0.0.1:27019/?authSource=admin
         run: cargo test --manifest-path apps/communication/Cargo.toml --locked --test e2e_chat
 
+  messaging:
+    name: Go Kratos messaging (unit + feature + integration + E2E)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: messaging
+          POSTGRES_PASSWORD: messaging
+          POSTGRES_DB: edulink_messaging
+        options: >-
+          --health-cmd "pg_isready -U messaging -d edulink_messaging"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 5440:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/messaging/go.mod
+          cache-dependency-path: apps/messaging/go.sum
+      - name: Unit tests
+        run: |
+          RP_SERVICE=messaging RP_LAYER=unit scripts/reportportal/run-go-tests.sh apps/messaging edulink-ci-messaging-unit ./tests/unit/...
+      - name: Feature tests
+        run: |
+          RP_SERVICE=messaging RP_LAYER=feature scripts/reportportal/run-go-tests.sh apps/messaging edulink-ci-messaging-feature ./tests/feature/...
+      - name: Integration tests against Postgres
+        env:
+          MESSAGING_E2E_DATABASE_URL: postgres://messaging:messaging@127.0.0.1:5440/edulink_messaging?sslmode=disable
+        run: |
+          RP_SERVICE=messaging RP_LAYER=integration scripts/reportportal/run-go-tests.sh apps/messaging edulink-ci-messaging-integration -tags integration ./tests/integration/...
+      - name: E2E tests against Postgres
+        env:
+          MESSAGING_E2E_DATABASE_URL: postgres://messaging:messaging@127.0.0.1:5440/edulink_messaging?sslmode=disable
+        run: |
+          RP_SERVICE=messaging RP_LAYER=e2e scripts/reportportal/run-go-tests.sh apps/messaging edulink-ci-messaging-e2e -tags e2e ./tests/e2e
+
+  finance:
+    name: Spring Boot finance (unit + feature + integration + E2E)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: finance
+          POSTGRES_PASSWORD: finance
+          POSTGRES_DB: edulink_finance
+        options: >-
+          --health-cmd "pg_isready -U finance -d edulink_finance"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 5441:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Unit, feature, integration, and E2E tests
+        working-directory: apps/finance
+        env:
+          FINANCE_E2E_DB_URL: jdbc:postgresql://127.0.0.1:5441/edulink_finance
+          FINANCE_E2E_DB_USER: finance
+          FINANCE_E2E_DB_PASSWORD: finance
+        run: mvn -B -q test
+
+  cbt:
+    name: Flask CBT (unit + feature + integration + E2E)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cbt
+          POSTGRES_PASSWORD: cbt
+          POSTGRES_DB: edulink_cbt
+        options: >-
+          --health-cmd "pg_isready -U cbt -d edulink_cbt"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 5442:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CBT dependencies
+        run: pip install -r apps/cbt/requirements.txt
+      - name: Unit, feature, integration, and E2E tests
+        working-directory: apps/cbt
+        env:
+          CBT_E2E_DATABASE_URL: postgresql://cbt:cbt@127.0.0.1:5442/edulink_cbt
+        run: pytest -q tests/unit tests/feature tests/integration tests/e2e
+
   e2e:
     name: Playwright E2E (MVP #6)
     runs-on: ubuntu-latest

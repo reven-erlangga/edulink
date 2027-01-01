@@ -14,3 +14,6 @@ include:
   - path: apps/platform/docker-compose.yml
   - path: apps/academic/docker-compose.yml
   - path: apps/communication/docker-compose.yml
+  - path: apps/messaging/docker-compose.yml
+  - path: apps/finance/docker-compose.yml
+  - path: apps/cbt/docker-compose.yml

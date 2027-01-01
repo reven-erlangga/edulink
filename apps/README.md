@@ -16,6 +16,9 @@ apps/
 ├── attendance_cbt/         # S3 Attendance & CBT
 ├── school_admin/           # S4 School Admin
 ├── communication/          # S5 Communication — Rust + Rocket + MongoDB chat
+├── messaging/              # Notifications + announcements — Go Kratos + PostgreSQL
+├── finance/                # Billing, payments, gateway — Spring Boot + PostgreSQL
+├── cbt/                    # Exams, attempts, proctoring — Flask + PostgreSQL
 ├── asset/                  # Media asset service (Rust + Rocket) — storage, lookup by code, compression
 └── platform/               # S6 Platform
 ```
