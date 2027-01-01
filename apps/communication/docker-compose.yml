@@ -29,6 +29,9 @@ services:
       COMM_JWT_SECRET: "${COMM_JWT_SECRET:-dev-only-communication-jwt-secret-change-me}"
       COMM_JWT_ISSUER: "${COMM_JWT_ISSUER:-edulink}"
       COMM_JWT_AUDIENCE: "${COMM_JWT_AUDIENCE:-}"
+      COMM_ASSET_GRPC_URL: "${COMM_ASSET_GRPC_URL:-http://asset:9103}"
+      COMM_ASSET_BASE_URL: "${COMM_ASSET_BASE_URL:-http://localhost:8103}"
+      COMM_ASSET_TIMEOUT_SECS: "${COMM_ASSET_TIMEOUT_SECS:-5}"
       DOPBASE_SERVER: http://dopbase.local:8840
       DOPBASE_ENV: communication/development
       DOPBASE_TOKEN: "${DOPBASE_COMMUNICATION_TOKEN:-${DOPBASE_AUTH_TOKEN:-}}"

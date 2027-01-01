@@ -249,7 +249,7 @@ jobs:
       - name: Unit tests
         run: cargo test --manifest-path apps/communication/Cargo.toml --locked --lib
       - name: Feature tests
-        run: cargo test --manifest-path apps/communication/Cargo.toml --locked --test feature_chat
+        run: cargo test --manifest-path apps/communication/Cargo.toml --locked --test feature_chat --test feature_asset_grpc
       - name: E2E tests against MongoDB
         env:
           COMM_E2E: "1"

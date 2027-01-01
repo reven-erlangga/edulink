@@ -190,7 +190,7 @@ services:
       language: Rust
       framework: Rocket
     responsibilities:
-      - asset uploads and retrieval by unique code
+      - asset uploads and retrieval by unique code (HTTP and protobuf/gRPC)
       - S3-compatible object storage (MinIO now, AWS S3 later)
       - image and video compression
       - asset metadata persistence in PostgreSQL

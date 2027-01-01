@@ -2,12 +2,14 @@
 
 Rust + **Rocket** staff/student/parent chat service backed by **MongoDB**.
 Registered users in the same organization can chat 1:1 or in groups: rooms,
-membership, messages, attachments metadata, read markers, unread counts, and
-soft deletion.
+membership, messages, file attachments, read markers, unread counts, and soft
+deletion.
 
 The service is feature-driven and owns its own MongoDB database
-(`edulink_communication`). It replaces the old `communication_media` stub;
-binary uploads and media processing remain with `apps/asset`.
+(`edulink_communication`). Chat attachments are uploaded to and resolved from
+`apps/asset` over its **protobuf/gRPC** `edulink.asset.v1.AssetService`
+contract (`UploadAsset` / `GetAsset`); binary storage and media compression
+remain owned by the asset service.
 
 ## Stack
 
@@ -17,18 +19,23 @@ binary uploads and media processing remain with `apps/asset`.
 | Web framework | Rocket 0.5 (JSON API) |
 | Database | MongoDB 7 via `mongodb` driver (NoSQL documents) |
 | Auth | Shared HS256 JWT (`sub`, `org_id`, `name`, `role`/`roles`, `picture`) |
+| Asset integration | gRPC/protobuf client generated from `api/proto/asset/v1/asset.proto` (tonic) |
 | Secrets | DopBase (`communication/development`) |
-| Tests | Unit (inline modules), feature (Rocket local client + memory repo), E2E (Rocket + real MongoDB) |
+| Tests | Unit (inline modules), feature (Rocket local client + memory repo + gRPC asset stub), E2E (Rocket + real MongoDB + protobuf asset stub) |
 
 ## Feature Layout & Design Patterns
 
 ```text
 apps/communication/
 ├── Cargo.toml, Cargo.lock, Rocket.toml
+├── build.rs                           # compiles asset proto with vendored protoc
+├── api/proto/asset/v1/asset.proto     # Asset gRPC contract (client copy)
 ├── configs/config.yaml                # non-secret defaults; COMM_* env overrides
 ├── src/
 │   ├── main.rs, lib.rs                # entrypoint + Rocket app factory
 │   ├── config.rs, error.rs, auth.rs   # config, JSON errors, JWT verifier/guard
+│   ├── proto.rs                       # generated edulink.asset.v1 gRPC code
+│   ├── integration/asset.rs           # AssetGateway port + gRPC/memory adapters
 │   └── features/chat/
 │       ├── api.rs                     # Rocket routes and DTOs
 │       ├── domain/
@@ -40,9 +47,10 @@ apps/communication/
 │           ├── mongo_repository.rs    # MongoDB repository (production/E2E)
 │           └── memory_repository.rs   # in-memory repository (unit/feature tests)
 ├── tests/
-│   ├── common/mod.rs                  # token signing + test identities
-│   ├── feature_chat.rs                # HTTP feature tests (Rocket + memory repo)
-│   └── e2e_chat.rs                    # E2E: real Rocket + real MongoDB
+│   ├── common/mod.rs                  # token signing, identities, gRPC asset stub
+│   ├── feature_chat.rs                # HTTP feature tests (Rocket + memory adapters)
+│   ├── feature_asset_grpc.rs          # real protobuf/gRPC integration test
+│   └── e2e_chat.rs                    # E2E: real Rocket + real MongoDB + gRPC stub
 ├── Dockerfile, docker-compose.yml, docker-entrypoint.sh
 └── README.md
 ```
@@ -81,15 +89,28 @@ JWT verification uses `COMM_JWT_SECRET`, `COMM_JWT_ISSUER`, optional
 | `GET` | `/api/v1/rooms/<id>` | Room detail (member only) |
 | `POST` | `/api/v1/rooms/<id>/members` | Add group members (owner only) |
 | `DELETE` | `/api/v1/rooms/<id>/members/<user_id>` | Remove member / leave group (owner can remove others; last member deletes room) |
+| `POST` | `/api/v1/rooms/<id>/attachments` | Multipart `file` upload (member only) -> Asset gRPC `UploadAsset`; returns attachment metadata with `code` |
 | `GET` | `/api/v1/rooms/<id>/messages?before=<RFC3339>&limit=50` | Message page, ascending, cursor `next_before` for older messages |
-| `POST` | `/api/v1/rooms/<id>/messages` | Send message (`{"text":"...", "attachments":[...]}`); 201 |
+| `POST` | `/api/v1/rooms/<id>/messages` | Send message (`{"text":"...", "attachments":[...]}`); attachment `{"code":"AST-..."}` is resolved via Asset gRPC `GetAsset`; 201 |
 | `POST` | `/api/v1/rooms/<id>/read` | Mark room read for caller |
 | `DELETE` | `/api/v1/messages/<id>` | Soft-delete caller's message (group owner may moderate group messages) |
 
-Message text may be empty when at least one attachment metadata item is present.
-Attachments are metadata only (`url`, `name`, `mime`, `size`); binary uploads
-belong to `apps/asset`. URLs must be `http(s)` or an absolute `/...` path, and
-sizes are clamped to `chat.max_attachment_bytes`.
+Message text may be empty when at least one attachment is present. The normal
+chat attachment flow is:
+
+1. `POST /api/v1/rooms/<id>/attachments` (multipart `file`) uploads the bytes to
+   `apps/asset` over gRPC `UploadAsset` and returns
+   `{id, code, url, name, mime, size}` where `code` is the asset code (`AST-...`).
+2. Send the message with `attachments: [{"code": "AST-..."}]`. Communication
+   resolves each code through Asset gRPC `GetAsset` and stores the canonical
+   `code`, `url`, `name`, `mime`, and `size`; client-supplied metadata for a
+   coded attachment is ignored.
+
+Legacy URL-only attachments (`url`, `name`, `mime`, `size` without `code`)
+remain accepted for compatibility and validate that URLs are `http(s)` or an
+absolute `/...` path. Sizes are bounded by `chat.max_attachment_bytes` (5 MB).
+Asset unavailability returns `503 SERVICE_UNAVAILABLE`; oversize files return
+`413 PAYLOAD_TOO_LARGE`.
 
 Error bodies are stable JSON:
 
@@ -98,8 +119,8 @@ Error bodies are stable JSON:
 ```
 
 Codes: `VALIDATION_FAILED`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`,
-`NOT_FOUND`, `CONFLICT`, `DATABASE_ERROR`, `INTERNAL_ERROR`,
-`PAYLOAD_TOO_LARGE` (HTTP 400/401/403/404/409/413/422/500).
+`NOT_FOUND`, `CONFLICT`, `PAYLOAD_TOO_LARGE`, `SERVICE_UNAVAILABLE`,
+`DATABASE_ERROR`, `INTERNAL_ERROR` (HTTP 400/401/403/404/409/413/422/500/503).
 
 ### Example
 
@@ -109,10 +130,14 @@ curl -sS -X POST http://localhost:8106/api/v1/rooms/direct \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"user_id":"22222222-2222-4222-8222-222222222222","name":"Bob"}'
 
-# 2. Send a message
+# 2a. Upload a chat attachment through the Asset gRPC contract
+curl -sS -X POST http://localhost:8106/api/v1/rooms/$ROOM/attachments \
+  -H "Authorization: Bearer $TOKEN" -F 'file=@laporan.pdf'
+
+# 2b. Send a message (with optional attachment asset code)
 curl -sS -X POST http://localhost:8106/api/v1/rooms/$ROOM/messages \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"text":"Halo Bob"}'
+  -d '{"text":"Halo Bob", "attachments":[{"code":"AST-..."}]}'
 
 # 3. List messages / mark read
 curl -sS "http://localhost:8106/api/v1/rooms/$ROOM/messages?limit=20" \
@@ -130,7 +155,7 @@ and one-syllable fields** (all limits/counts/sizes are one syllable, e.g.
 | Collection | Fields | Purpose |
 |---|---|---|
 | `room` | `_id`, `org`, `type`, `name`, `key`, `mem[]`, `by`, `at`, `upd`, `last` | Direct (`type=direct`, unique `org+key`) and group rooms; `mem` holds member snapshots `{id,name,role,pic,at}`; `last` holds preview `{id,by,name,text,at}` |
-| `msg` | `_id`, `org`, `room`, `by`, `name`, `role`, `pic`, `text`, `att[]`, `at`, `del` | Messages and embedded attachment metadata `{id,url,name,mime,size}`; `del` is the soft-delete marker |
+| `msg` | `_id`, `org`, `room`, `by`, `name`, `role`, `pic`, `text`, `att[]`, `at`, `del` | Messages and embedded attachment metadata `{id,code,url,name,mime,size}` (`code` optional for legacy URLs); `del` is the soft-delete marker |
 | `read` | `_id`, `org`, `room`, `by`, `at` | Per-room read marker (`_id = <room>:<user>`) |
 
 Indexes are created idempotently on startup:
@@ -155,6 +180,9 @@ them (prefix `COMM_`):
 | `COMM_JWT_AUDIENCE` | empty | Optional JWT `aud` check |
 | `COMM_JWT_LEEWAY_SECS` | `0` | Clock-skew allowance |
 | `COMM_DEFAULT_ORG_ID` | demo UUID | Fallback org if token omits org claim |
+| `COMM_ASSET_GRPC_URL` | `http://127.0.0.1:9103` | Asset gRPC endpoint; compose uses `http://asset:9103`, empty disables asset calls |
+| `COMM_ASSET_BASE_URL` | `http://localhost:8103` | Public asset base URL used to build attachment download URLs |
+| `COMM_ASSET_TIMEOUT_SECS` | `5` | Asset gRPC request timeout |
 | `COMM_MAX_TEXT_LEN` | `2000` | Max message text characters |
 | `COMM_MAX_ATTACHMENTS` | `5` | Max attachments per message |
 | `COMM_MAX_ATTACHMENT_BYTES` | `5242880` | Attachment size clamp (5 MB) |
@@ -195,10 +223,10 @@ cd apps/communication
 # Unit tests (config, JWT verifier, domain, service policy/validation, memory repo)
 cargo test --lib
 
-# Feature tests (real Rocket local client, auth/error catchers, full chat flows)
-cargo test --test feature_chat
+# Feature tests (Rocket local client, full chat flows)
+cargo test --test feature_chat --test feature_asset_grpc
 
-# E2E tests (real Rocket HTTP server + real MongoDB, field-name assertions, restart persistence)
+# E2E tests (real Rocket + real MongoDB + protobuf/gRPC asset stub)
 docker run -d --name edulink-communication-mongo -p 127.0.0.1:27019:27017 \
   -e MONGO_INITDB_ROOT_USERNAME=comm -e MONGO_INITDB_ROOT_PASSWORD=comm mongo:7
 COMM_E2E=1 cargo test --test e2e_chat -- --nocapture

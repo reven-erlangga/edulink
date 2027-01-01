@@ -87,6 +87,9 @@ impl Room {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attachment {
     pub id: String,
+    /// Asset code (`AST-...`) when the attachment is backed by apps/asset.
+    /// Legacy URL-only attachments leave this empty.
+    pub code: Option<String>,
     pub url: String,
     pub name: String,
     pub mime: String,
@@ -205,6 +208,7 @@ mod tests {
         assert_eq!(msg.preview_text(), "");
         msg.att.push(Attachment {
             id: "a1".into(),
+            code: None,
             url: "https://x/a.png".into(),
             name: "a.png".into(),
             mime: "image/png".into(),

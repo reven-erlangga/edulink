@@ -5,6 +5,8 @@ pub mod auth;
 pub mod config;
 pub mod error;
 pub mod features;
+pub mod integration;
+pub mod proto;
 
 #[cfg(test)]
 pub mod test_support;
@@ -20,17 +22,19 @@ use crate::features::chat::api::{self, AppState};
 use crate::features::chat::application::service::ChatService;
 use crate::features::chat::domain::repository::ChatRepository;
 use crate::features::chat::infrastructure::mongo_repository::MongoChatRepository;
+use crate::integration::asset::{AssetGateway, GrpcAssetGateway, UnavailableAssetGateway};
 
 /// Dependencies injected into the Rocket app (the repository port allows test
 /// doubles and MongoDB in production/E2E).
 pub struct ChatDeps {
     pub repository: Arc<dyn ChatRepository>,
+    pub asset: Arc<dyn AssetGateway>,
 }
 
 /// Build the Rocket instance from config and an already-constructed repository.
 pub fn build_rocket(cfg: &Config, deps: ChatDeps) -> anyhow::Result<Rocket<Build>> {
     let verifier = TokenVerifier::new(&cfg.auth)?;
-    let service = ChatService::new(deps.repository, &cfg.chat);
+    let service = ChatService::new(deps.repository, deps.asset, &cfg.chat);
     let addr = cfg.socket_addr()?;
     let figment = rocket::Config::figment()
         .merge(("address", addr.ip().to_string()))
@@ -53,6 +57,7 @@ pub fn build_rocket(cfg: &Config, deps: ChatDeps) -> anyhow::Result<Rocket<Build
                 api::add_members,
                 api::remove_member,
                 api::list_messages,
+                api::upload_attachment,
                 api::send_message,
                 api::mark_read,
                 api::delete_message,
@@ -77,5 +82,12 @@ pub async fn build_from_config(cfg: &Config) -> anyhow::Result<Rocket<Build>> {
         MongoChatRepository::connect(&cfg.mongo.uri, &cfg.mongo.db, cfg.mongo.max_pool_size)
             .await?,
     );
-    build_rocket(cfg, ChatDeps { repository })
+    let asset: Arc<dyn AssetGateway> = if cfg.asset.grpc_url.trim().is_empty() {
+        Arc::new(UnavailableAssetGateway::new(
+            "asset.grpc_url belum dikonfigurasi",
+        ))
+    } else {
+        Arc::new(GrpcAssetGateway::connect(&cfg.asset)?)
+    };
+    build_rocket(cfg, ChatDeps { repository, asset })
 }

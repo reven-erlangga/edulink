@@ -8,6 +8,7 @@ use std::sync::Arc;
 use communication::build_rocket;
 use communication::config::Config;
 use communication::features::chat::infrastructure::memory_repository::MemoryChatRepository;
+use communication::integration::asset::MemoryAssetGateway;
 use communication::ChatDeps;
 use rocket::http::{ContentType, Header, Status};
 use rocket::local::asynchronous::Client;
@@ -27,6 +28,7 @@ async fn test_client() -> (Client, Arc<MemoryChatRepository>) {
         &cfg,
         ChatDeps {
             repository: repo.clone(),
+            asset: Arc::new(MemoryAssetGateway::new("http://asset.test")),
         },
     )
     .unwrap();
@@ -541,4 +543,96 @@ async fn malformed_json_and_unknown_routes_return_json_errors() {
 
     let (status, body) = get(&client, "/api/v1/does-not-exist", &alice).await;
     assert_error(status, &body, Status::NotFound, "NOT_FOUND");
+}
+
+#[tokio::test]
+async fn uploads_attachment_through_asset_gateway_and_sends_by_code() {
+    let (client, _) = test_client().await;
+    let alice = common::alice();
+    let bob = common::bob();
+    let carol = common::carol();
+
+    let (_, room) = post(
+        &client,
+        "/api/v1/rooms/direct",
+        &alice,
+        json!({ "user_id": common::BOB }),
+    )
+    .await;
+    let room_id = room["id"].as_str().unwrap().to_string();
+
+    // Non-member cannot upload to the room.
+    let payload = b"%PDF-1.4 isi lampiran";
+    let body = common::multipart_body("file", "laporan.pdf", "application/pdf", payload);
+    let response = client
+        .post(format!("/api/v1/rooms/{room_id}/attachments"))
+        .header(auth(&carol))
+        .header(ContentType::parse_flexible(&common::multipart_content_type()).unwrap())
+        .body(body)
+        .dispatch()
+        .await;
+    assert_eq!(response.status(), Status::Forbidden);
+
+    // Member uploads via communication -> in-memory asset gateway.
+    let body = common::multipart_body("file", "laporan.pdf", "application/pdf", payload);
+    let response = client
+        .post(format!("/api/v1/rooms/{room_id}/attachments"))
+        .header(auth(&alice))
+        .header(ContentType::parse_flexible(&common::multipart_content_type()).unwrap())
+        .body(body)
+        .dispatch()
+        .await;
+    assert_eq!(response.status(), Status::Created);
+    let uploaded: Value = response.into_json().await.unwrap();
+    let code = uploaded["code"].as_str().expect("asset code").to_string();
+    assert!(code.starts_with("AST-"));
+    assert_eq!(
+        uploaded["url"],
+        format!("http://asset.test/api/v1/assets/{code}/content")
+    );
+    assert_eq!(uploaded["name"], "laporan.pdf");
+    assert_eq!(uploaded["mime"], "application/pdf");
+    assert_eq!(uploaded["size"], payload.len() as i64);
+
+    // Send message by asset code; server resolves canonical metadata.
+    let (status, msg) = post(
+        &client,
+        &format!("/api/v1/rooms/{room_id}/messages"),
+        &alice,
+        json!({
+            "text": "ini lampirannya",
+            "attachments": [{
+                "code": code,
+                "url": "https://spoof.test/evil",
+                "name": "evil.exe",
+                "mime": "application/x-msdownload",
+                "size": 1
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(status, Status::Created, "body = {msg}");
+    assert_eq!(msg["attachments"][0]["code"], code.as_str());
+    assert_eq!(msg["attachments"][0]["url"], uploaded["url"]);
+    assert_eq!(msg["attachments"][0]["name"], "laporan.pdf");
+    assert_eq!(msg["attachments"][0]["mime"], "application/pdf");
+    assert_eq!(msg["attachments"][0]["size"], payload.len() as i64);
+
+    // Bob sees the attachment metadata and asset code.
+    let (status, messages) = get(&client, &format!("/api/v1/rooms/{room_id}/messages"), &bob).await;
+    assert_eq!(status, Status::Ok);
+    assert_eq!(
+        messages["items"][0]["attachments"][0]["code"],
+        code.as_str()
+    );
+
+    // Unknown asset code is rejected.
+    let (status, body) = post(
+        &client,
+        &format!("/api/v1/rooms/{room_id}/messages"),
+        &alice,
+        json!({ "text": "x", "attachments": [{ "code": "AST-MISSING" }] }),
+    )
+    .await;
+    assert_error(status, &body, Status::BadRequest, "VALIDATION_FAILED");
 }

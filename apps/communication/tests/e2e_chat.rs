@@ -18,6 +18,7 @@ use communication::build_from_config;
 use communication::config::Config;
 use mongodb::bson::{doc, Document};
 use mongodb::Client as MongoClient;
+use reqwest::multipart;
 use reqwest::Method;
 use serde_json::{json, Value};
 
@@ -105,9 +106,14 @@ async fn e2e_chat_through_real_rocket_and_mongodb() {
     let db = admin.database(&db_name);
     let _ = db.drop().await;
 
+    let (asset_grpc_url, asset_state, asset_stub) = common::start_asset_stub().await;
+
     let port = free_port();
     let base = format!("http://127.0.0.1:{port}");
-    let cfg = e2e_config(port, &uri, &db_name);
+    let mut cfg = e2e_config(port, &uri, &db_name);
+    cfg.asset.grpc_url = asset_grpc_url.clone();
+    cfg.asset.base_url = "http://localhost:8103".into();
+    cfg.asset.timeout_secs = 3;
     let rocket = build_from_config(&cfg)
         .await
         .expect("build service against real MongoDB");
@@ -416,6 +422,77 @@ async fn e2e_chat_through_real_rocket_and_mongodb() {
     assert_eq!(status, 200, "body = {dave_view}");
     assert_eq!(dave_view["members"].as_array().unwrap().len(), 4);
 
+    // Upload a group attachment through Communication -> Asset gRPC stub,
+    // then send a message referencing the returned asset code.
+    let form = multipart::Form::new().part(
+        "file",
+        multipart::Part::bytes(b"laporan e2e lewat proto".to_vec())
+            .file_name("laporan-e2e.pdf")
+            .mime_str("application/pdf")
+            .unwrap(),
+    );
+    let resp = http
+        .post(format!("{base}/api/v1/rooms/{group_id}/attachments"))
+        .bearer_auth(&alice)
+        .multipart(form)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), reqwest::StatusCode::CREATED);
+    let uploaded: Value = resp.json().await.unwrap();
+    let att_code = uploaded["code"].as_str().unwrap().to_string();
+    assert_eq!(uploaded["name"], "laporan-e2e.pdf");
+    assert_eq!(uploaded["mime"], "application/pdf");
+    assert_eq!(
+        uploaded["url"],
+        format!("http://localhost:8103/api/v1/assets/{att_code}/content")
+    );
+    assert_eq!(
+        asset_state
+            .uploads
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    assert_eq!(
+        asset_state.stored_bytes(&att_code).unwrap(),
+        b"laporan e2e lewat proto"
+    );
+
+    let (status, group_msg) = call(
+        &http,
+        &base,
+        Method::POST,
+        &format!("/api/v1/rooms/{group_id}/messages"),
+        Some(&alice),
+        Some(json!({
+            "text": "lampiran grup",
+            "attachments": [{ "code": att_code }]
+        })),
+    )
+    .await;
+    assert_eq!(status, 201, "body = {group_msg}");
+    assert_eq!(group_msg["attachments"][0]["code"], att_code.as_str());
+    assert_eq!(group_msg["attachments"][0]["name"], "laporan-e2e.pdf");
+    assert_eq!(
+        asset_state.gets.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    let group_msg_id = group_msg["id"].as_str().unwrap();
+    let group_msg_doc = msgs_coll
+        .find_one(doc! { "_id": group_msg_id })
+        .await
+        .unwrap()
+        .expect("group message persisted");
+    let att_doc = group_msg_doc.get_array("att").unwrap()[0]
+        .as_document()
+        .unwrap();
+    assert_eq!(att_doc.get_str("code").unwrap(), att_code);
+    assert_eq!(
+        att_doc.get_str("url").unwrap(),
+        format!("http://localhost:8103/api/v1/assets/{att_code}/content")
+    );
+    assert_eq!(att_doc.get_i64("size").unwrap(), 23);
+
     let (status, removed) = call(
         &http,
         &base,
@@ -492,7 +569,10 @@ async fn e2e_chat_through_real_rocket_and_mongodb() {
     server.abort();
     let port2 = free_port();
     let base2 = format!("http://127.0.0.1:{port2}");
-    let cfg2 = e2e_config(port2, &uri, &db_name);
+    let mut cfg2 = e2e_config(port2, &uri, &db_name);
+    cfg2.asset.grpc_url = asset_grpc_url;
+    cfg2.asset.base_url = "http://localhost:8103".into();
+    cfg2.asset.timeout_secs = 3;
     let rocket2 = build_from_config(&cfg2)
         .await
         .expect("rebuild service against same MongoDB");
@@ -537,5 +617,6 @@ async fn e2e_chat_through_real_rocket_and_mongodb() {
     assert_eq!(messages_after["items"].as_array().unwrap().len(), 2);
 
     server2.abort();
+    asset_stub.abort();
     let _ = db.drop().await;
 }

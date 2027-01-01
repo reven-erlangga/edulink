@@ -23,6 +23,10 @@ pub enum AppError {
     NotFound(String),
     #[error("{0}")]
     Conflict(String),
+    #[error("{0}")]
+    PayloadTooLarge(String),
+    #[error("{0}")]
+    Unavailable(String),
     #[error("database error: {0}")]
     Database(String),
     #[error("internal error: {0}")]
@@ -54,6 +58,14 @@ impl AppError {
         Self::Conflict(message.into())
     }
 
+    pub fn payload_too_large(message: impl Into<String>) -> Self {
+        Self::PayloadTooLarge(message.into())
+    }
+
+    pub fn unavailable(message: impl Into<String>) -> Self {
+        Self::Unavailable(message.into())
+    }
+
     pub fn status(&self) -> Status {
         match self {
             Self::Validation(_) | Self::BadRequest(_) => Status::BadRequest,
@@ -61,6 +73,8 @@ impl AppError {
             Self::Forbidden(_) => Status::Forbidden,
             Self::NotFound(_) => Status::NotFound,
             Self::Conflict(_) => Status::Conflict,
+            Self::PayloadTooLarge(_) => Status::PayloadTooLarge,
+            Self::Unavailable(_) => Status::ServiceUnavailable,
             Self::Database(_) | Self::Internal(_) => Status::InternalServerError,
         }
     }
@@ -73,6 +87,8 @@ impl AppError {
             Self::Forbidden(_) => "FORBIDDEN",
             Self::NotFound(_) => "NOT_FOUND",
             Self::Conflict(_) => "CONFLICT",
+            Self::PayloadTooLarge(_) => "PAYLOAD_TOO_LARGE",
+            Self::Unavailable(_) => "SERVICE_UNAVAILABLE",
             Self::Database(_) => "DATABASE_ERROR",
             Self::Internal(_) => "INTERNAL_ERROR",
         }

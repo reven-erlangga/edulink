@@ -14,6 +14,7 @@ use crate::features::chat::domain::entity::{
     direct_key, Attachment, Member, Message, ReadState, Room, RoomType,
 };
 use crate::features::chat::domain::repository::ChatRepository;
+use crate::integration::asset::{AssetError, AssetGateway, AssetInfo};
 
 /// Monotonic millisecond clock. MongoDB timestamps store milliseconds, so
 /// advancing on equal timestamps keeps message ordering and cursors stable.
@@ -104,6 +105,9 @@ pub struct MessagePage {
 
 #[derive(Debug, Clone)]
 pub struct AttachmentInput {
+    /// Asset code returned by the asset upload endpoint. When present the
+    /// asset metadata is resolved over gRPC and overrides url/name/mime/size.
+    pub code: Option<String>,
     pub url: String,
     pub name: String,
     pub mime: String,
@@ -118,14 +122,20 @@ pub struct MemberInput {
 
 pub struct ChatService {
     repo: Arc<dyn ChatRepository>,
+    asset: Arc<dyn AssetGateway>,
     policy: ChatPolicy,
     clock: Clock,
 }
 
 impl ChatService {
-    pub fn new(repo: Arc<dyn ChatRepository>, cfg: &ChatConfig) -> Self {
+    pub fn new(
+        repo: Arc<dyn ChatRepository>,
+        asset: Arc<dyn AssetGateway>,
+        cfg: &ChatConfig,
+    ) -> Self {
         Self {
             repo,
+            asset,
             policy: ChatPolicy::from(cfg),
             clock: Clock::system(),
         }
@@ -435,14 +445,14 @@ impl ChatService {
                 self.policy.max_attachments
             )));
         }
-        let now = self.clock.next();
-        let att = attachments
-            .into_iter()
-            .map(|input| self.validate_attachment(input, now))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut att = Vec::with_capacity(attachments.len());
+        for input in attachments {
+            att.push(self.resolve_attachment(input).await?);
+        }
         if text.is_empty() && att.is_empty() {
             return Err(AppError::bad_request("pesan tidak boleh kosong"));
         }
+        let now = self.clock.next();
         let message = Message {
             id: Uuid::new_v4().to_string(),
             org: auth.org_id.clone(),
@@ -468,6 +478,55 @@ impl ChatService {
         room.upd = now;
         self.repo.update_room(&room).await?;
         Ok(message)
+    }
+
+    /// Upload a chat attachment to the asset service over gRPC and return the
+    /// asset metadata that can then be referenced by `code` in a message.
+    pub async fn upload_attachment(
+        &self,
+        auth: &AuthUser,
+        room_id: &str,
+        filename: &str,
+        content_type: &str,
+        bytes: Vec<u8>,
+    ) -> Result<Attachment, AppError> {
+        let _room = self.room_for_member(auth, room_id).await?;
+        if bytes.is_empty() {
+            return Err(AppError::validation("file lampiran kosong"));
+        }
+        if bytes.len() as i64 > self.policy.max_attachment_bytes {
+            return Err(AppError::payload_too_large(format!(
+                "ukuran lampiran maksimal {} byte",
+                self.policy.max_attachment_bytes
+            )));
+        }
+        let filename = {
+            let cleaned = clean_name(filename, 200);
+            if cleaned.is_empty() {
+                "lampiran".to_string()
+            } else {
+                cleaned
+            }
+        };
+        let content_type = {
+            let normalized = content_type
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            if normalized.is_empty() {
+                "application/octet-stream".to_string()
+            } else {
+                normalized
+            }
+        };
+        let info = self
+            .asset
+            .upload(&filename, &content_type, bytes, false)
+            .await
+            .map_err(map_asset_error)?;
+        self.attachment_from_asset(info)
     }
 
     pub async fn delete_message(&self, auth: &AuthUser, message_id: &str) -> Result<(), AppError> {
@@ -559,11 +618,56 @@ impl ChatService {
         raw.unwrap_or(self.policy.page_default).clamp(1, cap.max(1))
     }
 
-    fn validate_attachment(
-        &self,
-        input: AttachmentInput,
-        _now: DateTime<Utc>,
-    ) -> Result<Attachment, AppError> {
+    async fn resolve_attachment(&self, input: AttachmentInput) -> Result<Attachment, AppError> {
+        if let Some(code) = input
+            .code
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+        {
+            let info = self.asset.get(code).await.map_err(map_asset_error)?;
+            return self.attachment_from_asset(info);
+        }
+        self.validate_url_attachment(input)
+    }
+
+    fn attachment_from_asset(&self, info: AssetInfo) -> Result<Attachment, AppError> {
+        if info.code.trim().is_empty() {
+            return Err(AppError::Internal("asset code is empty".into()));
+        }
+        if info.size_bytes > self.policy.max_attachment_bytes {
+            return Err(AppError::payload_too_large(format!(
+                "ukuran lampiran maksimal {} byte",
+                self.policy.max_attachment_bytes
+            )));
+        }
+        let name = {
+            let cleaned = clean_name(&info.filename, 180);
+            if cleaned.is_empty() {
+                "lampiran".to_string()
+            } else {
+                cleaned
+            }
+        };
+        let mime = {
+            let raw = info.content_type.trim().to_lowercase();
+            if raw.is_empty() {
+                "application/octet-stream".to_string()
+            } else {
+                raw.chars().take(120).collect::<String>()
+            }
+        };
+        Ok(Attachment {
+            id: Uuid::new_v4().to_string(),
+            code: Some(info.code),
+            url: info.content_url,
+            name,
+            mime,
+            size: info.size_bytes.max(0),
+        })
+    }
+
+    fn validate_url_attachment(&self, input: AttachmentInput) -> Result<Attachment, AppError> {
         let url = input.url.trim();
         if url.is_empty() || url.chars().count() > 2048 {
             return Err(AppError::validation("url lampiran tidak valid"));
@@ -596,11 +700,24 @@ impl ChatService {
         let size = input.size.clamp(0, self.policy.max_attachment_bytes);
         Ok(Attachment {
             id: Uuid::new_v4().to_string(),
+            code: None,
             url: url.to_string(),
             name,
             mime,
             size,
         })
+    }
+}
+
+fn map_asset_error(err: AssetError) -> AppError {
+    match err {
+        AssetError::NotFound(_) => AppError::validation("lampiran tidak ditemukan"),
+        AssetError::InvalidArgument(_) => AppError::validation("lampiran tidak valid"),
+        AssetError::PayloadTooLarge(_) => {
+            AppError::payload_too_large("ukuran lampiran melebihi batas")
+        }
+        AssetError::Unavailable(_) => AppError::unavailable("layanan aset tidak tersedia"),
+        AssetError::Internal(detail) => AppError::Internal(detail),
     }
 }
 
@@ -636,6 +753,7 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::features::chat::infrastructure::memory_repository::MemoryChatRepository;
+    use crate::integration::asset::{MemoryAssetGateway, UnavailableAssetGateway};
     use chrono::TimeZone;
 
     fn user(id: &str, name: &str, org: &str) -> AuthUser {
@@ -652,7 +770,12 @@ mod tests {
         let cfg = Config::default();
         let repo = Arc::new(MemoryChatRepository::new());
         let clock = Clock::fixed(Utc.with_ymd_and_hms(2027, 1, 1, 8, 0, 0).unwrap());
-        let service = ChatService::new(repo.clone(), &cfg.chat).with_clock(clock);
+        let service = ChatService::new(
+            repo.clone(),
+            Arc::new(MemoryAssetGateway::new("http://asset.test")),
+            &cfg.chat,
+        )
+        .with_clock(clock);
         (service, repo)
     }
 
@@ -828,6 +951,7 @@ mod tests {
         );
 
         let bad_att = AttachmentInput {
+            code: None,
             url: "javascript:alert(1)".into(),
             name: "x".into(),
             mime: "text/html".into(),
@@ -842,6 +966,7 @@ mod tests {
         );
 
         let att = AttachmentInput {
+            code: None,
             url: " https://cdn.test/uploads/chat/file.pdf ".into(),
             name: "  modul.pdf ".into(),
             mime: " APPLICATION/PDF ".into(),
@@ -920,6 +1045,7 @@ mod tests {
 
         let too_many = (0..=svc.policy().max_attachments)
             .map(|i| AttachmentInput {
+                code: None,
                 url: format!("/uploads/chat/{i}.png"),
                 name: "a.png".into(),
                 mime: "image/png".into(),
@@ -941,6 +1067,7 @@ mod tests {
                 &room_id,
                 "",
                 vec![AttachmentInput {
+                    code: None,
                     url: "/uploads/chat/a.png".into(),
                     name: "".into(),
                     mime: "".into(),
@@ -1012,7 +1139,11 @@ mod tests {
         chat.max_rooms = 1;
         chat.page_max = 5;
         let repo = Arc::new(MemoryChatRepository::new());
-        let svc = ChatService::new(repo, &chat);
+        let svc = ChatService::new(
+            repo,
+            Arc::new(MemoryAssetGateway::new("http://asset.test")),
+            &chat,
+        );
         let (alice, bob, carol, _) = ids();
         let org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string();
         let a = user(&alice, "Alice", &org);
@@ -1025,5 +1156,141 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(svc.resolve_limit(None, 100), 5);
         assert_eq!(svc.resolve_limit(Some(0), 100), 1);
+    }
+
+    #[tokio::test]
+    async fn asset_upload_returns_code_and_resolves_message_attachments() {
+        let cfg = Config::default();
+        let repo = Arc::new(MemoryChatRepository::new());
+        let asset = Arc::new(MemoryAssetGateway::new("http://asset.test"));
+        let clock = Clock::fixed(Utc.with_ymd_and_hms(2027, 1, 1, 8, 0, 0).unwrap());
+        let svc = ChatService::new(repo, asset.clone(), &cfg.chat).with_clock(clock);
+        let (alice, bob, carol, _) = ids();
+        let org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string();
+        let a = user(&alice, "Alice", &org);
+        let c = user(&carol, "Carol", &org);
+        let (room, _) = svc.create_direct_room(&a, &bob, Some("Bob")).await.unwrap();
+        let room_id = room.room.id;
+
+        let pending = svc
+            .upload_attachment(
+                &a,
+                &room_id,
+                "../../modul.pdf",
+                "Application/PDF; charset=binary",
+                b"hello".to_vec(),
+            )
+            .await
+            .unwrap();
+        let code = pending.code.clone().expect("asset code");
+        assert!(code.starts_with("AST-"));
+        assert_eq!(pending.name, "modul.pdf");
+        assert_eq!(pending.mime, "application/pdf");
+        assert_eq!(pending.size, 5);
+        assert_eq!(
+            pending.url,
+            format!("http://asset.test/api/v1/assets/{code}/content")
+        );
+        assert_eq!(asset.count(), 1);
+        assert_eq!(asset.stored_bytes(&code).unwrap(), b"hello");
+
+        // Non-member cannot upload; empty file and unavailable are rejected.
+        assert_eq!(
+            svc.upload_attachment(&c, &room_id, "a.txt", "text/plain", b"x".to_vec())
+                .await
+                .unwrap_err()
+                .code(),
+            "FORBIDDEN"
+        );
+        assert_eq!(
+            svc.upload_attachment(&a, &room_id, "a.txt", "text/plain", vec![])
+                .await
+                .unwrap_err()
+                .code(),
+            "VALIDATION_FAILED"
+        );
+
+        // Sending by asset code resolves canonical metadata from the gateway,
+        // ignoring spoofed client url/name/mime/size fields.
+        let msg = svc
+            .send_message(
+                &a,
+                &room_id,
+                "",
+                vec![AttachmentInput {
+                    code: Some(code.clone()),
+                    url: "https://evil.test/x".into(),
+                    name: "evil.exe".into(),
+                    mime: "application/x-msdownload".into(),
+                    size: 999,
+                }],
+            )
+            .await
+            .unwrap();
+        assert_eq!(msg.att.len(), 1);
+        assert_eq!(msg.att[0].code.as_deref(), Some(code.as_str()));
+        assert_eq!(msg.att[0].url, pending.url);
+        assert_eq!(msg.att[0].name, "modul.pdf");
+        assert_eq!(msg.att[0].mime, "application/pdf");
+        assert_eq!(msg.att[0].size, 5);
+
+        let err = svc
+            .send_message(
+                &a,
+                &room_id,
+                "x",
+                vec![AttachmentInput {
+                    code: Some("AST-MISSING".into()),
+                    url: String::new(),
+                    name: String::new(),
+                    mime: String::new(),
+                    size: 0,
+                }],
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "VALIDATION_FAILED");
+    }
+
+    #[tokio::test]
+    async fn asset_unavailable_and_size_limit_errors() {
+        let cfg = Config::default();
+        let repo = Arc::new(MemoryChatRepository::new());
+        let svc = ChatService::new(
+            repo.clone(),
+            Arc::new(UnavailableAssetGateway::new("asset down")),
+            &cfg.chat,
+        );
+        let (alice, bob, _, _) = ids();
+        let org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string();
+        let a = user(&alice, "Alice", &org);
+        let _ = &bob;
+        let (room, _) = svc.create_direct_room(&a, &bob, None).await.unwrap();
+        let err = svc
+            .upload_attachment(&a, &room.room.id, "a.txt", "text/plain", b"x".to_vec())
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "SERVICE_UNAVAILABLE");
+        assert_eq!(err.status(), rocket::http::Status::ServiceUnavailable);
+
+        let mut chat = cfg.chat.clone();
+        chat.max_attachment_bytes = 4;
+        let svc2 = ChatService::new(
+            repo,
+            Arc::new(MemoryAssetGateway::new("http://asset.test")),
+            &chat,
+        );
+        let err = svc2
+            .upload_attachment(
+                &a,
+                &room.room.id,
+                "big.txt",
+                "text/plain",
+                b"12345".to_vec(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "PAYLOAD_TOO_LARGE");
+        assert_eq!(err.status(), rocket::http::Status::PayloadTooLarge);
     }
 }

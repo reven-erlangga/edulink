@@ -67,6 +67,8 @@ struct RoomDoc {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct AttDoc {
     id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    code: Option<String>,
     url: String,
     name: String,
     mime: String,
@@ -201,6 +203,7 @@ fn message_to_doc(msg: &Message) -> MessageDoc {
             .iter()
             .map(|a| AttDoc {
                 id: a.id.clone(),
+                code: a.code.clone(),
                 url: a.url.clone(),
                 name: a.name.clone(),
                 mime: a.mime.clone(),
@@ -227,6 +230,7 @@ fn message_from_doc(doc: MessageDoc) -> Message {
             .into_iter()
             .map(|a| Attachment {
                 id: a.id,
+                code: a.code,
                 url: a.url,
                 name: a.name,
                 mime: a.mime,

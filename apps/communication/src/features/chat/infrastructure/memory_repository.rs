@@ -288,6 +288,7 @@ mod tests {
             text: "halo".into(),
             att: vec![Attachment {
                 id: "a".into(),
+                code: None,
                 url: "https://x/a".into(),
                 name: "a".into(),
                 mime: "text/plain".into(),

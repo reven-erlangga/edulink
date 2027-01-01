@@ -14,7 +14,8 @@ RUN apk add --no-cache curl tar \
 
 FROM rust:1-slim-bookworm AS builder
 WORKDIR /src
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock build.rs ./
+COPY api ./api
 COPY src ./src
 RUN cargo build --release --locked
 

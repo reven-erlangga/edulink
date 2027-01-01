@@ -4,8 +4,11 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
+use rocket::form::{Form, FromForm};
+use rocket::fs::TempFile;
 use rocket::http::Status;
 use rocket::serde::json::Json;
+use rocket::tokio::io::AsyncReadExt;
 use rocket::{delete, get, post, State};
 use serde::{Deserialize, Serialize};
 
@@ -101,6 +104,8 @@ pub struct GroupRoomRequest {
 
 #[derive(Debug, Deserialize)]
 pub struct AttachmentRequest {
+    #[serde(default, alias = "asset_code")]
+    pub code: Option<String>,
     #[serde(default)]
     pub url: String,
     #[serde(default)]
@@ -160,6 +165,8 @@ pub struct RoomListResponse {
 #[derive(Debug, Serialize)]
 pub struct AttachmentResponse {
     pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     pub url: String,
     pub name: String,
     pub mime: String,
@@ -238,6 +245,19 @@ fn to_room_response(view: RoomView, user_id: &str) -> RoomResponse {
     }
 }
 
+fn to_attachment_response(
+    a: crate::features::chat::domain::entity::Attachment,
+) -> AttachmentResponse {
+    AttachmentResponse {
+        id: a.id,
+        code: a.code,
+        url: a.url,
+        name: a.name,
+        mime: a.mime,
+        size: a.size,
+    }
+}
+
 fn to_message_response(msg: Message, me: &str) -> MessageResponse {
     MessageResponse {
         id: msg.id,
@@ -249,17 +269,7 @@ fn to_message_response(msg: Message, me: &str) -> MessageResponse {
         body: msg.text,
         created_at: msg.at,
         mine: msg.by == me,
-        attachments: msg
-            .att
-            .into_iter()
-            .map(|a| AttachmentResponse {
-                id: a.id,
-                url: a.url,
-                name: a.name,
-                mime: a.mime,
-                size: a.size,
-            })
-            .collect(),
+        attachments: msg.att.into_iter().map(to_attachment_response).collect(),
         deleted: msg.del.is_some(),
     }
 }
@@ -407,6 +417,51 @@ pub async fn list_messages(
     }))
 }
 
+#[derive(FromForm)]
+pub struct UploadAttachmentForm<'r> {
+    pub file: TempFile<'r>,
+}
+
+/// Upload a file to the asset service (gRPC) and return attachment metadata
+/// that can be referenced by `code` when sending a message.
+#[post("/api/v1/rooms/<id>/attachments", data = "<form>")]
+pub async fn upload_attachment(
+    auth: ChatAuth,
+    state: &State<AppState>,
+    id: &str,
+    form: Form<UploadAttachmentForm<'_>>,
+) -> Result<(Status, Json<AttachmentResponse>), AppError> {
+    let user = auth.user()?;
+    let form = form.into_inner();
+    let filename = form
+        .file
+        .raw_name()
+        .map(|name| name.dangerous_unsafe_unsanitized_raw().as_str().to_string())
+        .unwrap_or_else(|| "lampiran".to_string());
+    let content_type = form
+        .file
+        .content_type()
+        .map(|c| c.to_string())
+        .unwrap_or_default();
+    let mut bytes = Vec::with_capacity(form.file.len() as usize);
+    {
+        let mut reader = form
+            .file
+            .open()
+            .await
+            .map_err(|e| AppError::Validation(format!("gagal membaca file lampiran: {e}")))?;
+        reader
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|e| AppError::Validation(format!("gagal membaca file lampiran: {e}")))?;
+    }
+    let attachment = state
+        .service
+        .upload_attachment(&user, id, &filename, &content_type, bytes)
+        .await?;
+    Ok((Status::Created, Json(to_attachment_response(attachment))))
+}
+
 #[post("/api/v1/rooms/<id>/messages", data = "<body>")]
 pub async fn send_message(
     auth: ChatAuth,
@@ -420,6 +475,7 @@ pub async fn send_message(
         .attachments
         .into_iter()
         .map(|a| AttachmentInput {
+            code: a.code,
             url: a.url,
             name: a.name,
             mime: a.mime,

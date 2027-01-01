@@ -43,7 +43,7 @@
     "test:academic:e2e": "scripts/reportportal/run-go-tests.sh apps/academic edulink-academic-e2e -tags e2e ./tests/e2e",
     "test:communication": "cd apps/communication && cargo test",
     "test:communication:unit": "cd apps/communication && cargo test --lib",
-    "test:communication:feature": "cd apps/communication && cargo test --test feature_chat",
+    "test:communication:feature": "cd apps/communication && cargo test --test feature_chat --test feature_asset_grpc",
     "test:communication:e2e": "cd apps/communication && COMM_E2E=1 cargo test --test e2e_chat"
   },
   "devDependencies": {

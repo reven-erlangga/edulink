@@ -13,6 +13,7 @@ pub struct Config {
     pub server: ServerConfig,
     pub mongo: MongoConfig,
     pub auth: AuthConfig,
+    pub asset: AssetConfig,
     pub chat: ChatConfig,
 }
 
@@ -33,6 +34,11 @@ impl Default for Config {
                 jwt_audience: String::new(),
                 jwt_leeway_secs: 0,
                 default_org_id: "00000000-0000-0000-0000-000000000001".to_string(),
+            },
+            asset: AssetConfig {
+                grpc_url: "http://127.0.0.1:9103".to_string(),
+                base_url: "http://localhost:8103".to_string(),
+                timeout_secs: 5,
             },
             chat: ChatConfig {
                 max_text_len: 2000,
@@ -67,6 +73,14 @@ pub struct AuthConfig {
     pub jwt_audience: String,
     pub jwt_leeway_secs: i64,
     pub default_org_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AssetConfig {
+    /// gRPC endpoint of the asset service. Empty disables uploads/resolution.
+    pub grpc_url: String,
+    pub base_url: String,
+    pub timeout_secs: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -129,6 +143,17 @@ impl Config {
         if let Some(v) = env_value("COMM_DEFAULT_ORG_ID") {
             self.auth.default_org_id = v;
         }
+        if let Some(v) = env_value("COMM_ASSET_GRPC_URL") {
+            self.asset.grpc_url = v;
+        }
+        if let Some(v) = env_value("COMM_ASSET_BASE_URL") {
+            self.asset.base_url = v;
+        }
+        if let Some(v) = env_value("COMM_ASSET_TIMEOUT_SECS") {
+            self.asset.timeout_secs = v
+                .parse()
+                .context("COMM_ASSET_TIMEOUT_SECS must be an integer")?;
+        }
         if let Some(v) = env_value("COMM_MAX_TEXT_LEN") {
             self.chat.max_text_len = v.parse().context("COMM_MAX_TEXT_LEN must be an integer")?;
         }
@@ -182,6 +207,21 @@ impl Config {
         if uuid::Uuid::parse_str(self.auth.default_org_id.trim()).is_err() {
             bail!("auth.default_org_id must be a UUID");
         }
+        let asset_url = self.asset.grpc_url.trim();
+        if !asset_url.is_empty()
+            && !(asset_url.starts_with("http://") || asset_url.starts_with("https://"))
+        {
+            bail!("asset.grpc_url must start with http:// or https://");
+        }
+        let base_url = self.asset.base_url.trim();
+        if !base_url.is_empty()
+            && !(base_url.starts_with("http://") || base_url.starts_with("https://"))
+        {
+            bail!("asset.base_url must start with http:// or https://");
+        }
+        if self.asset.timeout_secs == 0 {
+            bail!("asset.timeout_secs must be positive");
+        }
         let c = &self.chat;
         if c.max_text_len == 0 {
             bail!("chat.max_text_len must be positive");
@@ -233,6 +273,8 @@ mod tests {
         assert_eq!(cfg.socket_addr().unwrap().port(), 8106);
         assert_eq!(cfg.mongo.db, "edulink_communication");
         assert_eq!(cfg.chat.page_default, 50);
+        assert_eq!(cfg.asset.grpc_url, "http://127.0.0.1:9103");
+        assert_eq!(cfg.asset.base_url, "http://localhost:8103");
     }
 
     #[test]
@@ -263,6 +305,31 @@ mod tests {
     }
 
     #[test]
+    fn rejects_invalid_asset_config() {
+        let mut cfg = Config::default();
+        cfg.asset.grpc_url = "ftp://asset".into();
+        assert!(cfg
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("asset.grpc_url"));
+        let mut cfg = Config::default();
+        cfg.asset.base_url = "asset.local".into();
+        assert!(cfg
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("asset.base_url"));
+        let mut cfg = Config::default();
+        cfg.asset.timeout_secs = 0;
+        assert!(cfg
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("asset.timeout_secs"));
+    }
+
+    #[test]
     fn rejects_invalid_chat_policy() {
         let mut cfg = Config::default();
         cfg.chat.max_text_len = 0;
@@ -285,15 +352,24 @@ mod tests {
         std::env::set_var("COMM_MONGO_DB", "test_comm");
         std::env::set_var("COMM_PAGE_DEFAULT", "10");
         std::env::set_var("COMM_PAGE_MAX", "20");
+        std::env::set_var("COMM_ASSET_GRPC_URL", "http://asset:9103");
+        std::env::set_var("COMM_ASSET_BASE_URL", "http://assets.test");
+        std::env::set_var("COMM_ASSET_TIMEOUT_SECS", "9");
         cfg.apply_env().unwrap();
         std::env::remove_var("COMM_HTTP_ADDR");
         std::env::remove_var("COMM_MONGO_DB");
         std::env::remove_var("COMM_PAGE_DEFAULT");
         std::env::remove_var("COMM_PAGE_MAX");
+        std::env::remove_var("COMM_ASSET_GRPC_URL");
+        std::env::remove_var("COMM_ASSET_BASE_URL");
+        std::env::remove_var("COMM_ASSET_TIMEOUT_SECS");
         assert_eq!(cfg.server.http_addr, "127.0.0.1:9999");
         assert_eq!(cfg.mongo.db, "test_comm");
         assert_eq!(cfg.chat.page_default, 10);
         assert_eq!(cfg.chat.page_max, 20);
+        assert_eq!(cfg.asset.grpc_url, "http://asset:9103");
+        assert_eq!(cfg.asset.base_url, "http://assets.test");
+        assert_eq!(cfg.asset.timeout_secs, 9);
         assert!(cfg.validate().is_ok());
     }
 }

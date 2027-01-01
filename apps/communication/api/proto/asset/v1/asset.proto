@@ -1,0 +1,60 @@
+// EduLink Asset Service API (client copy used by the Communication service).
+//
+// Keep in sync with apps/asset/api/proto/asset/v1/asset.proto. Communication
+// consumes this contract over gRPC to upload chat attachments and resolve
+// asset codes before attaching them to messages.
+syntax = "proto3";
+
+package edulink.asset.v1;
+
+service AssetService {
+  rpc UploadAsset(UploadAssetRequest) returns (UploadAssetResponse);
+  rpc GetAsset(GetAssetRequest) returns (GetAssetResponse);
+  rpc GetAssetContent(GetAssetRequest) returns (GetAssetContentResponse);
+  rpc CompressAsset(GetAssetRequest) returns (CompressAssetResponse);
+}
+
+message Asset {
+  string id = 1;
+  string code = 2;
+  string filename = 3;
+  string media_kind = 4;
+  string content_type = 5;
+  int64 original_size_bytes = 6;
+  int64 size_bytes = 7;
+  optional int32 width = 8;
+  optional int32 height = 9;
+  optional double duration_seconds = 10;
+  bool compressed = 11;
+  string content_url = 12;
+  string created_at = 13;
+  string updated_at = 14;
+}
+
+message UploadAssetRequest {
+  string filename = 1;
+  string content_type = 2;
+  bytes data = 3;
+  bool compress = 4;
+}
+
+message UploadAssetResponse {
+  Asset asset = 1;
+}
+
+message GetAssetRequest {
+  string code = 1;
+}
+
+message GetAssetResponse {
+  Asset asset = 1;
+}
+
+message GetAssetContentResponse {
+  Asset asset = 1;
+  bytes data = 2;
+}
+
+message CompressAssetResponse {
+  Asset asset = 1;
+}

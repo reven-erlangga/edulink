@@ -16,6 +16,13 @@ auth:
   # Fallback organization when a token omits org/org_id/organization_id.
   default_org_id: "00000000-0000-0000-0000-000000000001"
 
+asset:
+  # Asset service gRPC endpoint (protobuf contract in api/proto/asset/v1).
+  grpc_url: "http://127.0.0.1:9103"
+  # Public asset base URL used to build attachment download URLs.
+  base_url: "http://localhost:8103"
+  timeout_secs: 5
+
 chat:
   max_text_len: 2000
   max_attachments: 5
