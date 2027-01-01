@@ -52,42 +52,36 @@ services:
     responsibilities:
       - academic years and semesters
       - curricula and subjects
-      - classes and enrollments
+      - classes and teaching loads (no enrollment)
       - timetable slots
       - assessments, grades, report cards
-      - assignments and learning content metadata
+      - assignments, materials, and learning content metadata
     owns_data:
-      - academic_years
-      - semesters
-      - curricula
-      - grade_levels
-      - majors
-      - classes
-      - subjects
-      - class_subjects
-      - enrollments
-      - timetable_slots
-      - assessments
-      - grades
-      - report_cards
-      - assignments
-      - assignment_submissions
-      - class_materials
-      - material_attachments
-      - learning_videos
+      - curr
+      - year
+      - term
+      - subj
+      - cls
+      - teach
+      - slot
+      - exam
+      - grade
+      - card
+      - task
+      - work
+      - mat
+      - file
+      - vid
     source_modules:
       - backend/app/features/academics
       - backend/app/features/assessments
       - backend/app/features/assignments
-      - backend/app/domains/tenant/services/academics.py
     consumes:
       - identity.permission_check
       - identity.config
       - school_admin.student_lookup
       - school_admin.teacher_lookup
-      - communication_media.notification_command
-      - communication_media.media_storage
-    depends_on: [S1, S4, S5]
+    depends_on: [S1, S4]
 
   - id: S3
     name: attendance_cbt

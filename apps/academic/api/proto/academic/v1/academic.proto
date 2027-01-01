@@ -1,0 +1,798 @@
+// EduLink Academic Service API.
+//
+// Single protobuf contract shared by the HTTP/JSON and gRPC transports so every
+// consumer receives identical field names, types, and enum values. The contract
+// mirrors the academic, assessment, and assignment features of the legacy
+// backend, adapted to exclude the enrollment domain.
+syntax = "proto3";
+
+package edulink.academic.v1;
+
+option go_package = "github.com/edulink/academic/gen/academic/v1;academicv1";
+
+// ---------------------------------------------------------------------------
+// Academics
+// ---------------------------------------------------------------------------
+
+message Curriculum {
+  string code = 1;
+  string name = 2;
+  string description = 3;
+  bool is_active = 4;
+}
+
+message ListCurriculaRequest {}
+
+message ListCurriculaResponse {
+  repeated Curriculum items = 1;
+}
+
+message AcademicYear {
+  string id = 1;
+  string school_id = 2;
+  string name = 3;
+  bool is_active = 4;
+  string start_date = 5;
+  string end_date = 6;
+  string curriculum_code = 7;
+}
+
+message ListAcademicYearsRequest {
+  string school_id = 1;
+}
+
+message ListAcademicYearsResponse {
+  repeated AcademicYear items = 1;
+}
+
+message CreateAcademicYearRequest {
+  string school_id = 1;
+  string name = 2;
+  bool is_active = 3;
+}
+
+message CreateAcademicYearResponse {
+  AcademicYear item = 1;
+}
+
+message CreateAcademicYearPeriodRequest {
+  string start_date = 1;
+  string end_date = 2;
+  string curriculum_code = 3;
+  string school_id = 4;
+  int32 auto_years = 5;
+  bool make_active = 6;
+}
+
+message CreateAcademicYearPeriodResponse {
+  repeated AcademicYear items = 1;
+}
+
+message UpdateAcademicYearPeriodRequest {
+  string id = 1;
+  string start_date = 2;
+  string end_date = 3;
+  optional string curriculum_code = 4;
+  bool force = 5;
+}
+
+message UpdateAcademicYearPeriodResponse {
+  AcademicYear item = 1;
+}
+
+message SetActiveAcademicYearRequest {
+  string id = 1;
+  bool force = 2;
+}
+
+message SetActiveAcademicYearResponse {
+  bool ok = 1;
+}
+
+message Semester {
+  string id = 1;
+  string academic_year_id = 2;
+  string name = 3;
+  bool is_active = 4;
+  string start_date = 5;
+  string end_date = 6;
+}
+
+message ListSemestersRequest {
+  string academic_year_id = 1;
+}
+
+message ListSemestersResponse {
+  repeated Semester items = 1;
+}
+
+message CreateSemesterRequest {
+  string academic_year_id = 1;
+  string name = 2;
+  bool is_active = 3;
+}
+
+message CreateSemesterResponse {
+  Semester item = 1;
+}
+
+message Subject {
+  string id = 1;
+  string code = 2;
+  string name = 3;
+  bool is_active = 4;
+}
+
+message ListSubjectsRequest {}
+
+message ListSubjectsResponse {
+  repeated Subject items = 1;
+}
+
+message CreateSubjectRequest {
+  string code = 1;
+  string name = 2;
+}
+
+message CreateSubjectResponse {
+  Subject item = 1;
+}
+
+message UpdateSubjectRequest {
+  string id = 1;
+  optional string name = 2;
+  optional bool is_active = 3;
+}
+
+message UpdateSubjectResponse {
+  bool ok = 1;
+}
+
+message Class {
+  string id = 1;
+  string school_id = 2;
+  string academic_year_id = 3;
+  string name = 4;
+  int32 capacity = 5;
+}
+
+message ClassDetail {
+  string id = 1;
+  string name = 2;
+  string school_id = 3;
+  string academic_year_id = 4;
+  int32 capacity = 5;
+  int32 student_count = 6;
+  string homeroom_teacher_id = 7;
+  string homeroom_teacher_name = 8;
+}
+
+message ListClassesRequest {
+  string academic_year_id = 1;
+  string school_id = 2;
+}
+
+message ListClassesResponse {
+  repeated Class items = 1;
+}
+
+message GetClassRequest {
+  string id = 1;
+}
+
+message GetClassResponse {
+  ClassDetail detail = 1;
+}
+
+message CreateClassRequest {
+  string school_id = 1;
+  string name = 2;
+  string academic_year_id = 3;
+  string grade_level_id = 4;
+  string homeroom_teacher_id = 5;
+  int32 capacity = 6;
+}
+
+message CreateClassResponse {
+  Class item = 1;
+}
+
+message UpdateClassRequest {
+  string id = 1;
+  optional string name = 2;
+  optional int32 capacity = 3;
+  optional string homeroom_teacher_id = 4;
+}
+
+message UpdateClassResponse {
+  bool ok = 1;
+}
+
+message DeleteClassRequest {
+  string id = 1;
+}
+
+message DeleteClassResponse {
+  bool ok = 1;
+}
+
+message CopyClassStructureRequest {
+  string school_id = 1;
+  string from_academic_year_id = 2;
+  string to_academic_year_id = 3;
+}
+
+message CopyClassStructureResponse {
+  int32 copied = 1;
+}
+
+message ClassSubject {
+  string id = 1;
+  string class_id = 2;
+  string subject_id = 3;
+  string teacher_id = 4;
+  int32 weekly_hours = 5;
+  double passing_grade = 6;
+}
+
+message UpsertClassSubjectRequest {
+  string class_id = 1;
+  string subject_id = 2;
+  string teacher_id = 3;
+  int32 weekly_hours = 4;
+  optional double passing_grade = 5;
+}
+
+message UpsertClassSubjectResponse {
+  ClassSubject item = 1;
+}
+
+message UpdateClassSubjectRequest {
+  string class_id = 1;
+  string subject_id = 2;
+  optional string teacher_id = 3;
+  optional int32 weekly_hours = 4;
+  optional double passing_grade = 5;
+}
+
+message UpdateClassSubjectResponse {
+  bool ok = 1;
+}
+
+message TimetableSlot {
+  string id = 1;
+  string school_id = 2;
+  string class_id = 3;
+  string subject_id = 4;
+  string teacher_id = 5;
+  int32 day_of_week = 6;
+  string start_time = 7;
+  string end_time = 8;
+  string room = 9;
+  string semester_id = 10;
+}
+
+message ListTimetableSlotsRequest {
+  string class_id = 1;
+  string school_id = 2;
+  string academic_year_id = 3;
+  string semester_id = 4;
+  string teacher_id = 5;
+}
+
+message ListTimetableSlotsResponse {
+  repeated TimetableSlot items = 1;
+}
+
+message CreateTimetableSlotRequest {
+  string class_id = 1;
+  string subject_id = 2;
+  string teacher_id = 3;
+  int32 day_of_week = 4;
+  string start_time = 5;
+  string end_time = 6;
+  string room = 7;
+  string semester_id = 8;
+}
+
+message CreateTimetableSlotResponse {
+  TimetableSlot item = 1;
+  bool teacher_jp_warning = 2;
+}
+
+message DeleteTimetableSlotRequest {
+  string id = 1;
+}
+
+message DeleteTimetableSlotResponse {
+  bool ok = 1;
+}
+
+message AcademicContext {
+  string school_id = 1;
+  string school_name = 2;
+  string timezone = 3;
+  string academic_year_id = 4;
+  string academic_year_name = 5;
+  string academic_year_start = 6;
+  string academic_year_end = 7;
+  bool academic_year_is_active = 8;
+  string semester_id = 9;
+  string semester_name = 10;
+  string semester_start = 11;
+  string semester_end = 12;
+  bool semester_is_active = 13;
+  string today = 14;
+  string local_time = 15;
+  int32 now_minutes = 16;
+  int32 weekday = 17;
+}
+
+message GetAcademicContextRequest {
+  string school_id = 1;
+  string academic_year_id = 2;
+  string semester_id = 3;
+}
+
+message GetAcademicContextResponse {
+  AcademicContext context = 1;
+}
+
+service AcademicsService {
+  rpc GetAcademicContext(GetAcademicContextRequest) returns (GetAcademicContextResponse);
+  rpc ListCurricula(ListCurriculaRequest) returns (ListCurriculaResponse);
+  rpc ListAcademicYears(ListAcademicYearsRequest) returns (ListAcademicYearsResponse);
+  rpc CreateAcademicYear(CreateAcademicYearRequest) returns (CreateAcademicYearResponse);
+  rpc CreateAcademicYearPeriod(CreateAcademicYearPeriodRequest) returns (CreateAcademicYearPeriodResponse);
+  rpc UpdateAcademicYearPeriod(UpdateAcademicYearPeriodRequest) returns (UpdateAcademicYearPeriodResponse);
+  rpc SetActiveAcademicYear(SetActiveAcademicYearRequest) returns (SetActiveAcademicYearResponse);
+  rpc ListSemesters(ListSemestersRequest) returns (ListSemestersResponse);
+  rpc CreateSemester(CreateSemesterRequest) returns (CreateSemesterResponse);
+  rpc ListSubjects(ListSubjectsRequest) returns (ListSubjectsResponse);
+  rpc CreateSubject(CreateSubjectRequest) returns (CreateSubjectResponse);
+  rpc UpdateSubject(UpdateSubjectRequest) returns (UpdateSubjectResponse);
+  rpc ListClasses(ListClassesRequest) returns (ListClassesResponse);
+  rpc GetClass(GetClassRequest) returns (GetClassResponse);
+  rpc CreateClass(CreateClassRequest) returns (CreateClassResponse);
+  rpc UpdateClass(UpdateClassRequest) returns (UpdateClassResponse);
+  rpc DeleteClass(DeleteClassRequest) returns (DeleteClassResponse);
+  rpc CopyClassStructure(CopyClassStructureRequest) returns (CopyClassStructureResponse);
+  rpc UpsertClassSubject(UpsertClassSubjectRequest) returns (UpsertClassSubjectResponse);
+  rpc UpdateClassSubject(UpdateClassSubjectRequest) returns (UpdateClassSubjectResponse);
+  rpc ListTimetableSlots(ListTimetableSlotsRequest) returns (ListTimetableSlotsResponse);
+  rpc CreateTimetableSlot(CreateTimetableSlotRequest) returns (CreateTimetableSlotResponse);
+  rpc DeleteTimetableSlot(DeleteTimetableSlotRequest) returns (DeleteTimetableSlotResponse);
+}
+
+// ---------------------------------------------------------------------------
+// Assessments
+// ---------------------------------------------------------------------------
+
+message Assessment {
+  string id = 1;
+  string class_id = 2;
+  string subject_id = 3;
+  string title = 4;
+  string assessment_type = 5;
+  string category = 6;
+  double max_score = 7;
+  string academic_year_id = 8;
+  string assessment_date = 9;
+  string parent_assessment_id = 10;
+}
+
+message ListAssessmentsRequest {
+  string class_id = 1;
+  string academic_year_id = 2;
+}
+
+message ListAssessmentsResponse {
+  repeated Assessment items = 1;
+}
+
+message CreateAssessmentRequest {
+  string class_id = 1;
+  string subject_id = 2;
+  string title = 3;
+  string assessment_type = 4;
+  string assessment_date = 5;
+  string category = 6;
+  double max_score = 7;
+}
+
+message CreateAssessmentResponse {
+  Assessment item = 1;
+}
+
+message CreateRemedialRequest {
+  string assessment_id = 1;
+  optional string title = 2;
+}
+
+message CreateRemedialResponse {
+  Assessment item = 1;
+}
+
+message Grade {
+  string id = 1;
+  string assessment_id = 2;
+  string student_id = 3;
+  double score = 4;
+  string comment = 5;
+}
+
+message ListGradesRequest {
+  string assessment_id = 1;
+}
+
+message ListGradesResponse {
+  repeated Grade items = 1;
+}
+
+message GradeEntry {
+  string student_id = 1;
+  double score = 2;
+  string comment = 3;
+}
+
+message RecordGradesRequest {
+  string assessment_id = 1;
+  repeated GradeEntry entries = 2;
+}
+
+message RecordGradesResponse {
+  int32 saved = 1;
+}
+
+message RecordGradeRequest {
+  string assessment_id = 1;
+  string student_id = 2;
+  double score = 3;
+  string comment = 4;
+}
+
+message RecordGradeResponse {
+  bool ok = 1;
+}
+
+message ReportCard {
+  string id = 1;
+  string student_id = 2;
+  string academic_year_id = 3;
+  string status = 4;
+  optional double final_average = 5;
+  string payload_json = 6;
+  string published_at = 7;
+}
+
+message ListReportCardsRequest {
+  string student_id = 1;
+  string academic_year_id = 2;
+}
+
+message ListReportCardsResponse {
+  repeated ReportCard items = 1;
+}
+
+message GenerateReportCardRequest {
+  string school_id = 1;
+  string student_id = 2;
+  string academic_year_id = 3;
+  optional double passing_grade = 4;
+}
+
+message GenerateReportCardResponse {
+  ReportCard item = 1;
+}
+
+message PublishReportCardRequest {
+  string report_card_id = 1;
+}
+
+message PublishReportCardResponse {
+  ReportCard item = 1;
+}
+
+message GenerateReportCardPdfRequest {
+  string report_card_id = 1;
+}
+
+message GenerateReportCardPdfResponse {
+  string url = 1;
+}
+
+message StudentAnalyticsRequest {
+  string student_id = 1;
+}
+
+message StudentAnalyticsResponse {
+  string json = 1;
+}
+
+message ExportSchoolDataRequest {
+  string school_id = 1;
+}
+
+message ExportSchoolDataResponse {
+  string json = 1;
+}
+
+service AssessmentsService {
+  rpc ListAssessments(ListAssessmentsRequest) returns (ListAssessmentsResponse);
+  rpc CreateAssessment(CreateAssessmentRequest) returns (CreateAssessmentResponse);
+  rpc CreateRemedial(CreateRemedialRequest) returns (CreateRemedialResponse);
+  rpc ListGrades(ListGradesRequest) returns (ListGradesResponse);
+  rpc RecordGrades(RecordGradesRequest) returns (RecordGradesResponse);
+  rpc RecordGrade(RecordGradeRequest) returns (RecordGradeResponse);
+  rpc ListReportCards(ListReportCardsRequest) returns (ListReportCardsResponse);
+  rpc GenerateReportCard(GenerateReportCardRequest) returns (GenerateReportCardResponse);
+  rpc PublishReportCard(PublishReportCardRequest) returns (PublishReportCardResponse);
+  rpc GenerateReportCardPdf(GenerateReportCardPdfRequest) returns (GenerateReportCardPdfResponse);
+  rpc StudentAnalytics(StudentAnalyticsRequest) returns (StudentAnalyticsResponse);
+  rpc ExportSchoolData(ExportSchoolDataRequest) returns (ExportSchoolDataResponse);
+}
+
+// ---------------------------------------------------------------------------
+// Assignments, materials, and learning videos
+// ---------------------------------------------------------------------------
+
+message Assignment {
+  string id = 1;
+  string class_id = 2;
+  string subject_id = 3;
+  string title = 4;
+  string description = 5;
+  string due_at = 6;
+  double max_score = 7;
+  string status = 8;
+  string attachment_url = 9;
+  string teacher_id = 10;
+  string created_at = 11;
+}
+
+message ListAssignmentsRequest {
+  string class_id = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message ListAssignmentsResponse {
+  repeated Assignment items = 1;
+}
+
+message CreateAssignmentRequest {
+  string school_id = 1;
+  string class_id = 2;
+  string subject_id = 3;
+  string title = 4;
+  string description = 5;
+  string due_at = 6;
+  double max_score = 7;
+  string attachment_url = 8;
+}
+
+message CreateAssignmentResponse {
+  Assignment item = 1;
+}
+
+message StudentAssignment {
+  string id = 1;
+  string class_id = 2;
+  string title = 3;
+  string description = 4;
+  string due_at = 5;
+  double max_score = 6;
+  string status = 7;
+  bool submitted = 8;
+  optional double score = 9;
+  string feedback = 10;
+  string submitted_at = 11;
+}
+
+message ListStudentAssignmentsRequest {
+  string student_id = 1;
+  string class_id = 2;
+}
+
+message ListStudentAssignmentsResponse {
+  repeated StudentAssignment items = 1;
+}
+
+message Submission {
+  string id = 1;
+  string assignment_id = 2;
+  string student_id = 3;
+  string student_name = 4;
+  string content = 5;
+  string attachment_url = 6;
+  optional double score = 7;
+  string feedback = 8;
+  bool late = 9;
+  string submitted_at = 10;
+  string graded_at = 11;
+}
+
+message ListAssignmentSubmissionsRequest {
+  string assignment_id = 1;
+}
+
+message ListAssignmentSubmissionsResponse {
+  repeated Submission items = 1;
+}
+
+message ListMySubmissionsRequest {
+  string assignment_id = 1;
+}
+
+message ListMySubmissionsResponse {
+  repeated Submission items = 1;
+}
+
+message SubmitAssignmentRequest {
+  string assignment_id = 1;
+  string content = 2;
+  string attachment_url = 3;
+}
+
+message SubmitAssignmentResponse {
+  Submission item = 1;
+}
+
+message GradeSubmissionRequest {
+  string submission_id = 1;
+  double score = 2;
+  string feedback = 3;
+}
+
+message GradeSubmissionResponse {
+  Submission item = 1;
+}
+
+message MaterialAttachment {
+  string id = 1;
+  string key = 2;
+  string name = 3;
+  string mime = 4;
+  int64 size_bytes = 5;
+  string url = 6;
+}
+
+message MaterialAttachmentInput {
+  string key = 1;
+  string name = 2;
+  string mime = 3;
+  int64 size = 4;
+}
+
+message Material {
+  string id = 1;
+  string class_id = 2;
+  string subject_id = 3;
+  string teacher_id = 4;
+  string title = 5;
+  string description = 6;
+  string url = 7;
+  string created_at = 8;
+  string video_id = 9;
+  repeated MaterialAttachment attachments = 10;
+}
+
+message ListMaterialsRequest {
+  string class_id = 1;
+}
+
+message ListMaterialsResponse {
+  repeated Material items = 1;
+}
+
+message CreateMaterialRequest {
+  string class_id = 1;
+  string title = 2;
+  string description = 3;
+  string url = 4;
+  string subject_id = 5;
+  string video_id = 6;
+  repeated MaterialAttachmentInput attachments = 7;
+}
+
+message CreateMaterialResponse {
+  Material item = 1;
+}
+
+message DeleteMaterialRequest {
+  string material_id = 1;
+}
+
+message DeleteMaterialResponse {
+  bool ok = 1;
+}
+
+message VideoRendition {
+  string name = 1;
+  int32 width = 2;
+  int32 height = 3;
+  int64 bandwidth = 4;
+  string playlist_url = 5;
+}
+
+message LearningVideo {
+  string id = 1;
+  string class_id = 2;
+  string subject_id = 3;
+  string teacher_id = 4;
+  string title = 5;
+  string description = 6;
+  string status = 7;
+  string error_message = 8;
+  string original_filename = 9;
+  string source_mime = 10;
+  int64 size_bytes = 11;
+  optional double duration_seconds = 12;
+  optional int32 width = 13;
+  optional int32 height = 14;
+  int32 segment_seconds = 15;
+  int32 segments_count = 16;
+  optional int32 processing_ms = 17;
+  string hls_url = 18;
+  string master_playlist_url = 19;
+  string mp4_url = 20;
+  string thumbnail_url = 21;
+  string embed_url = 22;
+  string watch_url = 23;
+  string embed_code = 24;
+  repeated VideoRendition renditions = 25;
+  string created_at = 26;
+  string updated_at = 27;
+}
+
+message ListLearningVideosRequest {
+  string class_id = 1;
+  string status = 2;
+}
+
+message ListLearningVideosResponse {
+  repeated LearningVideo items = 1;
+}
+
+message GetLearningVideoRequest {
+  string id = 1;
+}
+
+message GetLearningVideoResponse {
+  LearningVideo video = 1;
+}
+
+message UpdateLearningVideoRequest {
+  string id = 1;
+  optional string title = 2;
+  optional string description = 3;
+}
+
+message UpdateLearningVideoResponse {
+  LearningVideo video = 1;
+}
+
+message DeleteLearningVideoRequest {
+  string id = 1;
+}
+
+message DeleteLearningVideoResponse {
+  bool ok = 1;
+}
+
+service AssignmentsService {
+  rpc ListAssignments(ListAssignmentsRequest) returns (ListAssignmentsResponse);
+  rpc CreateAssignment(CreateAssignmentRequest) returns (CreateAssignmentResponse);
+  rpc ListStudentAssignments(ListStudentAssignmentsRequest) returns (ListStudentAssignmentsResponse);
+  rpc ListAssignmentSubmissions(ListAssignmentSubmissionsRequest) returns (ListAssignmentSubmissionsResponse);
+  rpc ListMySubmissions(ListMySubmissionsRequest) returns (ListMySubmissionsResponse);
+  rpc SubmitAssignment(SubmitAssignmentRequest) returns (SubmitAssignmentResponse);
+  rpc GradeSubmission(GradeSubmissionRequest) returns (GradeSubmissionResponse);
+  rpc ListMaterials(ListMaterialsRequest) returns (ListMaterialsResponse);
+  rpc CreateMaterial(CreateMaterialRequest) returns (CreateMaterialResponse);
+  rpc DeleteMaterial(DeleteMaterialRequest) returns (DeleteMaterialResponse);
+  rpc ListLearningVideos(ListLearningVideosRequest) returns (ListLearningVideosResponse);
+  rpc GetLearningVideo(GetLearningVideoRequest) returns (GetLearningVideoResponse);
+  rpc UpdateLearningVideo(UpdateLearningVideoRequest) returns (UpdateLearningVideoResponse);
+  rpc DeleteLearningVideo(DeleteLearningVideoRequest) returns (DeleteLearningVideoResponse);
+}

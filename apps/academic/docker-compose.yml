@@ -1,0 +1,78 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+include:
+  - ../../infra/dopbase/docker-compose.yml
+
+services:
+  academic:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: edulink-academic:dev
+    container_name: edulink-academic
+    profiles: ["academic"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "8105:8105"
+      - "9105:9105"
+    environment:
+      ACADEMIC_CONFIG_PATH: /app/configs/config.yaml
+      ACADEMIC_HTTP_ADDR: ":8105"
+      ACADEMIC_GRPC_ADDR: ":9105"
+      ACADEMIC_DB_STORE: "postgres"
+      ACADEMIC_DATABASE_URL: "postgres://academic:academic@academic-postgres:5432/edulink_academic?sslmode=disable"
+      ACADEMIC_JWT_SECRET: "${ACADEMIC_JWT_SECRET:-dev-only-academic-jwt-secret-change-me}"
+      ACADEMIC_JWT_ISSUER: "${ACADEMIC_JWT_ISSUER:-edulink}"
+      ACADEMIC_JWT_AUDIENCE: "${ACADEMIC_JWT_AUDIENCE:-}"
+      ACADEMIC_PLATFORM_URL: "${ACADEMIC_PLATFORM_URL:-http://platform:8104}"
+      ACADEMIC_PUBLIC_BASE_URL: "${ACADEMIC_PUBLIC_BASE_URL:-http://localhost:8105}"
+      ACADEMIC_FRONTEND_URL: "${ACADEMIC_FRONTEND_URL:-http://localhost:4321}"
+      ACADEMIC_STORAGE_DRIVER: "${ACADEMIC_STORAGE_DRIVER:-memory}"
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: academic/development
+      DOPBASE_TOKEN: "${DOPBASE_ACADEMIC_TOKEN:-${DOPBASE_AUTH_TOKEN:-}}"
+    depends_on:
+      academic-postgres:
+        condition: service_healthy
+      dopbase:
+        condition: service_healthy
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+  academic-postgres:
+    image: postgres:19.0-alpine
+    container_name: edulink-academic-postgres
+    profiles: ["academic"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: academic
+      POSTGRES_PASSWORD: academic
+      POSTGRES_DB: edulink_academic
+    ports:
+      - "127.0.0.1:5439:5432"
+    volumes:
+      - academic-pgdata:/var/lib/postgresql
+      - ./migrations/0001_init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+      - ./scripts/seed_dev.sql:/docker-entrypoint-initdb.d/02_seed_dev.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U academic -d edulink_academic"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 96M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 96M }
+
+volumes:
+  academic-pgdata:

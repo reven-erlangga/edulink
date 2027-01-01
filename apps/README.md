@@ -12,7 +12,7 @@ apps/
 ├── gateway/                # G0 GraphQL Gateway
 ├── auth/                   # Auth service — Go Kratos + Ory Hydra SSO (login/logout/refresh)
 ├── identity_core/          # S1 Identity & Core
-├── academic/               # S2 Academic
+├── academic/               # S2 Academic — Go Kratos + PostgreSQL (no enrollment)
 ├── attendance_cbt/         # S3 Attendance & CBT
 ├── school_admin/           # S4 School Admin
 ├── communication_media/    # S5 Communication & Media
@@ -36,7 +36,7 @@ duplicate implementations in both locations.
 | ID | Service | Owns | Does not own |
 |---|---|---|---|
 | S1 | Identity & Core | Auth, sessions, users, RBAC, organizations, schools, settings, config, audit | Academic, attendance, billing, chat, media processing |
-| S2 | Academic | Academic periods, classes, subjects, enrollments, timetable, assessments, grades, report cards, assignments, learning content metadata | Credentials, attendance records, exam attempts |
+| S2 | Academic | Academic periods, classes, subjects, teaching loads, timetable, assessments, grades, report cards, assignments, learning content metadata (no enrollment) | Credentials, attendance records, exam attempts, enrollment |
 | S3 | Attendance & CBT | Attendance sessions/records/check-ins, exams, attempts, answers, proctoring | Student master data, grades, media storage |
 | S4 | School Admin | Students, guardians, teachers, activation codes, PPDB, staff operations, finance, bills, payments | Auth/session tables, academic grading, chat/notifications |
 | S5 | Communication & Media | Notifications, announcements, chat, push, uploads, storage, media processing, speech, PDF | User/student master data, billing, exam answers |
@@ -61,7 +61,7 @@ duplicate implementations in both locations.
 | Tenant resolution and catalog | S6 | Gateway, S1-S5 |
 | User, school, and config lookup | S1 | S2-S6 |
 | Student, guardian, teacher lookup | S4 | S2, S3, S5 |
-| Class and enrollment lookup | S2 | S3, S4, S5 |
+| Class lookup | S2 | S3, S4, S5 |
 | Audit event ingestion | S1 | S2-S6 |
 | Notification dispatch | S5 | S2, S3, S4, S6 |
 | Object storage and media processing | S5 | S2, S4 |
