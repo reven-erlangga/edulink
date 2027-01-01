@@ -596,7 +596,7 @@ test('Peningkatan UI & fitur guru: tugas kepsek, push PWA, i18n/Tolgee, polish h
   assert.ok(existsSync(join(root, 'frontend/app/teacher/src/i18n/en.json')), 'kamus en');
   assert.ok(existsSync(join(root, 'frontend/app/teacher/src/lib/i18n.svelte.ts')), 'modul i18n');
   assert.ok(existsSync(join(root, 'backend/scripts/seed_tolgee.py')), 'seed Tolgee');
-  assert.match(read('docker-compose.yml'), /tolgee-init:/, 'service seed Tolgee otomatis');
+  assert.match(read('infra/tolgee/docker-compose.yml'), /tolgee-init:/, 'service seed Tolgee otomatis');
   assert.match(read('frontend/app/teacher/src/components/TabBar.svelte'), /label: t\('nav\.home'\)/, 'label tab dilokalkan lewat i18n');
   // Polish UI
   assert.ok(exists('frontend/packages/mobile-core/src/ui/atoms/EmptyState.svelte'), 'komponen EmptyState berikon');

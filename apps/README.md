@@ -10,6 +10,7 @@ See [`catalog.yaml`](./catalog.yaml) for the machine-readable catalog and
 ```text
 apps/
 ├── gateway/                # G0 GraphQL Gateway
+├── auth/                   # Auth service — Go Kratos + Ory Hydra SSO (login/logout/refresh)
 ├── identity_core/          # S1 Identity & Core
 ├── academic/               # S2 Academic
 ├── attendance_cbt/         # S3 Attendance & CBT
@@ -17,6 +18,10 @@ apps/
 ├── communication_media/    # S5 Communication & Media
 └── platform/               # S6 Platform
 ```
+
+> `apps/auth` is the implemented Go Kratos auth slice: credential login,
+> refresh token, and logout through Ory Hydra, with its own PostgreSQL database
+> (`edulink_auth`) and DopBase secret integration.
 
 Existing code stays in `backend/app/` until each domain is extracted. Do not
 duplicate implementations in both locations.

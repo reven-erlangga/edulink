@@ -19,7 +19,7 @@ RUN apk add --no-cache icu-libs libzip libpng libjpeg-turbo freetype libpq \
     && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev libpng-dev libjpeg-turbo-dev freetype-dev libpq-dev linux-headers \
     && docker-php-ext-configure gd --with-jpeg --with-freetype \
     && docker-php-ext-install pdo_pgsql pgsql intl zip gd bcmath sockets \
-    && install-php-extensions grpc \
+    && install-php-extensions grpc redis \
     && apk del .build-deps
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY --from=dopbase-cli /usr/local/bin/dopbase /usr/local/bin/dopbase

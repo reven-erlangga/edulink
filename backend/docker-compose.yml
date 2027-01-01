@@ -1,0 +1,107 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+include:
+  - ../infra/dopbase/docker-compose.yml
+  - ../infra/hydra/docker-compose.yml
+  - ../infra/openobserve/docker-compose.yml
+  - ../infra/otel-collector/docker-compose.yml
+
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    image: edulink-backend:dev
+    container_name: edulink-backend
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "8101:8100"
+    environment:
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: edulink-backend/development
+      DOPBASE_TOKEN: "${DOPBASE_BACKEND_TOKEN}"
+      # SSO Ory Hydra (plans/30) — default mati di dev sampai hydra dijalankan
+      EDULINK_HYDRA_ENABLED: "${EDULINK_HYDRA_ENABLED:-false}"
+      EDULINK_HYDRA_ISSUER: "${HYDRA_ISSUER:-http://localhost:4444/}"
+      EDULINK_HYDRA_INTROSPECTION_URL: http://hydra:4445/admin/oauth2/introspect
+      EDULINK_HYDRA_CLIENT_ID: edulink-backend
+      EDULINK_HYDRA_CLIENT_SECRET: "${HYDRA_BACKEND_CLIENT_SECRET:-dev-only-hydra-backend-secret}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      backend-postgres:
+        condition: service_healthy
+      backend-redis:
+        condition: service_healthy
+      dopbase:
+        condition: service_healthy
+    mem_reservation: 256M
+    deploy:
+      resources:
+        limits:       { cpus: "1.00", memory: 512M }
+        reservations: { cpus: "0.10", memory: 256M }
+
+  backend-postgres:
+    image: postgres:19.0-alpine
+    container_name: edulink-backend-postgres
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: edulink
+      POSTGRES_PASSWORD: edulink
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+    ports:
+      - "5435:5432"
+    volumes:
+      - backend-pgdata:/var/lib/postgresql
+      - ../db/init/01-create-databases.sql:/docker-entrypoint-initdb.d/01-create-databases.sql:ro
+      - ../db/init/02-create-roles.sql:/docker-entrypoint-initdb.d/02-create-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edulink"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      default:
+        aliases:
+          - postgres
+    mem_reservation: 192M
+    deploy:
+      resources:
+        limits:       { cpus: "0.75", memory: 512M }
+        reservations: { cpus: "0.10", memory: 192M }
+
+  backend-redis:
+    image: redis:8.6.10-alpine
+    container_name: edulink-backend-redis
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "6380:6379"
+    volumes:
+      - backend-redisdata:/data
+    command: ["redis-server", "--appendonly", "yes",
+              "--maxmemory", "200mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      default:
+        aliases:
+          - redis
+    mem_reservation: 96M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 256M }
+        reservations: { cpus: "0.05", memory: 96M }
+
+volumes:
+  backend-pgdata:
+  backend-redisdata:

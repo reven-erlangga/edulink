@@ -4,6 +4,9 @@
 PY = python3
 VENV = .venv
 PGCONTAINER = postgres   # nama container postgres milik EnvKit
+# Optional Docker Compose profiles (comma-separated):
+# observability,sso,gateway,workflow,translation
+PROFILES ?=
 
 .PHONY: venv up db-init seed seed-config migrate migrate-tenant migrate-platform seed-tolgee test dev clean \
 	build build-prod report report-prod docker-up docker-down
@@ -60,7 +63,7 @@ clean:
 
 build:
 	docker compose build backend client portal
-	docker compose --profile observability up -d
+	COMPOSE_PROFILES=$(PROFILES) docker compose up -d
 	@$(PY) scripts/infra_report.py --env dev
 
 build-prod:
@@ -76,10 +79,10 @@ report-prod:
 	@$(PY) scripts/infra_report.py --env prod
 
 docker-up:
-	docker compose --profile observability up -d
+	COMPOSE_PROFILES=$(PROFILES) docker compose up -d
 
 docker-down:
-	docker compose --profile observability down
+	COMPOSE_PROFILES=$(PROFILES) docker compose down --remove-orphans
 
 # Seed project Tolgee edulink-teacher (jalankan saat layanan Tolgee :8085 menyala)
 seed-tolgee:

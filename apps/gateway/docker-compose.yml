@@ -1,0 +1,29 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  cosmo-router:
+    image: ghcr.io/wundergraph/cosmo/router:0.389.0
+    container_name: edulink-cosmo-router
+    profiles: ["gateway"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "3002:3002"
+    environment:
+      CONFIG_PATH: /config/config.yaml
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro
+      - ./router.json:/config/router.json:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+        required: false
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }

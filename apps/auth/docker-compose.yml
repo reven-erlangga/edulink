@@ -1,0 +1,78 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+include:
+  - ../../infra/dopbase/docker-compose.yml
+  - ../../infra/hydra/docker-compose.yml
+
+services:
+  auth:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: edulink-auth:dev
+    container_name: edulink-auth
+    profiles: ["sso"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "8102:8102"
+    environment:
+      AUTH_HTTP_ADDR: ":8102"
+      AUTH_HYDRA_PUBLIC_URL: "http://localhost:4444"
+      AUTH_HYDRA_INTERNAL_URL: "http://hydra:4444"
+      AUTH_HYDRA_ADMIN_URL: "http://hydra:4445"
+      AUTH_HYDRA_ISSUER: "${HYDRA_ISSUER:-http://localhost:4444/}"
+      AUTH_HYDRA_CLIENT_ID: "edulink-auth"
+      AUTH_HYDRA_REDIRECT_URI: "http://localhost:8102/api/v1/auth/callback"
+      AUTH_HYDRA_AUDIENCE: "https://api.edulink.id"
+      AUTH_USER_STORE: "postgres"
+      AUTH_DATABASE_URL: "postgres://auth:auth@auth-postgres:5432/edulink_auth?sslmode=disable"
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: auth/development
+      DOPBASE_TOKEN: "${DOPBASE_AUTH_TOKEN}"
+    depends_on:
+      auth-postgres:
+        condition: service_healthy
+      dopbase:
+        condition: service_healthy
+      hydra:
+        condition: service_started
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+  auth-postgres:
+    image: postgres:19.0-alpine
+    container_name: edulink-auth-postgres
+    profiles: ["sso"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: auth
+      POSTGRES_PASSWORD: auth
+      POSTGRES_DB: edulink_auth
+    ports:
+      - "127.0.0.1:5437:5432"
+    volumes:
+      - auth-pgdata:/var/lib/postgresql
+      - ./migrations/0001_init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+      - ./scripts/seed_dev_users.sql:/docker-entrypoint-initdb.d/02_seed_dev_users.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auth -d edulink_auth"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 96M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 96M }
+
+volumes:
+  auth-pgdata:

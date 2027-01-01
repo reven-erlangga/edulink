@@ -1,0 +1,24 @@
+server:
+  http_addr: ":8102"
+  timeout: 15s
+
+hydra:
+  # Browser/public issuer values and container-internal URLs can differ.
+  public_url: "http://localhost:4444"
+  internal_url: "http://localhost:4444"
+  admin_url: "http://127.0.0.1:4445"
+  issuer: "http://localhost:4444/"
+  client_id: "edulink-auth"
+  # Dev fallback only. Preferred source: DopBase environment auth/development.
+  client_secret: "dev-only-hydra-auth-secret"
+  redirect_uri: "http://localhost:8102/api/v1/auth/callback"
+  audience: "https://api.edulink.id"
+  scopes:
+    - openid
+    - offline_access
+  timeout: 5s
+
+database:
+  # memory is dev/test only. Docker Compose and production use postgres.
+  user_store: memory
+  url: ""

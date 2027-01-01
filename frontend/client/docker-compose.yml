@@ -1,0 +1,49 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+include:
+  - ../../infra/dopbase/docker-compose.yml
+  - ../../infra/hydra/docker-compose.yml
+  - ../../infra/tolgee/docker-compose.yml
+  - ../../infra/openobserve/docker-compose.yml
+  - ../../infra/otel-collector/docker-compose.yml
+
+services:
+  client:
+    build:
+      context: ../..
+      dockerfile: frontend/client/Dockerfile
+    image: edulink-client:dev
+    container_name: edulink-client
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "4323:4321"
+    environment:
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: edulink-client/development
+      DOPBASE_TOKEN: "${DOPBASE_CLIENT_TOKEN}"
+      EDULINK_BACKEND_URL: http://backend:8100/graphql
+      # SSO Ory Hydra (plans/30) — admin URL internal compose, public untuk redirect browser
+      HYDRA_PUBLIC_URL: "${HYDRA_PUBLIC_URL:-http://localhost:4444}"
+      HYDRA_ADMIN_URL: http://hydra:4445
+      HYDRA_CLIENT_EDULINK_CLIENT_SECRET: "${HYDRA_CLIENT_SECRET:-dev-only-hydra-client-secret}"
+      HYDRA_CLIENT_EDULINK_TEACHER_SECRET: "${HYDRA_TEACHER_CLIENT_SECRET:-dev-only-hydra-teacher-secret}"
+      HYDRA_CLIENT_EDULINK_EDUCATION_SECRET: "${HYDRA_EDUCATION_CLIENT_SECRET:-dev-only-hydra-education-secret}"
+    depends_on:
+      backend:
+        condition: service_healthy
+        required: false
+      dopbase:
+        condition: service_healthy
+      hydra:
+        condition: service_started
+        required: false
+    mem_reservation: 96M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.10", memory: 96M }

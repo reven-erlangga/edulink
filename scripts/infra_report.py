@@ -81,11 +81,13 @@ def main() -> None:
         ("OpenObserve", "http://localhost:5080/web/dashboards?org_identifier=default&folder=default"),
         ("Tolgee (localization)", "http://localhost:8085"),
         ("DopBase (secrets)", "http://localhost:8840"),
-        ("RabbitMQ Management", "http://localhost:15672"),
-        ("Meilisearch", "http://localhost:7700"),
+        ("Auth service (Kratos)", "http://localhost:8102  (profile sso, SSO Hydra)"),
+        ("Gateway (Cosmo)", "http://localhost:3002  (profile gateway)"),
         ("Temporal (workflow)", "http://localhost:8083  (gRPC temporal:7233)"),
-        ("PostgreSQL (host)", "localhost:5435  (container postgres:5432)"),
-        ("Redis (host)", "localhost:6380  (container redis:6379)"),
+        ("PostgreSQL backend", "localhost:5435  (container backend-postgres:5432)"),
+        ("PostgreSQL portal", "localhost:5436  (container portal-postgres:5432)"),
+        ("Redis backend", "localhost:6380  (container backend-redis:6379)"),
+        ("Redis portal", "localhost:6381  (container portal-redis:6379)"),
     ]
     for name, url in rows:
         print(f"  {name:<24} {url}")
@@ -123,11 +125,6 @@ def main() -> None:
     print(f"    Admin account   : admin")
     print(f"    Password        : {secret('admin')}")
 
-    # RabbitMQ
-    print("  RabbitMQ")
-    print(f"    Management UI   : http://localhost:15672")
-    print(f"    Account         : edulink / {secret('edulink')}")
-
     # OpenObserve
     print("  OpenObserve (observability)")
     print(f"    UI              : http://localhost:5080")
@@ -138,26 +135,30 @@ def main() -> None:
     print("  Portal super-admin (Filament)")
     print(f"    Account         : super@edulink.id / {secret('platform-password')}")
 
-    # Meilisearch
-    print("  Meilisearch")
-    print(f"    Master key      : {secret(os.environ.get('MEILISEARCH_MASTER_KEY', 'dev-only-change-me-meili'))}")
-
     # Temporal
     print("  Temporal (workflow engine)")
     print("    Web UI          : http://localhost:8083")
     print("    Frontend (gRPC) : temporal:7233 (host localhost:7233)")
     print(f"    Postgres        : temporal / {secret(os.environ.get('TEMPORAL_POSTGRES_PASSWORD', 'temporal'))} (internal, tanpa port host)")
 
-    # Postgres roles/db
-    print("  PostgreSQL (cluster edulink)")
-    print("    Databases       : edulink_tenant, edulink_platform, tolgee")
+    # Postgres roles/db (database-per-service)
+    print("  PostgreSQL backend (edulink-backend-postgres)")
+    print("    Databases       : edulink_tenant, edulink_platform")
     print("    Roles           : edulink (owner/migrasi), edulink_api (RLS tenant app),")
-    print("                      edulink_api_bypass, edulink_portal (platform), tolgee")
-    print(f"    Password dev    : {secret('edulink/edulink · edulink_api/edulink-api · edulink_portal/edulink-portal · tolgee/tolgee')}")
+    print("                      edulink_api_bypass, edulink_portal (platform)")
+    print(f"    Password dev    : {secret('edulink/edulink · edulink_api/edulink-api · edulink_portal/edulink-portal')}")
+    print("  PostgreSQL portal (edulink-portal-postgres)")
+    print("    Database        : edulink_platform")
+    print(f"    Password dev    : {secret('edulink/edulink · edulink_portal/edulink-portal')}")
+    print("  PostgreSQL tolgee (edulink-tolgee-postgres)")
+    print("    Database        : tolgee")
+    print(f"    Password dev    : {secret('tolgee/tolgee')}")
 
     # Redis
-    print("  Redis")
+    print("  Redis backend")
     print("    Endpoint        : redis:6379 (host 6380), tanpa password (dev)")
+    print("  Redis portal")
+    print("    Endpoint        : portal-redis:6379 (host 6381), tanpa password (dev)")
 
     print("\n[APP SECRETS SOURCE — DopBase]")
     print("  backend : DOPBASE_ENV=edulink-backend/development  (17 secrets)")

@@ -53,6 +53,7 @@ graphs must stay isolated.
 
 ```text
 apps/gateway/
+├── docker-compose.yml   # Cosmo Router service (profile gateway)
 ├── config.yaml          # Router runtime config (listen, headers, error propagation)
 ├── router.json          # Generated static execution config
 ├── compose.yaml         # wgc composition input
@@ -62,8 +63,13 @@ apps/gateway/
 
 ### Run
 
+Enable the `gateway` profile toggle:
+
 ```bash
-docker compose up -d backend cosmo-router
+# From repo root
+COMPOSE_PROFILES=gateway docker compose up -d
+# or
+docker compose --profile gateway up -d
 curl http://localhost:3002/health
 curl http://localhost:3002/health/ready
 ```

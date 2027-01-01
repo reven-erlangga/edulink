@@ -1,0 +1,53 @@
+// Package apperr defines transport-agnostic application errors shared by
+// auth usecases and the HTTP layer.
+package apperr
+
+import "fmt"
+
+// Error carries an HTTP status, stable machine code, and safe message.
+type Error struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *Error) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("%s: %s", e.Code, e.Message)
+}
+
+// New builds a typed application error.
+func New(status int, code, message string) *Error {
+	return &Error{Status: status, Code: code, Message: message}
+}
+
+// Common auth error constructors.
+func BadCredentials() *Error {
+	return New(401, "BAD_CREDENTIALS", "email atau password salah")
+}
+
+func AccountDisabled() *Error {
+	return New(403, "ACCOUNT_DISABLED", "akun dinonaktifkan, hubungi admin sekolah")
+}
+
+func RoleNotAllowed() *Error {
+	return New(403, "ROLE_NOT_ALLOWED", "akun tidak memiliki role yang diminta")
+}
+
+func Validation(message string) *Error {
+	return New(400, "VALIDATION_FAILED", message)
+}
+
+func TokenInvalid() *Error {
+	return New(401, "TOKEN_INVALID", "refresh token tidak valid atau sudah dicabut")
+}
+
+func HydraUnavailable(message string) *Error {
+	return New(502, "HYDRA_UNAVAILABLE", message)
+}
+
+func LogoutFailed(message string) *Error {
+	return New(502, "LOGOUT_FAILED", message)
+}

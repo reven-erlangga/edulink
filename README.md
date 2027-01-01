@@ -52,7 +52,8 @@ frontend/packages/ui/       Shared design system (@edulink/ui)
 frontend/packages/mobile-core/  Shared mobile PWA core
 portal/                     Laravel + Filament — platform super-admin
 backend/                    FastAPI + GraphQL (tenant & admin/platform)
-infra/                      Infrastructure inventory & service stack notes
+apps/auth/                  Go Kratos auth service — Ory Hydra SSO login/logout/refresh
+infra/                      Toggleable shared infrastructure Compose modules (profiles)
 observability/              OpenObserve / OTel Collector configuration
 tests/                      Browser E2E — teacher→student→parent→admin relations
 ```
