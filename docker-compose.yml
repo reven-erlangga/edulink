@@ -13,3 +13,4 @@ include:
   - path: apps/auth/docker-compose.yml
   - path: apps/platform/docker-compose.yml
   - path: apps/academic/docker-compose.yml
+  - path: apps/communication/docker-compose.yml

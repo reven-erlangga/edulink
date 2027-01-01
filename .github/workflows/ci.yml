@@ -229,6 +229,33 @@ jobs:
         run: |
           RP_SERVICE=academic RP_LAYER=e2e scripts/reportportal/run-go-tests.sh apps/academic edulink-academic-ci-e2e -tags e2e ./tests/e2e
 
+  communication:
+    name: Rust Rocket communication (unit + feature + E2E)
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        env:
+          MONGO_INITDB_ROOT_USERNAME: comm
+          MONGO_INITDB_ROOT_PASSWORD: comm
+        ports:
+          - 27019:27017
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/communication -> target
+      - name: Unit tests
+        run: cargo test --manifest-path apps/communication/Cargo.toml --locked --lib
+      - name: Feature tests
+        run: cargo test --manifest-path apps/communication/Cargo.toml --locked --test feature_chat
+      - name: E2E tests against MongoDB
+        env:
+          COMM_E2E: "1"
+          COMM_E2E_MONGO_URI: mongodb://comm:comm@127.0.0.1:27019/?authSource=admin
+        run: cargo test --manifest-path apps/communication/Cargo.toml --locked --test e2e_chat
+
   e2e:
     name: Playwright E2E (MVP #6)
     runs-on: ubuntu-latest
