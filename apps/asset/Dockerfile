@@ -14,7 +14,8 @@ RUN apk add --no-cache curl tar \
 
 FROM rust:1-slim-bookworm AS builder
 WORKDIR /src
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock build.rs ./
+COPY api ./api
 COPY src ./src
 COPY migrations ./migrations
 RUN cargo build --release --locked
@@ -33,7 +34,7 @@ COPY Rocket.toml ./Rocket.toml
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh && chown -R app:app /app
 USER app
-EXPOSE 8103
+EXPOSE 8103 9103
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 --start-period=20s \
     CMD curl -fsS http://127.0.0.1:8103/healthz || exit 1
 ENTRYPOINT ["./docker-entrypoint.sh"]

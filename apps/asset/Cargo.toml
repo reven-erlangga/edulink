@@ -2,7 +2,7 @@
 name = "asset"
 version = "0.1.0"
 edition = "2021"
-description = "EduLink Asset service — media storage, retrieval by unique code, and image/video compression"
+description = "EduLink Asset service — media storage, retrieval by unique code, gRPC/protobuf contract, and image/video compression"
 
 [dependencies]
 rocket = { version = "0.5.5", features = ["json"] }
@@ -21,6 +21,14 @@ rust-s3 = { version = "0.39", default-features = false, features = ["tokio-rustl
 tempfile = "3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tonic = "0.14"
+tonic-prost = "0.14"
+prost = "0.14"
+tokio-stream = { version = "0.1", features = ["net"] }
+
+[build-dependencies]
+tonic-prost-build = "0.14"
+protoc-bin-vendored = "3"
 
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }

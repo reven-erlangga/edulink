@@ -1,5 +1,6 @@
-use asset::build_from_config;
+use asset::build_runtime_from_config;
 use asset::config::Config;
+use asset::serve_grpc;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -20,12 +21,21 @@ async fn main() -> anyhow::Result<()> {
     let cfg = Config::load(&config_path)?;
     tracing::info!(
         http_addr = %cfg.server.http_addr,
+        grpc_addr = %cfg.server.grpc_addr,
         storage_provider = %cfg.storage.provider,
         bucket = %cfg.storage.bucket,
         "starting EduLink asset service"
     );
 
-    let rocket = build_from_config(&cfg).await?;
-    let _ = rocket.launch().await?;
+    let runtime = build_runtime_from_config(&cfg).await?;
+    let grpc_cfg = cfg.clone();
+    let grpc_service = runtime.service;
+    tokio::spawn(async move {
+        if let Err(err) = serve_grpc(&grpc_cfg, grpc_service).await {
+            tracing::error!(error = %err, "asset gRPC server stopped");
+        }
+    });
+
+    let _ = runtime.rocket.launch().await?;
     Ok(())
 }

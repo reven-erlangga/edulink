@@ -21,11 +21,13 @@ services:
     logging: *default-logging
     ports:
       - "8103:8103"
+      - "9103:9103"
     environment:
       DOPBASE_SERVER: http://dopbase.local:8840
       DOPBASE_ENV: edulink-asset/development
       DOPBASE_TOKEN: "${DOPBASE_ASSET_TOKEN}"
       ASSET_CONFIG_PATH: /app/configs/config.yaml
+      ASSET_GRPC_ADDR: "0.0.0.0:9103"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

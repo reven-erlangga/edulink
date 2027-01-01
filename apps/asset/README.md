@@ -2,14 +2,16 @@
 
 Rust + Rocket service for EduLink media assets. It stores binary media in
 S3-compatible object storage (MinIO now, AWS S3 later), stores metadata in
-PostgreSQL, serves assets by a unique code, and compresses images and videos.
+PostgreSQL, serves assets by a unique code over HTTP and **protobuf/gRPC**, and
+compresses images and videos.
 
 ## Stack
 
 | Layer | Choice |
 |---|---|
 | Language | Rust (edition 2021) |
-| Web framework | Rocket 0.5 |
+| Web framework | Rocket 0.5 (HTTP/JSON) |
+| RPC | gRPC via tonic + compiled `edulink.asset.v1` protobuf contract (`:9103`) |
 | Metadata store | PostgreSQL via SQLx (`assets` table) |
 | Object storage | MinIO / AWS S3 via `rust-s3` (S3 adapter, path-style) |
 | Image compression | `image` crate (downscale + JPEG quality / PNG best / WebP lossless) |
@@ -20,14 +22,17 @@ PostgreSQL, serves assets by a unique code, and compresses images and videos.
 
 ```text
 apps/asset/
-├── Cargo.toml, Cargo.lock, Rocket.toml
+├── Cargo.toml, Cargo.lock, build.rs, Rocket.toml
+├── api/proto/asset/v1/asset.proto  # canonical protobuf/gRPC contract
 ├── configs/config.yaml             # non-secret defaults; env overrides from DopBase
 ├── migrations/0001_create_assets.sql
 ├── src/
-│   ├── main.rs, lib.rs             # entrypoint + app factory
-│   ├── config.rs, error.rs         # config loader, shared AppError -> JSON
+│   ├── main.rs, lib.rs             # entrypoint + HTTP/gRPC app factory
+│   ├── config.rs, error.rs         # config loader, shared AppError -> JSON/gRPC
+│   ├── proto.rs                    # generated edulink.asset.v1 types/stubs
 │   └── features/assets/
 │       ├── api.rs                  # Rocket routes and DTOs
+│       ├── grpc.rs                 # tonic AssetService implementation
 │       ├── domain/                 # Asset, UniqueCode, MediaKind, ports
 │       │   ├── asset.rs
 │       │   ├── repository.rs       # AssetRepository port
@@ -68,7 +73,23 @@ Patterns used:
 | `GET` | `/api/v1/assets/<code>/content` | Stream binary content with stored content type. |
 | `POST` | `/api/v1/assets/<code>/compress` | Compress stored image/video and update metadata + storage object. |
 
-Error bodies are JSON: `{"error": {"code": "...", "message": "..."}}` with stable
+### gRPC / Protobuf
+
+`api/proto/asset/v1/asset.proto` defines `edulink.asset.v1.AssetService`:
+
+| RPC | Description |
+|---|---|
+| `UploadAsset(UploadAssetRequest)` | Upload filename/content_type/data (optional compress) -> `Asset` |
+| `GetAsset(GetAssetRequest)` | Lookup metadata by code -> `Asset` |
+| `GetAssetContent(GetAssetRequest)` | Metadata + binary bytes by code |
+| `CompressAsset(GetAssetRequest)` | Compress stored image/video -> updated `Asset` |
+
+`build.rs` compiles the proto with a vendored `protoc` (`protoc-bin-vendored`) and
+`tonic-prost-build`, so no system `protoc` is required. Application errors map
+to gRPC statuses: validation -> `InvalidArgument`, missing -> `NotFound`,
+non-compressible -> `FailedPrecondition`, internal/storage -> `Internal`.
+
+Error bodies are JSON on HTTP: `{"error": {"code": "...", "message": "..."}}` with stable
 codes such as `ASSET_NOT_FOUND`, `VALIDATION_FAILED`, `NOT_COMPRESSIBLE`,
 `PAYLOAD_TOO_LARGE`.
 
@@ -96,6 +117,7 @@ Create a DopBase environment `edulink-asset` / `development` with these keys:
 | `ASSET_DATABASE_URL` | `postgres://postgres:postgres@127.0.0.1:5432/edulink_asset` (use `host.docker.internal` inside compose) |
 | `ASSET_DATABASE_MAX_CONNECTIONS` | `10` |
 | `ASSET_HTTP_ADDR` | `0.0.0.0:8103` |
+| `ASSET_GRPC_ADDR` | `0.0.0.0:9103` | gRPC listen address |
 | `ASSET_STORAGE_PROVIDER` | `minio` or `s3` (or `memory` for local dev) |
 | `ASSET_S3_ENDPOINT` | MinIO `http://127.0.0.1:9500`; AWS `https://s3.<region>.amazonaws.com` |
 | `ASSET_S3_REGION` | `us-east-1` |
@@ -134,7 +156,7 @@ and creates the bucket when it does not exist.
 ```bash
 cd apps/asset
 
-# Unit tests (15) + feature tests (7); e2e skips unless ASSET_E2E=1
+# Unit tests (16) + feature tests (8, including gRPC upload/get/content); e2e skips unless ASSET_E2E=1
 cargo test
 
 # Full E2E against real PostgreSQL, MinIO, and ffmpeg

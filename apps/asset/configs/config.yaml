@@ -1,5 +1,6 @@
 server:
   http_addr: "0.0.0.0:8103"
+  grpc_addr: "0.0.0.0:9103"
 
 database:
   # Overridden by ASSET_DATABASE_URL injected from DopBase.

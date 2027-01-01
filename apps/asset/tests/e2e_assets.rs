@@ -16,7 +16,7 @@ mod common;
 use std::net::TcpListener;
 use std::time::Duration;
 
-use asset::build_from_config;
+use asset::build_runtime_from_config;
 use asset::config::Config;
 use asset::features::assets::domain::storage::ObjectStorage;
 use asset::features::assets::infrastructure::minio_storage::MinioStorage;
@@ -77,11 +77,19 @@ async fn e2e_upload_lookup_compress_through_postgres_and_minio() {
 
     let cfg = e2e_config();
     let base = format!("http://{}", cfg.server.http_addr);
-    let rocket = build_from_config(&cfg)
+    let runtime = build_runtime_from_config(&cfg)
         .await
         .expect("build service against real PostgreSQL");
+    let grpc_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind ephemeral gRPC port");
+    let grpc_addr = grpc_listener.local_addr().unwrap();
+    let grpc_service = runtime.service;
+    let grpc_server = tokio::spawn(async move {
+        let _ = asset::serve_grpc_with_listener(grpc_listener, grpc_service).await;
+    });
     let server = tokio::spawn(async move {
-        let _ = rocket.launch().await;
+        let _ = runtime.rocket.launch().await;
     });
 
     let http = reqwest::Client::builder()
@@ -257,6 +265,76 @@ async fn e2e_upload_lookup_compress_through_postgres_and_minio() {
     let body: Value = resp.json().await.unwrap();
     assert_eq!(body["error"]["code"], "ASSET_NOT_FOUND");
 
+    // 6. gRPC/protobuf contract against the same real PostgreSQL + MinIO.
+    use asset::proto::asset_service_client::AssetServiceClient;
+    use asset::proto::{GetAssetRequest, UploadAssetRequest};
+
+    let mut grpc_client = None;
+    for _ in 0..50 {
+        if let Ok(client) = AssetServiceClient::connect(format!("http://{grpc_addr}")).await {
+            grpc_client = Some(client);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let mut grpc_client = grpc_client.expect("asset gRPC server reachable");
+
+    let grpc_png = common::sample_png(120, 80);
+    let grpc_uploaded = grpc_client
+        .upload_asset(UploadAssetRequest {
+            filename: "grpc-e2e.png".into(),
+            content_type: "image/png".into(),
+            data: grpc_png.clone(),
+            compress: false,
+        })
+        .await
+        .expect("gRPC UploadAsset")
+        .into_inner()
+        .asset
+        .expect("asset in gRPC response");
+    let grpc_code = grpc_uploaded.code.clone();
+    assert!(grpc_code.starts_with("AST-"));
+    assert_eq!(grpc_uploaded.filename, "grpc-e2e.png");
+    assert_eq!(grpc_uploaded.size_bytes, grpc_png.len() as i64);
+    assert_eq!(
+        grpc_uploaded.content_url,
+        format!("/api/v1/assets/{grpc_code}/content")
+    );
+    created_codes.push(grpc_code.clone());
+
+    let grpc_meta = grpc_client
+        .get_asset(GetAssetRequest {
+            code: grpc_code.clone(),
+        })
+        .await
+        .expect("gRPC GetAsset")
+        .into_inner()
+        .asset
+        .expect("asset in gRPC get response");
+    assert_eq!(grpc_meta.filename, "grpc-e2e.png");
+
+    let grpc_content = grpc_client
+        .get_asset_content(GetAssetRequest {
+            code: grpc_code.clone(),
+        })
+        .await
+        .expect("gRPC GetAssetContent")
+        .into_inner();
+    assert_eq!(grpc_content.data, grpc_png);
+    assert_eq!(
+        s3.get(&format!("assets/{grpc_code}")).await.unwrap(),
+        grpc_png
+    );
+
+    // gRPC errors map to stable status codes.
+    let grpc_err = grpc_client
+        .get_asset(GetAssetRequest {
+            code: "AST-ZZZZZZZZZZZZ".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(grpc_err.code(), tonic::Code::NotFound);
+
     // Cleanup test data from PostgreSQL and MinIO.
     for code in &created_codes {
         let _ = s3.delete(&format!("assets/{code}")).await;
@@ -266,4 +344,5 @@ async fn e2e_upload_lookup_compress_through_postgres_and_minio() {
             .await;
     }
     server.abort();
+    grpc_server.abort();
 }

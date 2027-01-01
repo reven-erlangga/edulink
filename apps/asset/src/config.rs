@@ -22,6 +22,7 @@ impl Default for Config {
         Self {
             server: ServerConfig {
                 http_addr: "0.0.0.0:8103".to_string(),
+                grpc_addr: "0.0.0.0:9103".to_string(),
             },
             database: DatabaseConfig {
                 url: "postgres://postgres:postgres@127.0.0.1:5432/edulink_asset".to_string(),
@@ -54,6 +55,7 @@ impl Default for Config {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ServerConfig {
     pub http_addr: String,
+    pub grpc_addr: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -105,6 +107,9 @@ impl Config {
     pub fn apply_env(&mut self) -> Result<()> {
         if let Some(v) = env_value("ASSET_HTTP_ADDR") {
             self.server.http_addr = v;
+        }
+        if let Some(v) = env_value("ASSET_GRPC_ADDR") {
+            self.server.grpc_addr = v;
         }
         if let Some(v) = env_value("ASSET_DATABASE_URL") {
             self.database.url = v;
@@ -177,6 +182,9 @@ impl Config {
         if self.socket_addr().is_err() {
             bail!("server.http_addr must be a valid host:port");
         }
+        if self.grpc_socket_addr().is_err() {
+            bail!("server.grpc_addr must be a valid host:port");
+        }
         if self.database.url.trim().is_empty() {
             bail!("database.url is required");
         }
@@ -228,6 +236,13 @@ impl Config {
             .with_context(|| format!("invalid server.http_addr {}", self.server.http_addr))
     }
 
+    pub fn grpc_socket_addr(&self) -> Result<SocketAddr> {
+        self.server
+            .grpc_addr
+            .parse()
+            .with_context(|| format!("invalid server.grpc_addr {}", self.server.grpc_addr))
+    }
+
     pub fn max_upload_bytes(&self) -> usize {
         self.compression.max_upload_mb.saturating_mul(1024 * 1024)
     }
@@ -258,6 +273,19 @@ mod tests {
         assert!(cfg.validate().is_ok());
         assert_eq!(cfg.socket_addr().unwrap().port(), 8103);
         assert_eq!(cfg.max_upload_bytes(), 512 * 1024 * 1024);
+    }
+
+    #[test]
+    fn rejects_invalid_grpc_addr() {
+        let cfg = Config::default();
+        assert_eq!(cfg.grpc_socket_addr().unwrap().port(), 9103);
+        let mut cfg = Config::default();
+        cfg.server.grpc_addr = "not-an-addr".into();
+        assert!(cfg
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("server.grpc_addr"));
     }
 
     #[test]

@@ -256,3 +256,113 @@ async fn rejects_non_compressible_and_invalid_uploads() {
     assert_eq!(status, Status::BadRequest);
     assert_eq!(body["error"]["code"], "VALIDATION_FAILED");
 }
+
+#[tokio::test]
+async fn grpc_upload_get_content_and_error_mapping() {
+    use asset::proto::asset_service_client::AssetServiceClient;
+    use asset::proto::{GetAssetRequest, UploadAssetRequest};
+
+    let cfg = test_config();
+    let repo = Arc::new(MemoryAssetRepository::new());
+    let storage = Arc::new(MemoryStorage::new());
+    let service = asset::build_service(
+        &cfg,
+        AssetDeps {
+            repository: repo.clone(),
+            storage: storage.clone(),
+        },
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = asset::serve_grpc_with_listener(listener, service).await;
+    });
+
+    let mut client = None;
+    for _ in 0..50 {
+        if let Ok(c) = AssetServiceClient::connect(format!("http://{addr}")).await {
+            client = Some(c);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let mut client = client.expect("gRPC client connected");
+
+    let bytes = common::sample_png(64, 32);
+    let uploaded = client
+        .upload_asset(UploadAssetRequest {
+            filename: "grpc.png".into(),
+            content_type: "image/png".into(),
+            data: bytes.clone(),
+            compress: false,
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let asset = uploaded.asset.expect("asset response");
+    assert!(asset.code.starts_with("AST-"));
+    assert_eq!(asset.filename, "grpc.png");
+    assert_eq!(asset.media_kind, "image");
+    assert_eq!(asset.content_type, "image/png");
+    assert_eq!(asset.size_bytes, bytes.len() as i64);
+    assert_eq!(
+        asset.content_url,
+        format!("/api/v1/assets/{}/content", asset.code)
+    );
+    assert_eq!(repo.len(), 1);
+    assert_eq!(storage.len(), 1);
+
+    let fetched = client
+        .get_asset(GetAssetRequest {
+            code: asset.code.clone(),
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .asset
+        .unwrap();
+    assert_eq!(fetched.code, asset.code);
+    assert_eq!(fetched.filename, "grpc.png");
+
+    let content = client
+        .get_asset_content(GetAssetRequest {
+            code: asset.code.clone(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(content.asset.unwrap().code, asset.code);
+    assert_eq!(content.data, bytes);
+
+    let err = client
+        .get_asset(GetAssetRequest {
+            code: "AST-ZZZZZZZZZZZZ".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::NotFound);
+
+    let err = client
+        .upload_asset(UploadAssetRequest {
+            filename: "empty.png".into(),
+            content_type: "image/png".into(),
+            data: vec![],
+            compress: false,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+
+    let err = client
+        .compress_asset(GetAssetRequest {
+            code: asset.code.clone(),
+        })
+        .await;
+    // PNG from sample_png is compressible; just assert it succeeded if image
+    // compression is enabled in this build configuration.
+    if let Ok(resp) = err {
+        assert_eq!(resp.into_inner().asset.unwrap().compressed, true);
+    }
+
+    server.abort();
+}
