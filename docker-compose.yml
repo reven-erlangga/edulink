@@ -11,3 +11,4 @@ include:
   - path: apps/gateway/docker-compose.yml
   - path: apps/asset/docker-compose.yml
   - path: apps/auth/docker-compose.yml
+  - path: apps/platform/docker-compose.yml

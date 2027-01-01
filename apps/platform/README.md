@@ -1,48 +1,248 @@
-# S6 · Platform
+# Platform Service
 
-## Purpose
+Go **Kratos** platform microservice (feature-driven) that owns the platform
+control-plane data: `users`, `staff`, `students`, `parents`, `tickets`, and
+`settings`, plus a `profile` feature for the authenticated caller.
 
-Own the superadmin platform control plane, provisioning, and billing gates.
+The service owns its own PostgreSQL database (`edulink_platform`), communicates
+internally over gRPC, and exposes the same protobuf contract over HTTP/JSON
+(`/api/v1`) and gRPC (`:9104`). Every relation between `users` and
+`staff`/`students`/`parents` is **1:1**.
 
-## Boundaries
+## Features
 
-**In scope**
+| Feature | Data | Highlights |
+|---|---|---|
+| `users` | `users` | email unique (case-insensitive), roles normalized lowercase, activate/deactivate, search + pagination |
+| `staff` | `staff` | 1:1 with `users` (`user_id` unique), NIP unique when set, employment status (`active`, `on_leave`, `terminated`), `joined_at`, lookup by user |
+| `students` | `students` | 1:1 with `users`, NIS required/unique, NISN unique when set, gender `L`/`P`, `birth_date`, 4-digit `entry_year`, lookup by user |
+| `parents` | `parents` | 1:1 with `users`, relationship (`father`, `mother`, `guardian`, `other`, default `guardian`), lookup by user |
+| `tickets` | `tickets` | `created_by` comes from the JWT identity, ticket number `TKT-YYYYMMDD-XXXX`, category/priority/status enums, resolved/closed timestamps, assignment |
+| `settings` | `settings` | typed key/value config (`json`, `int`, `bool`, `text`, `string`, `float`), key regex `^[a-z][a-z0-9_.-]*$`, localized `description` map, JSON value validated against `type` |
+| `profile` | joins `users` + relations | `GET/PATCH/PUT /me` returns the current user with linked staff/student/parent; updates are patch-style (empty field leaves the value unchanged) |
 
-- Platform admin authentication and permissions
-- `/admin/graphql`
-- Tenant catalog and resolution metadata
-- Tenant provisioning and activation
-- Platform billing gates, subscriptions, invoices
-- Platform audit, support tickets, portal settings
+All timestamps are UTC and all user-facing error messages are in Indonesian.
 
-**Out of scope**
+## Layout
 
-- Tenant business tables and tenant-domain business logic
-- Tenant user sessions
-- Tenant billing or student payments
-- Direct writes to tenant databases outside service contracts
+```text
+apps/platform/
+├── api/proto/platform/v1/platform.proto   # source of truth for messages + services
+├── gen/platform/v1/platform.pb.go         # generated protobuf Go types (committed)
+├── cmd/platform/main.go                   # Kratos app wiring (HTTP + gRPC)
+├── configs/config.yaml                    # config defaults (env overrides)
+├── internal/
+│   ├── conf/                              # YAML + env loader
+│   ├── feature/
+│   │   ├── users/                         # biz / data (memory + postgres) / service
+│   │   ├── staff/
+│   │   ├── students/
+│   │   ├── parents/
+│   │   ├── tickets/
+│   │   ├── settings/
+│   │   └── profile/
+│   ├── server/                            # Kratos HTTP/gRPC servers + auth filter/interceptor
+│   └── shared/                            # apperr, authctx, grpcx, httpx, pagination,
+│                                          # pgxerr, protoconv, repoerr, validate
+├── migrations/0001_init.sql               # six tables, enum, constraints, indexes
+├── scripts/seed_dev.sql                   # dev-only fixtures
+├── tests/
+│   ├── testutil/                          # JWT signing helper
+│   ├── unit/                              # config, authctx, validate, usecases, repositories
+│   ├── feature/                           # real Kratos HTTP + gRPC servers over memory repos
+│   └── e2e/                               # real Postgres end-to-end (build tag e2e)
+├── Makefile
+├── Dockerfile
+├── docker-entrypoint.sh
+└── docker-compose.yml                     # platform + platform-postgres (:5438) + dopbase
+```
 
-## Owned Data
+## API
 
-Entire `edulink_platform` database, including `platform_users`, `tenants`,
-`tenant_provisioning_jobs`, `subscriptions`, `invoices`, `plans`,
-`platform_audit_logs`, `product_events`, `school_invitations`, support ticket
-tables, and `portal_settings`.
+Base path: `/api/v1`. Every route below requires:
 
-## Current Source Modules
+```http
+Authorization: Bearer <access-token>
+```
 
-- `backend/app/api/graphql/platform.py`
-- `backend/app/domains/platform`
-- `migrations/platform`
+The token is an HS256 JWT verified with `PLATFORM_JWT_SECRET`,
+`PLATFORM_JWT_ISSUER`, optional `PLATFORM_JWT_AUDIENCE`, and
+`PLATFORM_JWT_LEEWAY`. `typ` must be empty or `access`; `sub` must be a UUID.
+`GET /healthz` is public.
 
-## Cross-Service Contracts
+HTTP bodies and responses use **protojson with `UseProtoNames`** (snake_case),
+and enums use protobuf enum names (for example `TICKET_STATUS_OPEN`,
+`SETTING_TYPE_INT`). Ticket list query parameters also accept friendly names
+(`status=open`, `category=technical`, `priority=high`).
 
-- Owns tenant catalog and exposes tenant resolution metadata to gateway/S1-S5.
-- Calls S1 onboarding to create organization and owner records.
-- Calls S1 to invalidate cache/session state on suspension.
-- Never queries tenant business tables directly.
+| Resource | HTTP | gRPC service |
+|---|---|---|
+| Users | `POST/GET /users`, `GET/PUT/DELETE /users/{id}` | `edulink.platform.v1.UserService` |
+| Staff | `POST/GET /staff`, `GET/PUT/DELETE /staff/{id}`, `GET /staff/by-user/{user_id}` | `StaffService` |
+| Students | `POST/GET /students`, `GET/PUT/DELETE /students/{id}`, `GET /students/by-user/{user_id}` | `StudentService` |
+| Parents | `POST/GET /parents`, `GET/PUT/DELETE /parents/{id}`, `GET /parents/by-user/{user_id}` | `ParentService` |
+| Tickets | `POST/GET /tickets`, `GET/PUT/DELETE /tickets/{id}` | `TicketService` |
+| Settings | `POST/GET /settings`, `GET/PUT/DELETE /settings/{key}` | `SettingService` |
+| Profile | `GET/PATCH/PUT /me`, aliases under `/profile/me` | `ProfileService` (`GetMe`, `UpdateProfile`) |
 
-## Extraction Order
+List endpoints accept `page` (default 1), `page_size` (default 20, max 100), and
+`search`. Ticket lists also accept `status`, `category`, and `priority`.
 
-Last domain service. The platform control plane can remain routed through the
-monolith longest because it is isolated from tenant request paths.
+### Examples
+
+Create a setting:
+
+```http
+POST /api/v1/settings
+Content-Type: application/json
+
+{
+  "key": "portal.max_operators",
+  "name": "Batas Operator Portal",
+  "description": {"id": "Jumlah maksimum operator", "en": "Maximum operators"},
+  "value": 25,
+  "type": "SETTING_TYPE_INT"
+}
+```
+
+Create a ticket (creator is taken from the JWT `sub`):
+
+```http
+POST /api/v1/tickets
+Content-Type: application/json
+
+{
+  "subject": "Tagihan ganda",
+  "description": "Terjadi dua tagihan pada bulan ini",
+  "category": "TICKET_CATEGORY_BILLING",
+  "priority": "TICKET_PRIORITY_HIGH"
+}
+```
+
+Update the current profile (empty fields stay unchanged):
+
+```http
+PATCH /api/v1/me
+Content-Type: application/json
+
+{ "full_name": "Nama Baru", "phone": "081200000001" }
+```
+
+gRPC clients call `/<package>.<Service>/<Method>`, for example
+`/edulink.platform.v1.ProfileService/GetMe`, with the same
+`authorization: Bearer <token>` metadata. Application errors map to stable
+gRPC codes (`InvalidArgument`, `Unauthenticated`, `NotFound`,
+`AlreadyExists`, `Internal`).
+
+### Protobuf contract
+
+`api/proto/platform/v1/platform.proto` defines all messages, enums
+(`TicketCategory`, `TicketPriority`, `TicketStatus`, `SettingType`) and the
+seven services. `settings.value` is a `google.protobuf.Value` so any supported
+JSON value round-trips over both HTTP and gRPC. Regenerate Go types after
+editing the contract:
+
+```bash
+cd apps/platform
+protoc -I api/proto \
+  --go_out=gen --go_opt=paths=source_relative \
+  api/proto/platform/v1/platform.proto
+```
+
+## Configuration
+
+`configs/config.yaml` holds dev defaults; environment variables override them:
+
+| Env | Default | Notes |
+|---|---|---|
+| `PLATFORM_CONFIG_PATH` | `configs/config.yaml` | YAML path |
+| `PLATFORM_HTTP_ADDR` | `:8104` | HTTP listen address |
+| `PLATFORM_GRPC_ADDR` | `:9104` | gRPC listen address |
+| `PLATFORM_HTTP_TIMEOUT` | `15s` | request timeout |
+| `PLATFORM_DB_STORE` | `memory` | `postgres` in compose/prod; `memory` is dev/test only |
+| `PLATFORM_DATABASE_URL` | — | required when `store=postgres` |
+| `PLATFORM_JWT_SECRET` | dev fallback | store in DopBase `platform/development` |
+| `PLATFORM_JWT_ISSUER` | `edulink` | JWT `iss` check |
+| `PLATFORM_JWT_AUDIENCE` | empty | optional JWT `aud` check |
+| `PLATFORM_JWT_LEEWAY` | `0s` | clock-skew allowance |
+
+### DopBase
+
+The container entrypoint loads secrets when `DOPBASE_ENV` and `DOPBASE_TOKEN`
+are set: `dopbase run "$DOPBASE_ENV" -- "$@"`. Recommended environment:
+`platform/development`, storing `PLATFORM_JWT_SECRET` (and optionally
+`PLATFORM_DATABASE_URL`).
+
+## Database
+
+PostgreSQL database `edulink_platform` with six tables:
+
+- `users` (unique index on `lower(email)`)
+- `staff` (`user_id` unique FK → `users` ON DELETE CASCADE, unique NIP when set)
+- `students` (`user_id` unique FK → `users` ON DELETE CASCADE, unique NIS, unique NISN when set)
+- `parents` (`user_id` unique FK → `users` ON DELETE CASCADE)
+- `settings` (unique `key`, `value` JSONB, `type` enum)
+- `tickets` (`created_by`/`assigned_to` FK → `users` ON DELETE SET NULL)
+
+Deleting a user cascades to its 1:1 relation rows and keeps tickets with null
+references. Apply the schema:
+
+```bash
+# Compose mounts migrations/0001_init.sql into platform-postgres on a fresh volume
+docker compose --profile platform up -d platform-postgres platform
+
+# Or apply manually to an existing database
+psql "postgres://platform:platform@127.0.0.1:5438/edulink_platform?sslmode=disable" \
+  -f apps/platform/migrations/0001_init.sql
+```
+
+## Running
+
+```bash
+# Local binary (memory store, dev seed not loaded)
+cd apps/platform
+go run ./cmd/platform
+
+# Compose: platform + platform-postgres (:5438) + dopbase
+COMPOSE_PROFILES=platform docker compose up -d platform-postgres platform
+```
+
+Compose starts the service with the Postgres store, the migration mounted, and
+`scripts/seed_dev.sql` applied on a fresh volume (`edulink-platform-postgres`
+container, host port `5438`). The service logs a warning when started with the
+memory store.
+
+## Testing
+
+Test Pyramid layout (ReportPortal wrappers are the same as `apps/auth`):
+
+```bash
+cd apps/platform
+
+# Unit tests (config, authctx, validate, usecases, memory repositories)
+go test -count=1 ./tests/unit/...
+
+# Feature tests (real Kratos HTTP + gRPC servers over memory repositories)
+go test -count=1 ./tests/feature/...
+
+# E2E tests (real Postgres; migration applied automatically)
+PLATFORM_E2E_DATABASE_URL="postgres://platform:platform@127.0.0.1:5438/edulink_platform?sslmode=disable" \
+  go test -tags e2e -count=1 -v ./tests/e2e
+```
+
+From the repository root:
+
+```bash
+pnpm test:platform          # unit + feature
+pnpm test:platform:unit
+pnpm test:platform:feature
+pnpm test:platform:e2e      # requires Postgres on :5438 (or PLATFORM_E2E_DATABASE_URL)
+```
+
+Makefile equivalents: `make test`, `make test-unit`, `make test-feature`,
+`make test-e2e`, and `make test-report{,-unit,-feature,-e2e}` for ReportPortal.
+
+E2E tests are tagged `//go:build e2e` and read `PLATFORM_E2E_DATABASE_URL`
+(default `postgres://platform:platform@127.0.0.1:5438/edulink_platform?sslmode=disable`).
+They truncate the six tables before each test and verify HTTP + gRPC flows,
+DB persistence, and cascade deletes.
