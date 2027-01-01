@@ -1,0 +1,36 @@
+server:
+  host: "0.0.0.0"
+  port: 8109
+
+database:
+  store: "memory"
+  url: "postgresql://cbt:cbt@127.0.0.1:5442/edulink_cbt"
+
+auth:
+  jwt_secret: "dev-only-cbt-jwt-secret-change-me"
+  jwt_issuer: "edulink"
+  jwt_audience: ""
+  jwt_leeway_seconds: 0
+
+messaging:
+  # Optional Messaging service URL (e.g. http://messaging:8107). Empty disables publish notifications.
+  base_url: ""
+  timeout_seconds: 3
+
+exam:
+  proctoring_enabled: true
+  tab_switch_detection: true
+  require_fullscreen: false
+  block_copy_paste: true
+  max_violations: 3
+  event_debounce_seconds: 3
+  proctor_arm_delay_ms: 1200
+  heartbeat_seconds: 15
+  submit_grace_seconds: 20
+  counted_events:
+    - tab_hidden
+    - window_blur
+    - fullscreen_exit
+    - copy
+    - cut
+    - paste

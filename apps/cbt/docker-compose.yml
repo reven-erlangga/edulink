@@ -1,0 +1,72 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+include:
+  - ../../infra/dopbase/docker-compose.yml
+
+services:
+  cbt:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: edulink-cbt:dev
+    container_name: edulink-cbt
+    profiles: ["cbt"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "8109:8109"
+    environment:
+      CBT_HTTP_HOST: "0.0.0.0"
+      CBT_HTTP_PORT: "8109"
+      CBT_DB_STORE: "postgres"
+      CBT_DATABASE_URL: "postgresql://cbt:cbt@cbt-postgres:5432/edulink_cbt"
+      CBT_JWT_SECRET: "${CBT_JWT_SECRET:-dev-only-cbt-jwt-secret-change-me}"
+      CBT_JWT_ISSUER: "${CBT_JWT_ISSUER:-edulink}"
+      CBT_MESSAGING_URL: "${CBT_MESSAGING_URL:-http://messaging:8107}"
+      CBT_CONFIG_PATH: /app/configs/config.yaml
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: cbt/development
+      DOPBASE_TOKEN: "${DOPBASE_CBT_TOKEN:-${DOPBASE_AUTH_TOKEN:-}}"
+    depends_on:
+      cbt-postgres:
+        condition: service_healthy
+      dopbase:
+        condition: service_healthy
+    mem_reservation: 96M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 384M }
+        reservations: { cpus: "0.05", memory: 96M }
+
+  cbt-postgres:
+    image: postgres:16-alpine
+    container_name: edulink-cbt-postgres
+    profiles: ["cbt"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: cbt
+      POSTGRES_PASSWORD: cbt
+      POSTGRES_DB: edulink_cbt
+    ports:
+      - "127.0.0.1:5442:5432"
+    volumes:
+      - cbt-pgdata:/var/lib/postgresql/data
+      - ./migrations/0001_init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cbt -d edulink_cbt"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 96M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 96M }
+
+volumes:
+  cbt-pgdata:
