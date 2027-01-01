@@ -30,8 +30,8 @@
     "test:e2e:app:attendance": "playwright test --project=app-e2e tests/app/specs/attendance-detail.spec.ts tests/app/specs/teacher-attendance.spec.ts",
     "test:all": "pnpm test:frontend && pnpm test:backend && pnpm test:auth && pnpm test:e2e:api",
     "test:auth": "scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-all ./...",
-    "test:auth:unit": "scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-unit ./internal/conf/... ./internal/shared/... ./internal/feature/auth/biz/... ./internal/feature/auth/data/...",
-    "test:auth:feature": "scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-feature ./internal/feature/auth/service/...",
+    "test:auth:unit": "scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-unit ./tests/unit/...",
+    "test:auth:feature": "scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-feature ./tests/feature/...",
     "test:auth:e2e": "scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-e2e -tags e2e ./tests/e2e"
   },
   "devDependencies": {

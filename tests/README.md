@@ -17,7 +17,7 @@ pnpm test:frontend          # node --test tests/frontend/unit/*.test.mjs
 pnpm test:backend           # pytest (unit; DB tests skipped unless EDULINK_DB_TESTS=1)
 pnpm test:backend:db        # pytest with EDULINK_DB_TESTS=1
 pnpm test:auth              # go test ./... in apps/auth
-pnpm test:auth:unit         # auth conf/shared/biz/data unit tests
+pnpm test:auth:unit         # auth config/password/biz/data unit tests
 pnpm test:auth:feature      # auth HTTP feature tests
 pnpm test:e2e:api           # Playwright project backend-api
 pnpm test:e2e:app           # Playwright project app-e2e
@@ -47,9 +47,9 @@ tests, and a small number of E2E journeys.
 
 | Layer | Location | Runner | Command |
 |---|---|---|---|
-| Unit (majority) | `tests/frontend/unit/`, `backend/tests/` unit, `apps/auth` unit | node:test, pytest, go test | `pnpm test:frontend`, `scripts/reportportal/run-pytest.sh -q`, `pnpm test:auth:unit` |
-| Feature / service | `tests/backend/` API flows, backend feature/integration tests, `apps/auth` HTTP feature tests | Playwright `backend-api`, pytest, go test | `pnpm test:e2e:api`, `pnpm test:backend`, `pnpm test:auth:feature` |
-| E2E (few) | `tests/app/`, `apps/auth/tests/e2e` | Playwright `app-e2e`, go test `-tags e2e` | `pnpm test:e2e:app`, `pnpm test:auth:e2e` |
+| Unit (majority) | `tests/frontend/unit/`, `backend/tests/` unit, `apps/auth/tests/unit/` | node:test, pytest, go test | `pnpm test:frontend`, `scripts/reportportal/run-pytest.sh -q`, `pnpm test:auth:unit` |
+| Feature / service | `tests/backend/` API flows, backend feature/integration tests, `apps/auth/tests/feature/` | Playwright `backend-api`, pytest, go test | `pnpm test:e2e:api`, `pnpm test:backend`, `pnpm test:auth:feature` |
+| E2E (few) | `tests/app/`, `apps/auth/tests/e2e/` | Playwright `app-e2e`, go test `-tags e2e` | `pnpm test:e2e:app`, `pnpm test:auth:e2e` |
 
 See `../.agents/rules/testing.md` for the binding layer definitions and rules.
 

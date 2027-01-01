@@ -1,4 +1,4 @@
-package data
+package data_test
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/edulink/auth/internal/conf"
 	"github.com/edulink/auth/internal/feature/auth/biz"
+	"github.com/edulink/auth/internal/feature/auth/data"
 )
 
 type recordedPlunkRequest struct {
@@ -57,7 +58,7 @@ func TestPlunkClientSendPasswordReset(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"success":true,"data":{"emails":["teacher@demo.sch.id"],"timestamp":123}}`))
 	})
-	client := NewPlunkClient(testPlunkConfig(srv.URL + "/"))
+	client := data.NewPlunkClient(testPlunkConfig(srv.URL + "/"))
 	err := client.SendPasswordReset(context.Background(), biz.PasswordResetEmail{
 		ToEmail:        "teacher@demo.sch.id",
 		ToName:         "Demo teacher",
@@ -115,7 +116,7 @@ func TestPlunkClientDefaultsDisplayName(t *testing.T) {
 	})
 	cfg := testPlunkConfig(srv.URL)
 	cfg.FromName = ""
-	client := NewPlunkClient(cfg)
+	client := data.NewPlunkClient(cfg)
 	err := client.SendPasswordReset(context.Background(), biz.PasswordResetEmail{
 		ToEmail:  "user@demo.sch.id",
 		Tenant:   "demo",
@@ -174,7 +175,7 @@ func TestPlunkClientErrorsDoNotLeakSecrets(t *testing.T) {
 			srv, _ := newFakePlunkServer(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
 				tc.handler(w, r)
 			})
-			client := NewPlunkClient(testPlunkConfig(srv.URL))
+			client := data.NewPlunkClient(testPlunkConfig(srv.URL))
 			err := client.SendPasswordReset(context.Background(), email)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want containing %q", err, tc.want)
@@ -189,7 +190,7 @@ func TestPlunkClientErrorsDoNotLeakSecrets(t *testing.T) {
 }
 
 func TestPlunkClientTransportErrorAndTimeout(t *testing.T) {
-	client := NewPlunkClient(testPlunkConfig("http://127.0.0.1:1"))
+	client := data.NewPlunkClient(testPlunkConfig("http://127.0.0.1:1"))
 	err := client.SendPasswordReset(context.Background(), biz.PasswordResetEmail{
 		ToEmail:  "teacher@demo.sch.id",
 		ResetURL: "http://localhost:4321/auth/reset-password?token=super-secret",
@@ -214,7 +215,7 @@ func TestPlunkClientTransportErrorAndTimeout(t *testing.T) {
 	})
 	cfg := testPlunkConfig(slow.URL)
 	cfg.Timeout = conf.Duration{Duration: 50 * time.Millisecond}
-	err = NewPlunkClient(cfg).SendPasswordReset(context.Background(), biz.PasswordResetEmail{
+	err = data.NewPlunkClient(cfg).SendPasswordReset(context.Background(), biz.PasswordResetEmail{
 		ToEmail:  "teacher@demo.sch.id",
 		ResetURL: "http://localhost:4321/auth/reset-password?token=hidden",
 	})

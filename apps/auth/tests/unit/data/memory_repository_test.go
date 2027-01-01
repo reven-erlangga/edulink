@@ -1,4 +1,4 @@
-package data
+package data_test
 
 import (
 	"context"
@@ -7,15 +7,16 @@ import (
 	"time"
 
 	"github.com/edulink/auth/internal/feature/auth/biz"
+	"github.com/edulink/auth/internal/feature/auth/data"
 )
 
-func testResetRepo() (*MemoryUserRepository, time.Time) {
+func testResetRepo() (*data.MemoryUserRepository, time.Time) {
 	now := time.Date(2027, 1, 1, 8, 0, 0, 0, time.UTC)
 	users := []biz.User{
 		{ID: "u-1", Tenant: "demo", Email: "active@demo.sch.id", PasswordHash: "old", Roles: []string{"teacher"}, IsActive: true},
 		{ID: "u-2", Tenant: "demo", Email: "inactive@demo.sch.id", PasswordHash: "old", Roles: []string{"teacher"}, IsActive: false},
 	}
-	return NewMemoryUserRepository(users), now
+	return data.NewMemoryUserRepository(users), now
 }
 
 func TestMemoryIssueResetTokenCooldownAndExpiry(t *testing.T) {

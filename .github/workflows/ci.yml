@@ -104,17 +104,22 @@ jobs:
   auth:
     name: Go Kratos auth (unit + feature + E2E)
     runs-on: ubuntu-latest
-    env:
-      RP_LAUNCH: edulink-ci-auth-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: apps/auth/go.mod
           cache-dependency-path: apps/auth/go.sum
-      - name: Unit + feature tests
+      - name: Unit tests
+        env:
+          RP_LAUNCH: edulink-ci-auth-unit-${{ github.run_id }}
         run: |
-          RP_SERVICE=auth RP_LAYER=unit scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-ci ./...
+          RP_SERVICE=auth RP_LAYER=unit scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-ci-unit ./tests/unit/...
+      - name: Feature tests
+        env:
+          RP_LAUNCH: edulink-ci-auth-feature-${{ github.run_id }}
+        run: |
+          RP_SERVICE=auth RP_LAYER=feature scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-ci-feature ./tests/feature/...
       - name: Start Hydra, auth Postgres, and Plunk for E2E
         run: |
           COMPOSE_PROFILES=sso,email docker compose up -d hydra auth-postgres plunk plunk-seed
@@ -143,6 +148,8 @@ jobs:
           test "$(docker inspect -f '{{.State.Status}}' edulink-plunk-seed)" = "exited"
           curl -sf http://127.0.0.1:8026/api/v1/messages >/dev/null
       - name: E2E tests against real Hydra, Plunk, Mailpit, and Postgres
+        env:
+          RP_LAUNCH: edulink-ci-auth-e2e-${{ github.run_id }}
         run: |
           RP_SERVICE=auth RP_LAYER=e2e scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-ci-e2e -tags e2e ./tests/e2e
 

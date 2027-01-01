@@ -49,7 +49,10 @@ apps/auth/
 │   └── 0002_password_reset.sql  # single-use password reset tokens
 
 ├── scripts/seed_dev_users.sql   # dev-only role fixtures (password demo-password)
-├── tests/e2e/                   # real Hydra + Plunk + Mailpit E2E tests (build tag e2e)
+├── tests/                       # Test Pyramid layout: unit, feature, e2e
+│   ├── unit/                    # config, password, biz, data unit tests
+│   ├── feature/                 # HTTP service feature tests with fake Hydra/Plunk
+│   └── e2e/                     # real Hydra + Plunk + Mailpit E2E (build tag e2e)
 ├── Makefile                     # Test Pyramid + ReportPortal test targets
 ├── Dockerfile
 └── docker-compose.yml           # auth + auth-postgres + shared dopbase/hydra/plunk
@@ -274,13 +277,13 @@ go run ./cmd/auth
 ## Testing (Test Pyramid)
 
 ```bash
-# Unit layer (majority): password + auth biz usecases
+# Unit layer (majority): config, password, biz, and data packages
 make test-unit
-# or: go test -count=1 ./internal/shared/... ./internal/feature/auth/biz/...
+# or: go test -count=1 ./tests/unit/...
 
-# Feature layer: Kratos HTTP + fake Hydra across every role
+# Feature layer: Kratos HTTP + fake Hydra/Plunk across every role
 make test-feature
-# or: go test -count=1 ./internal/feature/auth/service/...
+# or: go test -count=1 ./tests/feature/...
 
 # E2E layer: real Ory Hydra public :4444 / admin :4445, real Plunk :8092,
 # Plunk Mailpit capture API :8026, and auth Postgres :5437
@@ -310,12 +313,12 @@ See `.agents/rules/testing.md` and `scripts/reportportal/`.
 
 Test coverage:
 
-- **Unit** (`internal/shared/password`, `internal/feature/auth/biz`, `data`):
+- **Unit** (`tests/unit/`):
   Argon2id compatibility with Python argon2-cffi, login per role, credential
   errors, role validation, refresh, logout revocation/session deletion, reset
   token hashing/cooldown/single-use semantics, enumeration-safe forgot-password
   orchestration, Plunk client request/response handling, and config validation.
-- **Feature** (`internal/feature/auth/service/http_feature_test.go`):
+- **Feature** (`tests/feature/service/http_feature_test.go`):
   full Kratos HTTP server with fake Hydra and fake Plunk HTTP servers;
   login/refresh/logout across every supported role, forgot-password generic
   responses + actual reset link capture, reset-password login with the new

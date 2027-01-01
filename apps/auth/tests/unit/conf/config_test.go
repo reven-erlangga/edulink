@@ -1,14 +1,16 @@
-package conf
+package conf_test
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/edulink/auth/internal/conf"
 )
 
 func TestDefaultConfigIsValid(t *testing.T) {
-	cfg := Default()
+	cfg := conf.Default()
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Default().Validate() = %v", err)
 	}
@@ -37,7 +39,7 @@ func TestLoadAppliesEnvOverrides(t *testing.T) {
 	t.Setenv("AUTH_DATABASE_URL", "postgres://auth:auth@auth-postgres:5432/edulink_auth")
 	t.Setenv("AUTH_USER_STORE", " POSTGRES ")
 
-	cfg, err := Load("")
+	cfg, err := conf.Load("")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -63,7 +65,7 @@ func TestLoadIgnoresMalformedEnvDurationsAndNumbers(t *testing.T) {
 	t.Setenv("AUTH_PASSWORD_MIN_LENGTH", "many")
 	t.Setenv("AUTH_PLUNK_TIMEOUT", "never")
 
-	cfg, err := Load("")
+	cfg, err := conf.Load("")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -100,7 +102,7 @@ database:
 	if err := os.WriteFile(path, yaml, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := Load(path)
+	cfg, err := conf.Load(path)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -110,21 +112,21 @@ database:
 
 	invalidCases := []struct {
 		name   string
-		mutate func(*Config)
+		mutate func(*conf.Config)
 	}{
-		{"empty reset url", func(c *Config) { c.PasswordReset.URL = "" }},
-		{"zero ttl", func(c *Config) { c.PasswordReset.TokenTTL = Duration{} }},
-		{"zero cooldown", func(c *Config) { c.PasswordReset.Cooldown = Duration{} }},
-		{"zero min length", func(c *Config) { c.PasswordReset.MinPasswordLength = 0 }},
-		{"empty plunk url", func(c *Config) { c.Plunk.BaseURL = "" }},
-		{"empty api key", func(c *Config) { c.Plunk.APIKey = "" }},
-		{"empty template", func(c *Config) { c.Plunk.TemplateID = "" }},
-		{"empty from email", func(c *Config) { c.Plunk.FromEmail = "" }},
-		{"zero plunk timeout", func(c *Config) { c.Plunk.Timeout = Duration{} }},
+		{"empty reset url", func(c *conf.Config) { c.PasswordReset.URL = "" }},
+		{"zero ttl", func(c *conf.Config) { c.PasswordReset.TokenTTL = conf.Duration{} }},
+		{"zero cooldown", func(c *conf.Config) { c.PasswordReset.Cooldown = conf.Duration{} }},
+		{"zero min length", func(c *conf.Config) { c.PasswordReset.MinPasswordLength = 0 }},
+		{"empty plunk url", func(c *conf.Config) { c.Plunk.BaseURL = "" }},
+		{"empty api key", func(c *conf.Config) { c.Plunk.APIKey = "" }},
+		{"empty template", func(c *conf.Config) { c.Plunk.TemplateID = "" }},
+		{"empty from email", func(c *conf.Config) { c.Plunk.FromEmail = "" }},
+		{"zero plunk timeout", func(c *conf.Config) { c.Plunk.Timeout = conf.Duration{} }},
 	}
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := Default()
+			cfg := conf.Default()
 			tc.mutate(cfg)
 			if err := cfg.Validate(); err == nil {
 				t.Fatalf("expected validation error")
