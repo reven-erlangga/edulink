@@ -10,7 +10,8 @@ docker-compose.yml
 ├── backend/docker-compose.yml          # backend + backend-postgres + backend-redis
 ├── portal/docker-compose.yml           # portal + portal-postgres + portal-redis
 ├── frontend/client/docker-compose.yml  # client admin app
-└── apps/gateway/docker-compose.yml     # GraphQL gateway (Cosmo Router)
+├── apps/gateway/docker-compose.yml     # GraphQL gateway (Cosmo Router)
+└── apps/asset/docker-compose.yml       # Asset service (Rust + Rocket) + DopBase
 ```
 
 Each service compose includes only the shared infra modules it consumes, and
@@ -32,6 +33,7 @@ backend/docker-compose.yml               # Backend app + backend-postgres + back
 portal/docker-compose.yml                # Portal app + portal-postgres + portal-redis
 frontend/client/docker-compose.yml       # Client admin app
 apps/gateway/docker-compose.yml          # Cosmo Router GraphQL gateway
+apps/asset/docker-compose.yml            # Asset service (Rust + Rocket) + DopBase
 ```
 
 ## Shared Modules per Service
@@ -46,6 +48,7 @@ service's compose file:
 | `frontend/client/docker-compose.yml` | `dopbase`, `hydra`, `tolgee`, `openobserve`, `otel-collector` |
 | `apps/auth/docker-compose.yml` | `dopbase`, `hydra` + own `auth-postgres` (profile `sso`) |
 | `apps/gateway/docker-compose.yml` | self-contained `cosmo-router` service (profile `gateway`) |
+| `apps/asset/docker-compose.yml` | `dopbase` |
 
 Compose deduplicates repeated includes, so a shared module can be included by
 several service composes without creating duplicate containers.
@@ -103,6 +106,7 @@ Application service data stores live in their service compose:
 | `frontend/client/docker-compose.yml` | `client` | `4323` | SSR admin panel |
 | `apps/auth/docker-compose.yml` | `auth`, `auth-postgres` | `8102`, `5437` | Profile `sso`; Hydra SSO login/logout/refresh; own `edulink_auth` DB |
 | `apps/gateway/docker-compose.yml` | `cosmo-router` | `3002` | GraphQL gateway, mounted config from `apps/gateway/` |
+| `apps/asset/docker-compose.yml` | `asset` | `8103` | Media asset service (Rust + Rocket); loads secrets via DopBase env `edulink-asset/development` |
 
 The backend PostgreSQL and Redis containers keep the Compose network aliases
 `postgres` and `redis` so existing DopBase secrets and the OTel collector config
