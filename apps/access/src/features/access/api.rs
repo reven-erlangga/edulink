@@ -1,274 +1,173 @@
-//! API endpoints for RBAC management.
+//! HTTP API for the access feature (Rocket routes and DTOs).
 //!
-//! Rocket routes, guards, and state for the Access service.
-//!
-//! ## Routes (all under `/api/v1/access`)
-//!
-//! - `GET /roles` — list all roles and their permission summaries
-//! - `GET /roles/default` — get default role configuration for new foundations
-//! - `POST /roles/assign` — assign a role to a user
-//! - `POST /roles/revoke` — revoke a role from a user
-//! - `GET /permissions/check` — check if a user has a specific permission
-//! - `GET /users/by-role/{role}` — list users with a specific role
-//! - `POST /seed/default` — seed default roles for a new foundation
+//! All `/api/v1/access` routes require a bearer token verified by
+//! [`crate::auth::TokenVerifier`]. The caller identity (`sub`) and foundation
+//! (`org`) come from the verified token; the actor is never taken from the
+//! request body.
 
-use rocket::response::status;
-use rocket::serde::json::{Json, serde::Json as JsonSerde};
+use std::sync::Arc;
+
+use rocket::serde::json::Json;
+use rocket::State;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::features::access::application::{assign_role, revoke_role, check_permission, list_users_by_role, seed_default_roles};
-use crate::features::access::error::AccessError;
-use crate::features::access::domain::Role;
-use crate::features::access::infrastructure::PostgresRoleRepository;
-use crate::config::AppConfig;
+use crate::auth::AccessAuth;
+use crate::error::AccessError;
+use crate::features::access::application::AccessService;
+use crate::features::access::domain::{validate_role, PermissionCheck, RoleDefinition};
 
-/// Rocket state (configured at app build time).
+#[derive(Clone)]
 pub struct AppState {
-    pub db_pool: deadpool_postgres::Pool,
-    pub jwt_secret: String,
-    pub jwt_issuer: String,
-    pub frontend_url: String,
-    pub use_memory_store: bool,
+    pub service: Arc<AccessService>,
 }
 
-/// Rocket stage: wire routes and guards
-pub fn stage(rocket: rocket::Rocket<rocket::Build>) -> rocket::Rocket<rocket::Build> {
-    rocket
-        .mount("/api/v1/access", routes![
-            list_roles,
-            default_roles_config,
-            assign_role_endpoint,
-            revoke_role_endpoint,
-            check_permission_endpoint,
-            users_by_role,
-            seed_default,
-        ])
-        .attach(jwt_auth_guard)
+#[derive(Debug, Serialize, Deserialize)]
+pub struct HealthResponse {
+    pub status: &'static str,
 }
 
-/// Rocket guard: validates JWT and extracts user_id from the token.
-#[rocket::async_together]
-async fn jwt_auth_guard(
-    rocket: rocket::Request,
-) -> Result<Uuid, rocket::async::Error> {
-    // Placeholder JWT auth guard - in production would validate the JWT token
-    // and extract the user_id from the claims.
-    // For now, return a mock user_id.
-    let user_id_str = "00000000-0000-0000-0000-000000000001";
-    user_id_str.parse::<Uuid>()
-        .map_err(|e| rocket::async::Error::from(rocket::http::Status::BAD_REQUEST))
+#[rocket::get("/healthz")]
+pub async fn health(state: &State<AppState>) -> Result<Json<HealthResponse>, AccessError> {
+    state.service.ping().await?;
+    Ok(Json(HealthResponse { status: "ok" }))
 }
 
-#[rocket::get("/roles")]
-async fn list_roles(state: rocket::State<AppState>) -> Json<Vec<RoleApiResponse>> {
-    let roles = Role::all().iter().map(|r| RoleApiResponse {
-        role: r.clone(),
-        name: r.name().to_string(),
-        // permissions summary - simplified for now
-        permissions: "basic".to_string(),
-    }).collect();
-
-    Json(roles)
+#[rocket::get("/api/v1/access/roles")]
+pub async fn list_roles(
+    state: &State<AppState>,
+    auth: AccessAuth,
+) -> Result<Json<Vec<RoleDefinition>>, AccessError> {
+    auth.user()?;
+    Ok(Json(state.service.list_roles().await?))
 }
 
-#[rocket::get("/roles/default")]
-async fn default_roles_config() -> Json<DefaultRoleConfig> {
-    Json(DefaultRoleConfig {
-        student: PermissionSet::student(),
-        teacher: PermissionSet::teacher(),
-        parent: PermissionSet::parent(),
-        owner: PermissionSet::owner(),
-    })
+#[rocket::get("/api/v1/access/roles/default")]
+pub async fn default_roles(
+    state: &State<AppState>,
+    auth: AccessAuth,
+) -> Result<Json<Vec<RoleDefinition>>, AccessError> {
+    auth.user()?;
+    Ok(Json(state.service.default_roles()))
 }
 
-#[rocket::post("/roles/assign", data = "<assign_req>")]
-async fn assign_role_endpoint(
-    state: rocket::State<AppState>,
-    assign_req: Json<AssignRoleRequest>,
-) -> Result<Json<AssignRoleResponse>, status::Custom<Json<ErrorResponse>>> {
-    let repo = PostgresRoleRepository::new(state.db_pool.clone());
-
-    let result = assign_role(&repo, assign_req.user_id, assign_req.role, assign_req.actor).await;
-
-    match result {
-        Ok(()) => {
-            let resp = AssignRoleResponse {
-                success: true,
-                message: "Role berhasil ditugaskan".to_string(),
-            };
-            Ok(Json(resp))
-        }
-        Err(e) => Err(status::Custom::default(
-            Json(ErrorResponse {
-                error: e.to_string(),
-            }),
-            e.status(),
-        )),
-    }
+#[derive(Debug, Deserialize)]
+pub struct RoleAssignmentRequest {
+    pub user_id: Uuid,
+    pub role: String,
 }
 
-#[rocket::post("/roles/revoke", data = "<revoke_req>")]
-async fn revoke_role_endpoint(
-    state: rocket::State<AppState>,
-    revoke_req: Json<RevokeRoleRequest>,
-) -> Result<Json<RevokeRoleResponse>, status::Custom<Json<ErrorResponse>>> {
-    let repo = PostgresRoleRepository::new(state.db_pool.clone());
-
-    let result = revoke_role(&repo, revoke_req.user_id, revoke_req.role, revoke_req.actor).await;
-
-    match result {
-        Ok(()) => {
-            let resp = RevokeRoleResponse {
-                success: true,
-                message: "Role berhasil dibatalkan".to_string(),
-            };
-            Ok(Json(resp))
-        }
-        Err(e) => Err(status::Custom::default(
-            Json(ErrorResponse {
-                error: e.to_string(),
-            }),
-            e.status(),
-        )),
-    }
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RoleAssignmentResponse {
+    pub success: bool,
+    pub message: String,
 }
 
-#[rocket::get("/permissions/check?<user_id>&<action>")]
-async fn check_permission_endpoint(
-    state: rocket::State<AppState>,
-    user_id: Uuid,
+#[rocket::post("/api/v1/access/roles/assign", data = "<req>")]
+pub async fn assign_role(
+    state: &State<AppState>,
+    auth: AccessAuth,
+    req: Json<RoleAssignmentRequest>,
+) -> Result<Json<RoleAssignmentResponse>, AccessError> {
+    let actor = auth.user()?;
+    let role =
+        validate_role(&req.role).map_err(|message| AccessError::ValidationFailed { message })?;
+    state
+        .service
+        .assign_role(actor.org_id, req.user_id, role, actor.user_id)
+        .await?;
+    Ok(Json(RoleAssignmentResponse {
+        success: true,
+        message: "Role berhasil ditugaskan".to_string(),
+    }))
+}
+
+#[rocket::post("/api/v1/access/roles/revoke", data = "<req>")]
+pub async fn revoke_role(
+    state: &State<AppState>,
+    auth: AccessAuth,
+    req: Json<RoleAssignmentRequest>,
+) -> Result<Json<RoleAssignmentResponse>, AccessError> {
+    let actor = auth.user()?;
+    let role =
+        validate_role(&req.role).map_err(|message| AccessError::ValidationFailed { message })?;
+    state
+        .service
+        .revoke_role(actor.org_id, req.user_id, role, actor.user_id)
+        .await?;
+    Ok(Json(RoleAssignmentResponse {
+        success: true,
+        message: "Role berhasil dibatalkan".to_string(),
+    }))
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PermissionCheckResponse {
+    pub user_id: Uuid,
+    pub action: String,
+    pub allowed: bool,
+    pub reason: Option<String>,
+    pub missing: Vec<String>,
+}
+
+#[rocket::get("/api/v1/access/permissions/check?<user_id>&<action>")]
+pub async fn check_permission(
+    state: &State<AppState>,
+    auth: AccessAuth,
+    user_id: String,
     action: String,
-) -> Json<PermissionCheckResponse> {
-    let repo = PostgresRoleRepository::new(state.db_pool.clone());
-
-    let result = check_permission(&repo, user_id, &action).await;
-
-    match result {
-        Ok(check) => Json(PermissionCheckResponse {
-            allowed: check.allowed,
-            reason: check.reason,
-            missing: check.missing,
-        }),
-        Err(e) => Json(PermissionCheckResponse {
-            allowed: false,
-            reason: Some(e.to_string()),
-            missing: vec![],
-        }),
-    }
+) -> Result<Json<PermissionCheckResponse>, AccessError> {
+    let actor = auth.user()?;
+    let target = Uuid::parse_str(user_id.trim()).map_err(|_| AccessError::ValidationFailed {
+        message: "user_id harus berupa UUID yang valid".to_string(),
+    })?;
+    let check: PermissionCheck = state
+        .service
+        .check_permission(actor.org_id, target, &action)
+        .await?;
+    Ok(Json(PermissionCheckResponse {
+        user_id: target,
+        action,
+        allowed: check.allowed,
+        reason: check.reason,
+        missing: check.missing,
+    }))
 }
 
-#[rocket::get("/users/by-role/<role>")]
-async fn users_by_role(
-    state: rocket::State<AppState>,
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UserRoleResponse {
+    pub user_id: Uuid,
+}
+
+#[rocket::get("/api/v1/access/users/by-role/<role>")]
+pub async fn users_by_role(
+    state: &State<AppState>,
+    auth: AccessAuth,
     role: String,
-) -> Result<Json<Vec<UuidApiResponse>>, status::Custom<Json<ErrorResponse>>> {
-    let valid_role = role.parse::<Role>()
-        .map_err(|_| status::Custom::default(
-            Json(ErrorResponse {
-                error: "Role tidak valid".to_string(),
-            }),
-            rocket::http::Status::BAD_REQUEST,
-        ))?;
-
-    let repo = PostgresRoleRepository::new(state.db_pool.clone());
-    let users = list_users_by_role(&repo, valid_role).await
-        .map_err(|e| status::Custom::default(
-            Json(ErrorResponse { error: e.to_string() }),
-            e.status(),
-        ))?;
-
-    let resp = users.into_iter().map(|uid| UuidApiResponse { user_id: uid }).collect();
-    Ok(Json(resp))
+) -> Result<Json<Vec<UserRoleResponse>>, AccessError> {
+    let actor = auth.user()?;
+    let role = validate_role(&role).map_err(|message| AccessError::ValidationFailed { message })?;
+    let users = state.service.list_users_by_role(actor.org_id, role).await?;
+    Ok(Json(
+        users
+            .into_iter()
+            .map(|user_id| UserRoleResponse { user_id })
+            .collect(),
+    ))
 }
 
-/// Seed default roles for a new foundation.
-#[rocket::post("/seed/default")]
-async fn seed_default(
-    state: rocket::State<AppState>,
-) -> Result<Json<SeedDefaultResponse>, status::Custom<Json<ErrorResponse>>> {
-    let repo = PostgresRoleRepository::new(state.db_pool.clone());
-
-    let result = seed_default_roles(&repo, uuid::Uuid::nil()).await;
-
-    match result {
-        Ok(()) => {
-            let resp = SeedDefaultResponse {
-                success: true,
-                message: "Role default berhasil disedotak".to_string(),
-            };
-            Ok(Json(resp))
-        }
-        Err(e) => Err(status::Custom::default(
-            Json(ErrorResponse {
-                error: e.to_string(),
-            }),
-            e.status(),
-        )),
-    }
-}
-
-// API response models
-
-#[derive(rocket::serde::Serialize)]
-struct RoleApiResponse {
-    role: Role,
-    name: String,
-    permissions: String,
-}
-
-#[derive(rocket::serde::Serialize)]
-struct DefaultRoleConfig {
-    student: crate::features::access::domain::PermissionSet,
-    teacher: crate::features::access::domain::PermissionSet,
-    parent: crate::features::access::domain::PermissionSet,
-    owner: crate::features::access::domain::PermissionSet,
-}
-
-#[derive(rocket::serde::Deserialize)]
-struct AssignRoleRequest {
-    user_id: Uuid,
-    role: String,
-    actor: Uuid,
-}
-
-#[derive(rocket::serde::Serialize)]
-struct AssignRoleResponse {
-    success: bool,
-    message: String,
-}
-
-#[derive(rocket::serde::Deserialize)]
-struct RevokeRoleRequest {
-    user_id: Uuid,
-    role: String,
-    actor: Uuid,
-}
-
-#[derive(rocket::serde::Serialize)]
-struct RevokeRoleResponse {
-    success: bool,
-    message: String,
-}
-
-#[derive(rocket::serde::Serialize)]
-struct PermissionCheckResponse {
-    allowed: bool,
-    reason: Option<String>,
-    missing: Vec<String>,
-}
-
-#[derive(rocket::serde::Serialize)]
-struct UuidApiResponse {
-    user_id: Uuid,
-}
-
-#[derive(rocket::serde::Serialize)]
-struct ErrorResponse {
-    error: String,
-}
-
-#[derive(rocket::serde::Serialize)]
-struct SeedDefaultResponse {
-    success: bool,
-    message: String,
+#[rocket::post("/api/v1/access/seed/default")]
+pub async fn seed_default(
+    state: &State<AppState>,
+    auth: AccessAuth,
+) -> Result<Json<RoleAssignmentResponse>, AccessError> {
+    let actor = auth.user()?;
+    state
+        .service
+        .seed_default_roles(actor.org_id, actor.user_id, &actor.roles)
+        .await?;
+    Ok(Json(RoleAssignmentResponse {
+        success: true,
+        message: "Role default berhasil disemai".to_string(),
+    }))
 }

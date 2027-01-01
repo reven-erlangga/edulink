@@ -143,6 +143,15 @@ CLIENTS = [
         "redirect_uris": [],
         "grants": ["client_credentials"],
     },
+    {
+        "client_id": "edulink-access",
+        "name": "EduLink Access (introspection)",
+        "secret_env": "HYDRA_ACCESS_CLIENT_SECRET",
+        "secret_default": "dev-only-hydra-access-secret",
+        "auth_method": "client_secret_basic",
+        "redirect_uris": [],
+        "grants": ["client_credentials"],
+    },
 ]
 
 

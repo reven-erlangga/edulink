@@ -1,0 +1,79 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Access service compose: Rust + Rocket RBAC service and its PostgreSQL.
+# Includes the shared DopBase module for secret loading. When the `sso` profile
+# (apps/auth + infra/hydra) is active, access verifies Hydra-issued OAuth2
+# tokens through the shared compose network at `http://hydra:4445`.
+include:
+  - ../../infra/dopbase/docker-compose.yml
+
+services:
+  access:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: edulink-access:dev
+    container_name: edulink-access
+    profiles: ["access"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "8111:8111"
+    environment:
+      ACCESS_CONFIG_PATH: /app/configs/config.yaml
+      ACCESS_HTTP_ADDR: ":8111"
+      ACCESS_DATABASE_URL: "postgres://access:access@access-postgres:5432/edulink_access"
+      ACCESS_JWT_SECRET: "${ACCESS_JWT_SECRET:-dev-only-access-jwt-secret-change-me}"
+      ACCESS_JWT_ISSUER: "${ACCESS_JWT_ISSUER:-edulink}"
+      ACCESS_JWT_AUDIENCE: "${ACCESS_JWT_AUDIENCE:-}"
+      ACCESS_HYDRA_INTROSPECTION_URL: "${ACCESS_HYDRA_INTROSPECTION_URL:-http://hydra:4445/admin/oauth2/introspect}"
+      ACCESS_HYDRA_CLIENT_ID: "${ACCESS_HYDRA_CLIENT_ID:-edulink-access}"
+      ACCESS_HYDRA_CLIENT_SECRET: "${ACCESS_HYDRA_CLIENT_SECRET:-dev-only-hydra-access-secret}"
+      ACCESS_HYDRA_ISSUER: "${HYDRA_ISSUER:-http://localhost:4444/}"
+      ACCESS_HYDRA_AUDIENCE: "${ACCESS_HYDRA_AUDIENCE:-}"
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: access/development
+      DOPBASE_TOKEN: "${DOPBASE_ACCESS_TOKEN:-${DOPBASE_AUTH_TOKEN:-}}"
+    depends_on:
+      access-postgres:
+        condition: service_healthy
+      dopbase:
+        condition: service_healthy
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+  access-postgres:
+    image: postgres:16-alpine
+    container_name: edulink-access-postgres
+    profiles: ["access"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: access
+      POSTGRES_PASSWORD: access
+      POSTGRES_DB: edulink_access
+    ports:
+      - "127.0.0.1:5444:5432"
+    volumes:
+      - access-pgdata:/var/lib/postgresql/data
+      - ./migrations/0001_create_access_rbac.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U access -d edulink_access"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+volumes:
+  access-pgdata:

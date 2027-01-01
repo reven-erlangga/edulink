@@ -1,8 +1,12 @@
-//! Error types for the Access service.
-//!
-//! Stable error types for the Access service.
-//! Status codes are provided as u16 values for compatibility with Rocket 0.5.
+//! Application error type shared by the access feature. Each variant maps to a
+//! stable machine code and a safe JSON HTTP response body
+//! (`{"error": {"code": "...", "message": "..."}}`).
 
+use rocket::http::Status;
+use rocket::response::{self, Responder, Response};
+use rocket::serde::json::Json;
+use rocket::Request;
+use serde::Serialize;
 use thiserror::Error;
 
 /// Base error type for all access-service errors.
@@ -11,7 +15,7 @@ pub enum AccessError {
     #[error("Validasi gagal: {message}")]
     ValidationFailed { message: String },
 
-    #[error("Permintah tidak valid: {message}")]
+    #[error("Permintaan tidak valid: {message}")]
     BadRequest { message: String },
 
     #[error("Tidak diotorisasi: {message}")]
@@ -26,20 +30,20 @@ pub enum AccessError {
     #[error("Beban terlalu besar: {message}")]
     PayloadTooLarge { message: String },
 
-    #[error("Tersedia layanan: {message}")]
+    #[error("Layanan tidak tersedia: {message}")]
     ServiceUnavailable { message: String },
 
-    #[error("Simpan gagal: {message}")]
+    #[error("Penyimpanan gagal: {message}")]
     StorageError { message: String },
 
-    #[error("JWT tidak valid: {message}")]
+    #[error("Token tidak valid: {message}")]
     InvalidToken { message: String },
 
-    #[error("JWT kadaluarsa: {message}")]
+    #[error("Token kedaluwarsa: {message}")]
     TokenExpired { message: String },
 
     #[error("Terjadi kesalahan internal: {message}")]
-    InternalError { message: String }
+    InternalError { message: String },
 }
 
 impl AccessError {
@@ -74,4 +78,97 @@ impl AccessError {
             _ => "Unknown",
         }
     }
+
+    /// Stable machine-readable error code returned in JSON error bodies.
+    pub fn error_code(&self) -> &'static str {
+        match self {
+            AccessError::ValidationFailed { .. } => "VALIDATION_FAILED",
+            AccessError::BadRequest { .. } => "BAD_REQUEST",
+            AccessError::PermissionDenied { .. } => "PERMISSION_DENIED",
+            AccessError::NotFound { .. } => "NOT_FOUND",
+            AccessError::Conflict { .. } => "CONFLICT",
+            AccessError::PayloadTooLarge { .. } => "PAYLOAD_TOO_LARGE",
+            AccessError::ServiceUnavailable { .. } => "SERVICE_UNAVAILABLE",
+            AccessError::StorageError { .. } => "STORAGE_ERROR",
+            AccessError::InvalidToken { .. } => "TOKEN_INVALID",
+            AccessError::TokenExpired { .. } => "TOKEN_EXPIRED",
+            AccessError::InternalError { .. } => "INTERNAL_ERROR",
+        }
+    }
+
+    /// Rocket HTTP status matching [`AccessError::code`].
+    pub fn status(&self) -> Status {
+        match self.code() {
+            400 => Status::BadRequest,
+            401 => Status::Unauthorized,
+            403 => Status::Forbidden,
+            404 => Status::NotFound,
+            409 => Status::Conflict,
+            413 => Status::PayloadTooLarge,
+            503 => Status::ServiceUnavailable,
+            _ => Status::InternalServerError,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ErrorBody {
+    pub code: &'static str,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ErrorResponse {
+    pub error: ErrorBody,
+}
+
+impl ErrorResponse {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            error: ErrorBody {
+                code,
+                message: message.into(),
+            },
+        }
+    }
+}
+
+impl<'r> Responder<'r, 'static> for AccessError {
+    fn respond_to(self, req: &'r Request<'_>) -> response::Result<'static> {
+        let status = self.status();
+        let body = Json(ErrorResponse::new(self.error_code(), self.to_string()));
+        Response::build_from(body.respond_to(req)?)
+            .status(status)
+            .ok()
+    }
+}
+
+/// JSON 404 catcher for unknown routes.
+#[rocket::catch(404)]
+pub fn not_found() -> Json<ErrorResponse> {
+    Json(ErrorResponse::new("NOT_FOUND", "route not found"))
+}
+
+/// JSON 422 catcher for malformed request payloads.
+#[rocket::catch(422)]
+pub fn unprocessable() -> (Status, Json<ErrorResponse>) {
+    (
+        Status::UnprocessableEntity,
+        Json(ErrorResponse::new(
+            "VALIDATION_FAILED",
+            "payload permintaan tidak valid",
+        )),
+    )
+}
+
+/// JSON 500 catcher for unhandled errors.
+#[rocket::catch(500)]
+pub fn internal() -> (Status, Json<ErrorResponse>) {
+    (
+        Status::InternalServerError,
+        Json(ErrorResponse::new(
+            "INTERNAL_ERROR",
+            "terjadi kesalahan internal",
+        )),
+    )
 }

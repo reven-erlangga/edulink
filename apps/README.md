@@ -11,6 +11,7 @@ See [`catalog.yaml`](./catalog.yaml) for the machine-readable catalog and
 apps/
 ├── gateway/                # G0 GraphQL Gateway
 ├── auth/                   # Auth service — Go Kratos + Ory Hydra SSO (login/logout/refresh)
+├── access/                 # S1A Access — Rust + Rocket RBAC (roles seeder, assignments, permission checks)
 ├── identity_core/          # S1 Identity & Core
 ├── academic/               # S2 Academic — Go Kratos + PostgreSQL (no enrollment)
 ├── attendance_cbt/         # S3 Attendance & CBT
@@ -31,6 +32,12 @@ extracts uploads, object storage, and media compression from S5. See
 > `apps/auth` is the implemented Go Kratos auth slice: credential login,
 > refresh token, and logout through Ory Hydra, with its own PostgreSQL database
 > (`edulink_auth`) and DopBase secret integration.
+>
+> `apps/access` is the Rust + Rocket RBAC service (`edulink_access` database):
+> it seeds the default roles (`student`, `teacher`, `parent`, `owner`), manages
+> per-foundation user-role assignments, and answers permission checks. It
+> verifies bearer tokens issued by `apps/auth` (Hydra OAuth2 introspection)
+> and the legacy shared HS256 JWT. See [`access/README.md`](./access/README.md).
 
 Existing code stays in `backend/app/` until each domain is extracted. Do not
 duplicate implementations in both locations.
@@ -40,6 +47,7 @@ duplicate implementations in both locations.
 | ID | Service | Owns | Does not own |
 |---|---|---|---|
 | S1 | Identity & Core | Auth, sessions, users, RBAC, organizations, schools, settings, config, audit | Academic, attendance, billing, chat, media processing |
+| S1A | Access | Role catalog and default role seeder (`student`, `teacher`, `parent`, `owner`), foundation user-role assignments, permission checks (`apps/access`) | Auth credentials/sessions, user master data, academic data |
 | S2 | Academic | Academic periods, classes, subjects, teaching loads, timetable, assessments, grades, report cards, assignments, attendance (sessions/records/check-ins), learning content metadata (no enrollment) | Credentials, exam attempts, enrollment |
 | S3 | Attendance & CBT | CBT exams, attempts, answers, proctoring (`apps/cbt`); attendance moved to `apps/academic` | Student master data, grades, media storage |
 | S4 | School Admin | Students, guardians, teachers, activation codes, PPDB, staff operations, finance, bills, payments | Auth/session tables, academic grading, chat/notifications |
@@ -62,7 +70,8 @@ duplicate implementations in both locations.
 
 | Contract | Owner | Consumers |
 |---|---|---|
-| Auth verification, sessions, RBAC, permissions | S1 | Gateway, S2-S6 |
+| Auth verification, sessions | S1 | Gateway, S2-S6 |
+| RBAC role catalog, user-role assignments, permission checks | S1A Access | Gateway, S2-S6 |
 | Tenant resolution and catalog | S6 | Gateway, S1-S5 |
 | User, school, and config lookup | S1 | S2-S6 |
 | Student, guardian, teacher lookup | S4 | S2, S3, S5 |

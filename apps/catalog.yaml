@@ -45,6 +45,28 @@ services:
       - platform.tenant_lookup
     depends_on: [S6]
 
+  - id: S1A
+    name: access
+    display_name: Access (RBAC)
+    type: domain
+    implementation:
+      language: Rust
+      framework: Rocket
+      database: PostgreSQL
+    responsibilities:
+      - role catalog and default role seeder (student, teacher, parent, owner)
+      - per-foundation user-role assignment and revocation
+      - permission checks for role actions
+      - bearer token verification through the auth service/Hydra introspection and HS256 JWT
+    owns_data:
+      - roles
+      - user_roles
+    source_modules:
+      - apps/access
+    consumes:
+      - auth.token_verification
+    depends_on: [S1]
+
   - id: S2
     name: academic
     display_name: Academic
