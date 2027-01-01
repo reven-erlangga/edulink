@@ -39,8 +39,8 @@ duplicate implementations in both locations.
 | ID | Service | Owns | Does not own |
 |---|---|---|---|
 | S1 | Identity & Core | Auth, sessions, users, RBAC, organizations, schools, settings, config, audit | Academic, attendance, billing, chat, media processing |
-| S2 | Academic | Academic periods, classes, subjects, teaching loads, timetable, assessments, grades, report cards, assignments, learning content metadata (no enrollment) | Credentials, attendance records, exam attempts, enrollment |
-| S3 | Attendance & CBT | Attendance sessions/records/check-ins, exams, attempts, answers, proctoring | Student master data, grades, media storage |
+| S2 | Academic | Academic periods, classes, subjects, teaching loads, timetable, assessments, grades, report cards, assignments, attendance (sessions/records/check-ins), learning content metadata (no enrollment) | Credentials, exam attempts, enrollment |
+| S3 | Attendance & CBT | CBT exams, attempts, answers, proctoring (`apps/cbt`); attendance moved to `apps/academic` | Student master data, grades, media storage |
 | S4 | School Admin | Students, guardians, teachers, activation codes, PPDB, staff operations, finance, bills, payments | Auth/session tables, academic grading, chat/notifications |
 | S5 | Communication | Direct and group chat rooms, messages, attachment metadata, read state | User/student master data, auth, billing, exam answers, media binary storage |
 | S6 | Platform | Platform admin auth, `/admin/graphql`, tenant catalog, provisioning, billing gates, platform audit | Tenant business tables except through contracts |

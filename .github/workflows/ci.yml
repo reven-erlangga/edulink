@@ -240,6 +240,14 @@ jobs:
           MONGO_INITDB_ROOT_PASSWORD: comm
         ports:
           - 27019:27017
+      meilisearch:
+        image: getmeili/meilisearch:v1.60.2
+        env:
+          MEILI_ENV: development
+          MEILI_MASTER_KEY: dev-only-meili-master-key-change-me
+          MEILI_NO_ANALYTICS: "true"
+        ports:
+          - 7700:7700
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -250,10 +258,12 @@ jobs:
         run: cargo test --manifest-path apps/communication/Cargo.toml --locked --lib
       - name: Feature tests
         run: cargo test --manifest-path apps/communication/Cargo.toml --locked --test feature_chat --test feature_asset_grpc
-      - name: E2E tests against MongoDB
+      - name: E2E tests against MongoDB + Meilisearch
         env:
           COMM_E2E: "1"
           COMM_E2E_MONGO_URI: mongodb://comm:comm@127.0.0.1:27019/?authSource=admin
+          COMM_E2E_MEILI_URL: http://127.0.0.1:7700
+          COMM_E2E_MEILI_KEY: dev-only-meili-master-key-change-me
         run: cargo test --manifest-path apps/communication/Cargo.toml --locked --test e2e_chat
 
   messaging:
