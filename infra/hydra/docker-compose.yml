@@ -25,6 +25,23 @@ services:
       timeout: 3s
       retries: 10
 
+  hydra-migrate:
+    image: oryd/hydra:v26.2.0
+    container_name: edulink-hydra-migrate
+    profiles: ["sso"]
+    restart: "no"
+    logging: *default-logging
+    command:
+      [
+        "migrate",
+        "sql",
+        "--yes",
+        "postgres://hydra:${HYDRA_DB_PASSWORD:-hydra}@hydra-db:5432/hydra?sslmode=disable",
+      ]
+    depends_on:
+      hydra-db:
+        condition: service_healthy
+
   hydra:
     image: oryd/hydra:v26.2.0
     container_name: edulink-hydra
@@ -57,6 +74,8 @@ services:
     depends_on:
       hydra-db:
         condition: service_healthy
+      hydra-migrate:
+        condition: service_completed_successfully
 
 volumes:
   hydra-db-data:
