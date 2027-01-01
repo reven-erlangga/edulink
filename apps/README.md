@@ -16,8 +16,13 @@ apps/
 ├── attendance_cbt/         # S3 Attendance & CBT
 ├── school_admin/           # S4 School Admin
 ├── communication_media/    # S5 Communication & Media
+├── asset/                  # Media asset service (Rust + Rocket) — storage, lookup by code, compression
 └── platform/               # S6 Platform
 ```
+
+`apps/asset/` is the standalone media asset service (Rust + Rocket) that
+extracts uploads, object storage, and media compression from S5. See
+[`asset/README.md`](./asset/README.md).
 
 > `apps/auth` is the implemented Go Kratos auth slice: credential login,
 > refresh token, and logout through Ory Hydra, with its own PostgreSQL database
