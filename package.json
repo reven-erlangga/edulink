@@ -19,7 +19,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "codegen": "pnpm --filter @edulink/client codegen",
-    "test": "pnpm test:frontend && pnpm test:backend && pnpm test:auth && pnpm test:platform",
+    "test": "pnpm test:frontend && pnpm test:backend && pnpm test:auth && pnpm test:platform && pnpm test:academic",
     "test:unit": "scripts/reportportal/run-node-tests.sh tests/frontend/unit/*.test.mjs",
     "test:frontend": "scripts/reportportal/run-node-tests.sh tests/frontend/unit/*.test.mjs",
     "test:backend": "scripts/reportportal/run-pytest.sh -q",
@@ -28,7 +28,7 @@
     "test:e2e:api": "playwright test --project=backend-api",
     "test:e2e:app": "playwright test --project=app-e2e",
     "test:e2e:app:attendance": "playwright test --project=app-e2e tests/app/specs/attendance-detail.spec.ts tests/app/specs/teacher-attendance.spec.ts",
-    "test:all": "pnpm test:frontend && pnpm test:backend && pnpm test:auth && pnpm test:platform && pnpm test:e2e:api",
+    "test:all": "pnpm test:frontend && pnpm test:backend && pnpm test:auth && pnpm test:platform && pnpm test:academic && pnpm test:e2e:api",
     "test:auth": "scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-all ./...",
     "test:auth:unit": "scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-unit ./tests/unit/...",
     "test:auth:feature": "scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-feature ./tests/feature/...",
@@ -36,7 +36,11 @@
     "test:platform": "scripts/reportportal/run-go-tests.sh apps/platform edulink-platform-all ./...",
     "test:platform:unit": "scripts/reportportal/run-go-tests.sh apps/platform edulink-platform-unit ./tests/unit/...",
     "test:platform:feature": "scripts/reportportal/run-go-tests.sh apps/platform edulink-platform-feature ./tests/feature/...",
-    "test:platform:e2e": "scripts/reportportal/run-go-tests.sh apps/platform edulink-platform-e2e -tags e2e ./tests/e2e"
+    "test:platform:e2e": "scripts/reportportal/run-go-tests.sh apps/platform edulink-platform-e2e -tags e2e ./tests/e2e",
+    "test:academic": "scripts/reportportal/run-go-tests.sh apps/academic edulink-academic-all ./...",
+    "test:academic:unit": "scripts/reportportal/run-go-tests.sh apps/academic edulink-academic-unit ./tests/unit/...",
+    "test:academic:feature": "scripts/reportportal/run-go-tests.sh apps/academic edulink-academic-feature ./tests/feature/...",
+    "test:academic:e2e": "scripts/reportportal/run-go-tests.sh apps/academic edulink-academic-e2e -tags e2e ./tests/e2e"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
