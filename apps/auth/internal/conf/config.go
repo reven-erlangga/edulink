@@ -4,6 +4,7 @@ package conf
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,9 +32,29 @@ func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 
 // Config is the root auth service configuration.
 type Config struct {
-	Server   ServerConfig   `yaml:"server"`
-	Hydra    HydraConfig    `yaml:"hydra"`
-	Database DatabaseConfig `yaml:"database"`
+	Server        ServerConfig        `yaml:"server"`
+	Hydra         HydraConfig         `yaml:"hydra"`
+	Database      DatabaseConfig      `yaml:"database"`
+	PasswordReset PasswordResetConfig `yaml:"password_reset"`
+	Plunk         PlunkConfig         `yaml:"plunk"`
+}
+
+// PasswordResetConfig controls forgot/reset password token policy and link URL.
+type PasswordResetConfig struct {
+	URL               string   `yaml:"url"`
+	TokenTTL          Duration `yaml:"token_ttl"`
+	Cooldown          Duration `yaml:"cooldown"`
+	MinPasswordLength int      `yaml:"min_password_length"`
+}
+
+// PlunkConfig controls transactional email delivery through self-hosted Plunk.
+type PlunkConfig struct {
+	BaseURL    string   `yaml:"base_url"`
+	APIKey     string   `yaml:"api_key"`
+	TemplateID string   `yaml:"template_id"`
+	FromEmail  string   `yaml:"from_email"`
+	FromName   string   `yaml:"from_name"`
+	Timeout    Duration `yaml:"timeout"`
 }
 
 // ServerConfig controls the Kratos HTTP transport.
@@ -106,6 +127,20 @@ func Default() *Config {
 			UserStore: "memory",
 			URL:       "",
 		},
+		PasswordReset: PasswordResetConfig{
+			URL:               "http://localhost:4321/auth/reset-password",
+			TokenTTL:          Duration{30 * time.Minute},
+			Cooldown:          Duration{60 * time.Second},
+			MinPasswordLength: 8,
+		},
+		Plunk: PlunkConfig{
+			BaseURL:    "http://localhost:8092",
+			APIKey:     "sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx",
+			TemplateID: "11111111-1111-4111-8111-111111111111",
+			FromEmail:  "noreply@edulink.local",
+			FromName:   "EduLink",
+			Timeout:    Duration{5 * time.Second},
+		},
 	}
 }
 
@@ -156,6 +191,44 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("AUTH_DATABASE_URL"); v != "" {
 		cfg.Database.URL = v
 	}
+	if v := os.Getenv("AUTH_PASSWORD_RESET_URL"); v != "" {
+		cfg.PasswordReset.URL = v
+	}
+	if v := os.Getenv("AUTH_PASSWORD_RESET_TTL"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.PasswordReset.TokenTTL = Duration{d}
+		}
+	}
+	if v := os.Getenv("AUTH_PASSWORD_RESET_COOLDOWN"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.PasswordReset.Cooldown = Duration{d}
+		}
+	}
+	if v := os.Getenv("AUTH_PASSWORD_MIN_LENGTH"); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.PasswordReset.MinPasswordLength = n
+		}
+	}
+	if v := os.Getenv("AUTH_PLUNK_URL"); v != "" {
+		cfg.Plunk.BaseURL = v
+	}
+	if v := os.Getenv("AUTH_PLUNK_API_KEY"); v != "" {
+		cfg.Plunk.APIKey = v
+	}
+	if v := os.Getenv("AUTH_PLUNK_TEMPLATE_ID"); v != "" {
+		cfg.Plunk.TemplateID = v
+	}
+	if v := os.Getenv("AUTH_PLUNK_FROM_EMAIL"); v != "" {
+		cfg.Plunk.FromEmail = v
+	}
+	if v := os.Getenv("AUTH_PLUNK_FROM_NAME"); v != "" {
+		cfg.Plunk.FromName = v
+	}
+	if v := os.Getenv("AUTH_PLUNK_TIMEOUT"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Plunk.Timeout = Duration{d}
+		}
+	}
 }
 
 func splitCSV(v string) []string {
@@ -199,6 +272,21 @@ func (c *Config) Validate() error {
 	}
 	if c.Database.UserStore == "postgres" && strings.TrimSpace(c.Database.URL) == "" {
 		return fmt.Errorf("database.url is required when user_store=postgres")
+	}
+	if strings.TrimSpace(c.PasswordReset.URL) == "" {
+		return fmt.Errorf("password_reset.url is required")
+	}
+	if c.PasswordReset.TokenTTL.Duration <= 0 || c.PasswordReset.Cooldown.Duration <= 0 {
+		return fmt.Errorf("password_reset token_ttl and cooldown must be positive")
+	}
+	if c.PasswordReset.MinPasswordLength <= 0 {
+		return fmt.Errorf("password_reset.min_password_length must be positive")
+	}
+	if strings.TrimSpace(c.Plunk.BaseURL) == "" || strings.TrimSpace(c.Plunk.APIKey) == "" || strings.TrimSpace(c.Plunk.TemplateID) == "" || strings.TrimSpace(c.Plunk.FromEmail) == "" {
+		return fmt.Errorf("plunk base_url, api_key, template_id, and from_email are required")
+	}
+	if c.Plunk.Timeout.Duration <= 0 {
+		return fmt.Errorf("plunk.timeout must be positive")
 	}
 	return nil
 }

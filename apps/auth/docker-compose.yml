@@ -7,6 +7,8 @@ x-logging: &default-logging
 include:
   - ../../infra/dopbase/docker-compose.yml
   - ../../infra/hydra/docker-compose.yml
+  - ../../infra/plunk/docker-compose.yml
+  - ../../infra/reportportal/docker-compose.yml
 
 services:
   auth:
@@ -31,6 +33,17 @@ services:
       AUTH_HYDRA_AUDIENCE: "https://api.edulink.id"
       AUTH_USER_STORE: "postgres"
       AUTH_DATABASE_URL: "postgres://auth:auth@auth-postgres:5432/edulink_auth?sslmode=disable"
+      AUTH_PASSWORD_RESET_URL: "${AUTH_PASSWORD_RESET_URL:-http://localhost:4321/auth/reset-password}"
+      AUTH_PASSWORD_RESET_TTL: "${AUTH_PASSWORD_RESET_TTL:-30m}"
+      AUTH_PASSWORD_RESET_COOLDOWN: "${AUTH_PASSWORD_RESET_COOLDOWN:-60s}"
+      AUTH_PASSWORD_MIN_LENGTH: "${AUTH_PASSWORD_MIN_LENGTH:-8}"
+      # Resolved over the shared Compose network when COMPOSE_PROFILES includes email.
+      AUTH_PLUNK_URL: "${AUTH_PLUNK_URL:-http://plunk:80}"
+      AUTH_PLUNK_API_KEY: "${AUTH_PLUNK_API_KEY:-sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx}"
+      AUTH_PLUNK_TEMPLATE_ID: "${AUTH_PLUNK_TEMPLATE_ID:-11111111-1111-4111-8111-111111111111}"
+      AUTH_PLUNK_FROM_EMAIL: "${AUTH_PLUNK_FROM_EMAIL:-noreply@edulink.local}"
+      AUTH_PLUNK_FROM_NAME: "${AUTH_PLUNK_FROM_NAME:-EduLink}"
+      AUTH_PLUNK_TIMEOUT: "${AUTH_PLUNK_TIMEOUT:-5s}"
       DOPBASE_SERVER: http://dopbase.local:8840
       DOPBASE_ENV: auth/development
       DOPBASE_TOKEN: "${DOPBASE_AUTH_TOKEN}"
@@ -63,6 +76,7 @@ services:
       - auth-pgdata:/var/lib/postgresql
       - ./migrations/0001_init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
       - ./scripts/seed_dev_users.sql:/docker-entrypoint-initdb.d/02_seed_dev_users.sql:ro
+      - ./migrations/0002_password_reset.sql:/docker-entrypoint-initdb.d/03_password_reset.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U auth -d edulink_auth"]
       interval: 5s

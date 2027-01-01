@@ -126,3 +126,32 @@ type AuthSession struct {
 	CodeVerifier   string
 	CreatedAt      time.Time
 }
+
+// ForgotPasswordInput requests a password reset email for a tenant account.
+type ForgotPasswordInput struct {
+	Tenant string
+	Email  string
+}
+
+// ResetPasswordInput completes a password reset with a single-use token.
+type ResetPasswordInput struct {
+	Token    string
+	Password string
+}
+
+// PasswordResetPolicy carries configurable reset token and password rules.
+type PasswordResetPolicy struct {
+	ResetURL          string
+	TokenTTL          time.Duration
+	Cooldown          time.Duration
+	MinPasswordLength int
+}
+
+// PasswordResetEmail is the transient payload sent to the email provider.
+type PasswordResetEmail struct {
+	ToEmail        string
+	ToName         string
+	Tenant         string
+	ResetURL       string
+	ExpiresMinutes int
+}

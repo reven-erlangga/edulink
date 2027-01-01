@@ -5,6 +5,8 @@ package e2e_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,12 +14,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/edulink/auth/internal/conf"
 	"github.com/edulink/auth/internal/feature/auth/biz"
@@ -149,7 +153,17 @@ func (h *e2eHydra) introspect(t *testing.T, token string) map[string]any {
 	return out
 }
 
+type e2eAuthRepository interface {
+	biz.UserRepository
+	biz.PasswordResetRepository
+}
+
 func startE2EAuthServer(t *testing.T, h *e2eHydra) string {
+	t.Helper()
+	return startE2EAuthServerWithRepo(t, h, data.NewMemoryUserRepository(data.DemoUsers()))
+}
+
+func startE2EAuthServerWithRepo(t *testing.T, h *e2eHydra, repo e2eAuthRepository) string {
 	t.Helper()
 	cfg := conf.Default()
 	cfg.Hydra.PublicURL = h.publicURL
@@ -162,10 +176,26 @@ func startE2EAuthServer(t *testing.T, h *e2eHydra) string {
 	cfg.Hydra.Timeout = conf.Duration{Duration: 10 * time.Second}
 	cfg.Server.Timeout = conf.Duration{Duration: 20 * time.Second}
 	cfg.Database.UserStore = "memory"
+	cfg.PasswordReset.URL = envOr("AUTH_E2E_PASSWORD_RESET_URL", "http://localhost:4321/auth/reset-password")
+	cfg.PasswordReset.TokenTTL = conf.Duration{Duration: 30 * time.Minute}
+	cfg.PasswordReset.Cooldown = conf.Duration{Duration: 60 * time.Second}
+	cfg.PasswordReset.MinPasswordLength = 8
+	cfg.Plunk.BaseURL = envOr("AUTH_E2E_PLUNK_URL", "http://localhost:8092")
+	cfg.Plunk.APIKey = envOr("AUTH_E2E_PLUNK_API_KEY", "sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx")
+	cfg.Plunk.TemplateID = envOr("AUTH_E2E_PLUNK_TEMPLATE_ID", "11111111-1111-4111-8111-111111111111")
+	cfg.Plunk.FromEmail = envOr("AUTH_E2E_PLUNK_FROM_EMAIL", "noreply@edulink.local")
+	cfg.Plunk.FromName = envOr("AUTH_E2E_PLUNK_FROM_NAME", "EduLink")
+	cfg.Plunk.Timeout = conf.Duration{Duration: 10 * time.Second}
 
-	repo := data.NewMemoryUserRepository(data.DemoUsers())
 	hydraClient := data.NewHydraClient(cfg.Hydra)
-	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL)
+	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL,
+		biz.WithPasswordReset(repo, data.NewPlunkClient(cfg.Plunk), biz.PasswordResetPolicy{
+			ResetURL:          cfg.PasswordReset.URL,
+			TokenTTL:          cfg.PasswordReset.TokenTTL.Duration,
+			Cooldown:          cfg.PasswordReset.Cooldown.Duration,
+			MinPasswordLength: cfg.PasswordReset.MinPasswordLength,
+		}),
+	)
 	logger := log.NewStdLogger(io.Discard)
 	svc := service.NewHTTPService(uc, logger)
 
@@ -308,5 +338,308 @@ func TestE2ELoginRefreshLogoutEveryRoleAgainstRealHydra(t *testing.T) {
 				t.Fatalf("refresh after logout reason = %v: %v", after["reason"], after)
 			}
 		})
+	}
+}
+
+type mailpitMessageSummary struct {
+	ID      string `json:"ID"`
+	Subject string `json:"Subject"`
+	To      []struct {
+		Name    string `json:"Name"`
+		Address string `json:"Address"`
+	} `json:"To"`
+}
+
+type mailpitMessagesResponse struct {
+	Messages []mailpitMessageSummary `json:"messages"`
+}
+
+type mailpitMessageDetail struct {
+	ID      string `json:"ID"`
+	Subject string `json:"Subject"`
+	Text    string `json:"Text"`
+	HTML    string `json:"HTML"`
+}
+
+func mailpitURL(path string) string {
+	base := strings.TrimRight(envOr("AUTH_E2E_MAILPIT_URL", "http://127.0.0.1:8026"), "/")
+	return base + path
+}
+
+func mailpitClear(t *testing.T) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodDelete, mailpitURL("/api/v1/messages"), nil)
+	if err != nil {
+		t.Fatalf("build mailpit clear request: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("Mailpit API %s unreachable (start COMPOSE_PROFILES=sso,email): %v", mailpitURL(""), err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		raw, _ := io.ReadAll(resp.Body)
+		t.Fatalf("Mailpit clear HTTP %d: %s", resp.StatusCode, raw)
+	}
+}
+
+func mailpitList(t *testing.T) mailpitMessagesResponse {
+	t.Helper()
+	resp, err := http.Get(mailpitURL("/api/v1/messages"))
+	if err != nil {
+		t.Fatalf("Mailpit API %s unreachable: %v", mailpitURL(""), err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("Mailpit list HTTP %d: %s", resp.StatusCode, raw)
+	}
+	var out mailpitMessagesResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("decode mailpit list: %v body=%s", err, raw)
+	}
+	return out
+}
+
+func mailpitDetail(t *testing.T, id string) mailpitMessageDetail {
+	t.Helper()
+	resp, err := http.Get(mailpitURL("/api/v1/message/" + url.PathEscape(id)))
+	if err != nil {
+		t.Fatalf("Mailpit detail: %v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("Mailpit detail HTTP %d: %s", resp.StatusCode, raw)
+	}
+	var out mailpitMessageDetail
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("decode mailpit detail: %v body=%s", err, raw)
+	}
+	return out
+}
+
+func waitForResetEmail(t *testing.T, recipient string, timeout time.Duration) mailpitMessageDetail {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		for _, msg := range mailpitList(t).Messages {
+			matchesRecipient := false
+			for _, to := range msg.To {
+				if strings.EqualFold(to.Address, recipient) {
+					matchesRecipient = true
+				}
+			}
+			if !matchesRecipient || msg.Subject != "Reset Password EduLink" {
+				continue
+			}
+			return mailpitDetail(t, msg.ID)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("reset email for %s not captured by Mailpit within %s", recipient, timeout)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+var resetLinkPattern = regexp.MustCompile(`http://localhost:4321/auth/reset-password\?token=([A-Za-z0-9_-]+)`)
+
+func TestE2EForgotPasswordAgainstRealPlunkAndHydra(t *testing.T) {
+	h := newE2EHydra(t)
+	baseURL := startE2EAuthServer(t, h)
+	mailpitClear(t)
+
+	// Unknown accounts get the same generic response and never receive email.
+	status, unknownResp := postE2EJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
+		"tenant": "demo",
+		"email":  "nobody@demo.sch.id",
+	})
+	if status != http.StatusOK || unknownResp["status"] != "ok" || unknownResp["message"] != biz.ForgotPasswordMessage {
+		t.Fatalf("unknown forgot-password = %d %v", status, unknownResp)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if msgs := mailpitList(t).Messages; len(msgs) != 0 {
+		t.Fatalf("unknown account should not send email, Mailpit has %d messages", len(msgs))
+	}
+
+	status, forgotResp := postE2EJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
+		"tenant": "demo",
+		"email":  "teacher@demo.sch.id",
+	})
+	if status != http.StatusOK || forgotResp["status"] != "ok" || forgotResp["message"] != biz.ForgotPasswordMessage {
+		t.Fatalf("forgot-password = %d %v", status, forgotResp)
+	}
+
+	mail := waitForResetEmail(t, "teacher@demo.sch.id", 20*time.Second)
+	body := mail.HTML + "\n" + mail.Text
+	if !strings.Contains(body, "Atur Ulang Password") || !strings.Contains(body, "demo") {
+		t.Fatalf("rendered reset email missing expected Indonesian template content: %q", body)
+	}
+	match := resetLinkPattern.FindStringSubmatch(body)
+	if len(match) != 2 {
+		t.Fatalf("reset link not found in captured email body: %q", body)
+	}
+	token := match[1]
+
+	// Existing credentials still work before the reset completes.
+	status, login := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+		"tenant": "demo", "identifier": "teacher@demo.sch.id", "password": "demo-password", "role": "teacher",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("login before reset = %d %v", status, login)
+	}
+
+	newPassword := fmt.Sprintf("E2E-New-Password-%d", time.Now().UnixNano())
+	status, resetResp := postE2EJSON(t, baseURL+"/api/v1/auth/reset-password", map[string]any{
+		"token":    token,
+		"password": newPassword,
+	})
+	if status != http.StatusOK || resetResp["status"] != "ok" {
+		t.Fatalf("reset-password = %d %v", status, resetResp)
+	}
+
+	status, oldLogin := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+		"tenant": "demo", "identifier": "teacher@demo.sch.id", "password": "demo-password", "role": "teacher",
+	})
+	if status != http.StatusUnauthorized || oldLogin["reason"] != "BAD_CREDENTIALS" {
+		t.Fatalf("login with old password after reset = %d %v", status, oldLogin)
+	}
+	status, newLogin := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+		"tenant": "demo", "identifier": "teacher@demo.sch.id", "password": newPassword, "role": "teacher",
+	})
+	if status != http.StatusOK || newLogin["role"] != "teacher" {
+		t.Fatalf("login with new password after reset = %d %v", status, newLogin)
+	}
+
+	status, reused := postE2EJSON(t, baseURL+"/api/v1/auth/reset-password", map[string]any{
+		"token":    token,
+		"password": "Another-Password-2027",
+	})
+	if status != http.StatusBadRequest || reused["reason"] != "RESET_TOKEN_INVALID" {
+		t.Fatalf("reused token = %d %v", status, reused)
+	}
+}
+
+func TestE2EPasswordResetWithPostgresRepository(t *testing.T) {
+	h := newE2EHydra(t)
+	ctx := context.Background()
+	dsn := envOr("AUTH_E2E_DATABASE_URL", "postgres://auth:auth@127.0.0.1:5437/edulink_auth?sslmode=disable")
+	repo, err := data.NewPostgresUserRepository(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect auth Postgres %s (start COMPOSE_PROFILES=sso,email docker compose up -d auth-postgres): %v", dsn, err)
+	}
+	t.Cleanup(repo.Close)
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open test pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	suffix := time.Now().UnixNano()
+	userID := fmt.Sprintf("e2e00000-0000-4000-8000-%012x", uint64(suffix)&0xffffffffffff)
+	email := fmt.Sprintf("reset-pg-%d@demo.sch.id", suffix)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO auth_users (id, organization_id, tenant, email, full_name, password_hash, roles, is_active)
+		VALUES ($1::uuid, '10000000-0000-4000-8000-000000000001'::uuid, 'demo', $2, 'E2E reset user', $3, ARRAY['teacher'], TRUE)`,
+		userID, email, data.DevPasswordHash)
+	if err != nil {
+		t.Fatalf("insert test user: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM auth_users WHERE id = $1::uuid`, userID)
+	})
+
+	baseURL := startE2EAuthServerWithRepo(t, h, repo)
+	mailpitClear(t)
+
+	status, forgot := postE2EJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
+		"tenant": "demo",
+		"email":  email,
+	})
+	if status != http.StatusOK || forgot["message"] != biz.ForgotPasswordMessage {
+		t.Fatalf("forgot-password = %d %v", status, forgot)
+	}
+	mail := waitForResetEmail(t, email, 20*time.Second)
+	body := mail.HTML + "\n" + mail.Text
+	match := resetLinkPattern.FindStringSubmatch(body)
+	if len(match) != 2 {
+		t.Fatalf("reset link not found in captured email body: %q", body)
+	}
+	token := match[1]
+
+	var tokenHash string
+	var consumedAt *time.Time
+	if err := pool.QueryRow(ctx, `
+		SELECT token_hash, consumed_at FROM auth_password_reset_tokens WHERE user_id = $1::uuid`,
+		userID).Scan(&tokenHash, &consumedAt); err != nil {
+		t.Fatalf("query stored reset token: %v", err)
+	}
+	sum := sha256.Sum256([]byte(token))
+	if want := hex.EncodeToString(sum[:]); tokenHash != want || tokenHash == token {
+		t.Fatalf("stored token hash = %q, want sha256 %q (raw token must not be stored)", tokenHash, want)
+	}
+	if consumedAt != nil {
+		t.Fatalf("new reset token should not be consumed yet")
+	}
+
+	// Cooldown suppresses a second token insertion within the cooldown window.
+	status, secondForgot := postE2EJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
+		"tenant": "demo",
+		"email":  email,
+	})
+	if status != http.StatusOK || secondForgot["message"] != biz.ForgotPasswordMessage {
+		t.Fatalf("cooldown forgot-password = %d %v", status, secondForgot)
+	}
+	var tokenCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM auth_password_reset_tokens WHERE user_id = $1::uuid`, userID).Scan(&tokenCount); err != nil {
+		t.Fatalf("count reset tokens: %v", err)
+	}
+	if tokenCount != 1 {
+		t.Fatalf("cooldown inserted extra tokens: count = %d", tokenCount)
+	}
+
+	newPassword := fmt.Sprintf("Pg-Reset-Password-%d", suffix)
+	status, resetResp := postE2EJSON(t, baseURL+"/api/v1/auth/reset-password", map[string]any{
+		"token":    token,
+		"password": newPassword,
+	})
+	if status != http.StatusOK || resetResp["status"] != "ok" {
+		t.Fatalf("reset-password = %d %v", status, resetResp)
+	}
+
+	var passwordHash string
+	if err := pool.QueryRow(ctx, `
+		SELECT password_hash FROM auth_users WHERE id = $1::uuid`, userID).Scan(&passwordHash); err != nil {
+		t.Fatalf("query updated password hash: %v", err)
+	}
+	if passwordHash == data.DevPasswordHash || !strings.HasPrefix(passwordHash, "$argon2id$") {
+		t.Fatalf("password hash was not updated with Argon2id: %q", passwordHash)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT consumed_at FROM auth_password_reset_tokens WHERE user_id = $1::uuid`, userID).Scan(&consumedAt); err != nil {
+		t.Fatalf("query consumed token: %v", err)
+	}
+	if consumedAt == nil {
+		t.Fatalf("reset token should be marked consumed")
+	}
+
+	status, oldLogin := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+		"tenant": "demo", "identifier": email, "password": "demo-password", "role": "teacher",
+	})
+	if status != http.StatusUnauthorized || oldLogin["reason"] != "BAD_CREDENTIALS" {
+		t.Fatalf("login with old password after Postgres reset = %d %v", status, oldLogin)
+	}
+	status, newLogin := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+		"tenant": "demo", "identifier": email, "password": newPassword, "role": "teacher",
+	})
+	if status != http.StatusOK || newLogin["role"] != "teacher" {
+		t.Fatalf("login with new password after Postgres reset = %d %v", status, newLogin)
+	}
+	status, reused := postE2EJSON(t, baseURL+"/api/v1/auth/reset-password", map[string]any{
+		"token":    token,
+		"password": "Another-Password-2027",
+	})
+	if status != http.StatusBadRequest || reused["reason"] != "RESET_TOKEN_INVALID" {
+		t.Fatalf("reused Postgres token = %d %v", status, reused)
 	}
 }

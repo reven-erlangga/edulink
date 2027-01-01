@@ -43,6 +43,7 @@ func main() {
 
 	var (
 		users     biz.UserRepository
+		resets    biz.PasswordResetRepository
 		closeRepo func()
 	)
 	switch cfg.Database.UserStore {
@@ -52,16 +53,27 @@ func main() {
 			log.Fatalf("init postgres user repository: %v", err)
 		}
 		users = repo
+		resets = repo
 		closeRepo = repo.Close
 	default:
-		users = data.NewMemoryUserRepository(data.DemoUsers())
+		repo := data.NewMemoryUserRepository(data.DemoUsers())
+		users = repo
+		resets = repo
 		closeRepo = func() {}
 		log.Warn("AUTH_USER_STORE=memory: using dev demo users; do not use in production")
 	}
 	defer closeRepo()
 
 	hydra := data.NewHydraClient(cfg.Hydra)
-	uc := biz.NewUsecase(users, hydra, cfg.Hydra.PublicURL)
+	plunk := data.NewPlunkClient(cfg.Plunk)
+	uc := biz.NewUsecase(users, hydra, cfg.Hydra.PublicURL,
+		biz.WithPasswordReset(resets, plunk, biz.PasswordResetPolicy{
+			ResetURL:          cfg.PasswordReset.URL,
+			TokenTTL:          cfg.PasswordReset.TokenTTL.Duration,
+			Cooldown:          cfg.PasswordReset.Cooldown.Duration,
+			MinPasswordLength: cfg.PasswordReset.MinPasswordLength,
+		}),
+	)
 	svc := service.NewHTTPService(uc, logger)
 	httpSrv := server.NewHTTPServer(cfg, svc, logger)
 

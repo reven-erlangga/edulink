@@ -2,29 +2,84 @@ package biz
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/mail"
 	"net/url"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/edulink/auth/internal/shared/apperr"
 	"github.com/edulink/auth/internal/shared/password"
 )
 
-// Usecase implements login, refresh, and logout orchestration.
+// ErrResetTokenInvalid is returned by PasswordResetRepository when a token is
+// unknown, expired, already consumed, or belongs to an inactive user.
+var ErrResetTokenInvalid = errors.New("password reset token invalid")
+
+// ForgotPasswordMessage is the enumeration-safe response message.
+const ForgotPasswordMessage = "Jika email terdaftar, tautan reset password telah dikirim"
+
+// UsecaseOption customizes auth usecase dependencies.
+type UsecaseOption func(*Usecase)
+
+// WithPasswordReset enables forgot/reset password orchestration.
+func WithPasswordReset(repo PasswordResetRepository, mailer PasswordResetMailer, policy PasswordResetPolicy) UsecaseOption {
+	return func(uc *Usecase) {
+		uc.resets = repo
+		uc.mailer = mailer
+		uc.resetPolicy = policy
+	}
+}
+
+// WithClock overrides the clock used for password reset timestamps (tests).
+func WithClock(now func() time.Time) UsecaseOption {
+	return func(uc *Usecase) {
+		if now != nil {
+			uc.now = now
+		}
+	}
+}
+
+// WithTokenGenerator overrides reset token generation (tests).
+func WithTokenGenerator(gen func() (string, error)) UsecaseOption {
+	return func(uc *Usecase) {
+		if gen != nil {
+			uc.newToken = gen
+		}
+	}
+}
+
+// Usecase implements login, refresh, logout, and password reset orchestration.
 type Usecase struct {
-	users     UserRepository
-	hydra     HydraClient
-	publicURL string
+	users       UserRepository
+	hydra       HydraClient
+	publicURL   string
+	resets      PasswordResetRepository
+	mailer      PasswordResetMailer
+	resetPolicy PasswordResetPolicy
+	now         func() time.Time
+	newToken    func() (string, error)
 }
 
 // NewUsecase builds an auth usecase. publicURL is the browser-facing Hydra URL.
-func NewUsecase(users UserRepository, hydra HydraClient, publicURL string) *Usecase {
-	return &Usecase{
+func NewUsecase(users UserRepository, hydra HydraClient, publicURL string, opts ...UsecaseOption) *Usecase {
+	uc := &Usecase{
 		users:     users,
 		hydra:     hydra,
 		publicURL: strings.TrimRight(publicURL, "/"),
+		now:       time.Now,
+		newToken:  generateResetToken,
 	}
+	for _, opt := range opts {
+		opt(uc)
+	}
+	return uc
 }
 
 // Login verifies credentials and completes a Hydra authorization-code + PKCE
@@ -157,6 +212,141 @@ func (uc *Usecase) Logout(ctx context.Context, in LogoutInput) (*LogoutOutput, e
 		out.LogoutURL = uc.publicURL + "/oauth2/sessions/logout?" + q.Encode()
 	}
 	return out, nil
+}
+
+// ForgotPassword issues a single-use reset token and sends the reset link when
+// the account exists and is active. Unknown/inactive accounts and cooldown
+// suppression are silent no-ops so the HTTP response cannot enumerate users.
+func (uc *Usecase) ForgotPassword(ctx context.Context, in ForgotPasswordInput) error {
+	tenant := strings.ToLower(strings.TrimSpace(in.Tenant))
+	email := NormalizeEmail(in.Email)
+	if tenant == "" || email == "" {
+		return apperr.Validation("tenant dan email wajib diisi")
+	}
+	if !plausibleEmail(email) {
+		return apperr.Validation("format email tidak valid")
+	}
+	if uc.resets == nil || uc.mailer == nil {
+		return apperr.PasswordResetUnavailable("layanan reset password belum dikonfigurasi")
+	}
+
+	user, err := uc.users.FindByIdentifier(ctx, tenant, email)
+	if err != nil {
+		var appErr *apperr.Error
+		if errors.As(err, &appErr) {
+			return err
+		}
+		return err
+	}
+	if user == nil || !user.IsActive {
+		return nil
+	}
+
+	token, err := uc.newToken()
+	if err != nil {
+		return fmt.Errorf("generate password reset token: %w", err)
+	}
+	now := uc.now().UTC()
+	ttl := uc.resetPolicy.TokenTTL
+	if ttl <= 0 {
+		ttl = 30 * time.Minute
+	}
+	issued, err := uc.resets.IssueResetToken(ctx, user.ID, hashResetToken(token), now, now.Add(ttl), uc.resetPolicy.Cooldown)
+	if err != nil {
+		return err
+	}
+	if !issued {
+		return nil
+	}
+
+	resetURL, err := buildResetURL(uc.resetPolicy.ResetURL, token)
+	if err != nil {
+		return err
+	}
+	expiresMinutes := int(ttl / time.Minute)
+	if expiresMinutes < 1 {
+		expiresMinutes = 1
+	}
+	if err := uc.mailer.SendPasswordReset(ctx, PasswordResetEmail{
+		ToEmail:        user.Email,
+		ToName:         user.FullName,
+		Tenant:         user.Tenant,
+		ResetURL:       resetURL,
+		ExpiresMinutes: expiresMinutes,
+	}); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ResetPassword validates a single-use reset token, replaces the password hash,
+// consumes every outstanding token for the user, and best-effort invalidates
+// Hydra login sessions.
+func (uc *Usecase) ResetPassword(ctx context.Context, in ResetPasswordInput) error {
+	token := strings.TrimSpace(in.Token)
+	if token == "" {
+		return apperr.Validation("token reset password wajib diisi")
+	}
+	if uc.resets == nil {
+		return apperr.PasswordResetUnavailable("layanan reset password belum dikonfigurasi")
+	}
+	minLen := uc.resetPolicy.MinPasswordLength
+	if minLen <= 0 {
+		minLen = 8
+	}
+	if utf8.RuneCountInString(in.Password) < minLen {
+		return apperr.Validation(fmt.Sprintf("password minimal %d karakter", minLen))
+	}
+
+	hash, err := password.Hash(in.Password, password.DefaultParams)
+	if err != nil {
+		return fmt.Errorf("hash new password: %w", err)
+	}
+	user, err := uc.resets.ConsumeResetToken(ctx, hashResetToken(token), uc.now().UTC(), hash)
+	if err != nil {
+		if errors.Is(err, ErrResetTokenInvalid) {
+			return apperr.ResetTokenInvalid()
+		}
+		return err
+	}
+	if uc.hydra != nil && user != nil && user.ID != "" {
+		// Best-effort: password is already changed, so session cleanup must not
+		// turn a successful reset into an error.
+		_ = uc.hydra.DeleteLoginSessions(ctx, user.ID)
+	}
+	return nil
+}
+
+func plausibleEmail(email string) bool {
+	addr, err := mail.ParseAddress(email)
+	return err == nil && addr.Address == email && strings.Contains(email, "@")
+}
+
+func generateResetToken() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+func hashResetToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func buildResetURL(base, token string) (string, error) {
+	if strings.TrimSpace(base) == "" {
+		return "", fmt.Errorf("password reset URL is not configured")
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", fmt.Errorf("password reset URL is invalid")
+	}
+	q := u.Query()
+	q.Set("token", token)
+	u.RawQuery = q.Encode()
+	return u.String(), nil
 }
 
 // BuildSessionClaims returns the flattened claims persisted in Hydra session.

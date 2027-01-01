@@ -22,3 +22,20 @@ database:
   # memory is dev/test only. Docker Compose and production use postgres.
   user_store: memory
   url: ""
+
+password_reset:
+  # Frontend page that accepts ?token=<raw-token>&email=<email>.
+  url: "http://localhost:4321/auth/reset-password"
+  token_ttl: 30m
+  cooldown: 60s
+  min_password_length: 8
+
+plunk:
+  # Self-hosted Plunk API. Compose overrides url with http://plunk:80.
+  base_url: "http://localhost:8092"
+  # Dev fallback matching infra/plunk seeder. Prefer DopBase in real environments.
+  api_key: "sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx"
+  template_id: "11111111-1111-4111-8111-111111111111"
+  from_email: "noreply@edulink.local"
+  from_name: "EduLink"
+  timeout: 5s

@@ -1,0 +1,228 @@
+# Self-hosted Plunk transactional email service (https://github.com/useplunk/plunk).
+# Enabled with the `email` Compose profile. Local development/E2E uses an
+# in-network SES mock that forwards raw emails to Mailpit; production replaces
+# the mock with real AWS SES credentials (see infra/plunk/README.md).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  plunk-postgres:
+    image: postgres:16-alpine
+    container_name: edulink-plunk-postgres
+    profiles: ["email"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: plunk
+      POSTGRES_PASSWORD: "${PLUNK_DB_PASSWORD:-plunkdevpassword}"
+      POSTGRES_DB: plunk
+    volumes:
+      - plunk-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plunk -d plunk"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+  plunk-redis:
+    image: redis:7-alpine
+    container_name: edulink-plunk-redis
+    profiles: ["email"]
+    restart: "no"
+    logging: *default-logging
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - plunk-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    mem_reservation: 32M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 128M }
+        reservations: { cpus: "0.05", memory: 32M }
+
+  plunk-ses-mock:
+    image: python:3.12-slim
+    container_name: edulink-plunk-ses-mock
+    profiles: ["email"]
+    restart: "no"
+    logging: *default-logging
+    command: ["python", "/app/mock_ses.py"]
+    environment:
+      CERT_DIR: /certs
+      MAILPIT_HOST: plunk-mailpit
+      MAILPIT_PORT: "1025"
+      MOCK_PORT: "443"
+    volumes:
+      - ./ses-mock/mock_ses.py:/app/mock_ses.py:ro
+      - plunk-ses-certs:/certs
+    networks:
+      default:
+        aliases:
+          - email.us-east-1.amazonaws.com
+          - sts.us-east-1.amazonaws.com
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; c=ssl.create_default_context(cafile='/certs/ca.crt'); urllib.request.urlopen('https://localhost/health', context=c, timeout=3)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    depends_on:
+      plunk-mailpit:
+        condition: service_healthy
+    mem_reservation: 32M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 128M }
+        reservations: { cpus: "0.05", memory: 32M }
+
+  plunk-mailpit:
+    image: axllent/mailpit:v1.35
+    container_name: edulink-plunk-mailpit
+    profiles: ["email"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      MP_MAX_MESSAGES: "500"
+    ports:
+      - "127.0.0.1:${PLUNK_MAILPIT_UI_PORT:-8026}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    mem_reservation: 32M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 128M }
+        reservations: { cpus: "0.05", memory: 32M }
+
+  plunk:
+    image: ghcr.io/useplunk/plunk:0.21.0
+    container_name: edulink-plunk
+    profiles: ["email"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "${PLUNK_PORT:-8092}:80"
+    environment:
+      SERVICE: all
+      NODE_ENV: production
+
+      DATABASE_URL: "postgresql://plunk:${PLUNK_DB_PASSWORD:-plunkdevpassword}@plunk-postgres:5432/plunk"
+      DIRECT_DATABASE_URL: "postgresql://plunk:${PLUNK_DB_PASSWORD:-plunkdevpassword}@plunk-postgres:5432/plunk"
+      REDIS_URL: "redis://plunk-redis:6379"
+
+      JWT_SECRET: "${PLUNK_JWT_SECRET:-dev-only-change-me-plunk-jwt-secret}"
+      NGINX_PORT: "80"
+
+      API_DOMAIN: "${PLUNK_API_DOMAIN:-api.plunk.localhost}"
+      DASHBOARD_DOMAIN: "${PLUNK_DASHBOARD_DOMAIN:-app.plunk.localhost}"
+      LANDING_DOMAIN: "${PLUNK_LANDING_DOMAIN:-www.plunk.localhost}"
+      WIKI_DOMAIN: "${PLUNK_WIKI_DOMAIN:-docs.plunk.localhost}"
+      USE_HTTPS: "false"
+      # Include the host port explicitly so browser Origin matches the API CORS allowlist.
+      API_URI: "http://${PLUNK_API_DOMAIN:-api.plunk.localhost}:${PLUNK_PORT:-8092}"
+      DASHBOARD_URI: "http://${PLUNK_DASHBOARD_DOMAIN:-app.plunk.localhost}:${PLUNK_PORT:-8092}"
+      LANDING_URI: "http://${PLUNK_LANDING_DOMAIN:-www.plunk.localhost}:${PLUNK_PORT:-8092}"
+      WIKI_URI: "http://${PLUNK_WIKI_DOMAIN:-docs.plunk.localhost}:${PLUNK_PORT:-8092}"
+
+      # Local AWS SES mock (TLS aliases email/sts.us-east-1.amazonaws.com resolve to plunk-ses-mock).
+      AWS_SES_REGION: us-east-1
+      AWS_SES_ACCESS_KEY_ID: "${PLUNK_AWS_SES_ACCESS_KEY_ID:-local}"
+      AWS_SES_SECRET_ACCESS_KEY: "${PLUNK_AWS_SES_SECRET_ACCESS_KEY:-local}"
+      SES_CONFIGURATION_SET: "${PLUNK_SES_CONFIGURATION_SET:-edulink-local}"
+      SES_CONFIGURATION_SET_NO_TRACKING: ""
+      MAIL_FROM_SUBDOMAIN: plunk
+      NODE_EXTRA_CA_CERTS: /certs/ca.crt
+
+      # No MinIO/ntfy in local module (optional Plunk capabilities stay disabled).
+      S3_ENDPOINT: ""
+      S3_ACCESS_KEY_ID: ""
+      S3_ACCESS_KEY_SECRET: ""
+      S3_BUCKET: uploads
+      S3_PUBLIC_URL: ""
+      NTFY_URL: ""
+
+      SMTP_DOMAIN: ""
+      SMTP_ENABLED: "false"
+      PLUNK_API_KEY: ""
+      PLUNK_FROM_ADDRESS: ""
+      AUTO_PROJECT_DISABLE: "false"
+      DISABLE_SIGNUPS: "true"
+      VERIFY_EMAIL_ON_SIGNUP: "false"
+      SHOW_SPONSOR: "false"
+
+      EMAIL_RATE_LIMIT_PER_SECOND: "10"
+      EMAIL_WORKER_CONCURRENCY: "2"
+      EMAIL_WORKER_MAX_CONCURRENCY: "2"
+      RATE_LIMIT_ENABLED: "false"
+      REQUEST_LOGGING: "false"
+    volumes:
+      - plunk-data:/app/data
+      - plunk-ses-certs:/certs:ro
+    depends_on:
+      plunk-postgres:
+        condition: service_healthy
+      plunk-redis:
+        condition: service_healthy
+      plunk-ses-mock:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:80/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    mem_reservation: 256M
+    deploy:
+      resources:
+        limits:       { cpus: "1.50", memory: 1024M }
+        reservations: { cpus: "0.25", memory: 256M }
+
+  # Idempotent deterministic local seed: admin user, project, verified domain,
+  # API key (hashed with pgcrypto), and the reset-password template.
+  plunk-seed:
+    image: postgres:16-alpine
+    container_name: edulink-plunk-seed
+    profiles: ["email"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      PGHOST: plunk-postgres
+      PGPORT: "5432"
+      PGUSER: plunk
+      PGPASSWORD: "${PLUNK_DB_PASSWORD:-plunkdevpassword}"
+      PGDATABASE: plunk
+      PLUNK_API_KEY: "${PLUNK_API_KEY:-sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx}"
+      PLUNK_ADMIN_PASSWORD: "${PLUNK_ADMIN_PASSWORD:-edulink-plunk-dev}"
+    volumes:
+      - ./seed/seed.sh:/seed/seed.sh:ro
+      - ./seed/seed.sql:/seed/seed.sql:ro
+      - ./templates/password-reset.html:/templates/password-reset.html:ro
+    entrypoint: ["/bin/sh", "/seed/seed.sh"]
+    depends_on:
+      plunk:
+        condition: service_healthy
+    mem_reservation: 32M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 128M }
+        reservations: { cpus: "0.05", memory: 32M }
+
+volumes:
+  plunk-pgdata:
+  plunk-redis:
+  plunk-data:
+  plunk-ses-certs:

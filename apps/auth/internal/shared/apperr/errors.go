@@ -51,3 +51,11 @@ func HydraUnavailable(message string) *Error {
 func LogoutFailed(message string) *Error {
 	return New(502, "LOGOUT_FAILED", message)
 }
+
+func ResetTokenInvalid() *Error {
+	return New(400, "RESET_TOKEN_INVALID", "token reset password tidak valid atau sudah kedaluwarsa")
+}
+
+func PasswordResetUnavailable(message string) *Error {
+	return New(503, "PASSWORD_RESET_UNAVAILABLE", message)
+}

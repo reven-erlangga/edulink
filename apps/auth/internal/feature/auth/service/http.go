@@ -33,6 +33,8 @@ func (s *HTTPService) Register(r *khttp.Router) {
 	r.POST("/api/v1/auth/login", s.Login)
 	r.POST("/api/v1/auth/refresh", s.Refresh)
 	r.POST("/api/v1/auth/logout", s.Logout)
+	r.POST("/api/v1/auth/forgot-password", s.ForgotPassword)
+	r.POST("/api/v1/auth/reset-password", s.ResetPassword)
 }
 
 type healthResponse struct {
@@ -164,6 +166,79 @@ func (s *HTTPService) Logout(ctx khttp.Context) error {
 		Status:    "ok",
 		Subject:   out.Subject,
 		LogoutURL: out.LogoutURL,
+	})
+}
+
+type forgotPasswordRequest struct {
+	Tenant     string `json:"tenant"`
+	Email      string `json:"email"`
+	Identifier string `json:"identifier"`
+}
+
+type forgotPasswordResponse struct {
+	Status  string `json:"status"`
+	Message string `json:"message"`
+}
+
+// ForgotPassword starts the password reset flow with an enumeration-safe
+// response. Validation and configuration errors keep their status; runtime
+// lookup/token/email failures are logged and masked as the generic success.
+func (s *HTTPService) ForgotPassword(ctx khttp.Context) error {
+	var req forgotPasswordRequest
+	if err := ctx.Bind(&req); err != nil {
+		return toKratosError(apperr.Validation("body JSON tidak valid"))
+	}
+	email := req.Email
+	if email == "" {
+		email = req.Identifier
+	}
+	err := s.uc.ForgotPassword(ctx.Request().Context(), biz.ForgotPasswordInput{
+		Tenant: req.Tenant,
+		Email:  email,
+	})
+	if err != nil {
+		var appErr *apperr.Error
+		if errors.As(err, &appErr) && (appErr.Code == "VALIDATION_FAILED" || appErr.Code == "PASSWORD_RESET_UNAVAILABLE") {
+			return s.handleError(err)
+		}
+		s.log.Errorf("forgot password failed: %v", err)
+	}
+	return ctx.JSON(stdhttp.StatusOK, forgotPasswordResponse{
+		Status:  "ok",
+		Message: biz.ForgotPasswordMessage,
+	})
+}
+
+type resetPasswordRequest struct {
+	Token       string `json:"token"`
+	Password    string `json:"password"`
+	NewPassword string `json:"new_password"`
+}
+
+type resetPasswordResponse struct {
+	Status  string `json:"status"`
+	Message string `json:"message"`
+}
+
+// ResetPassword completes a password reset with a single-use token.
+func (s *HTTPService) ResetPassword(ctx khttp.Context) error {
+	var req resetPasswordRequest
+	if err := ctx.Bind(&req); err != nil {
+		return toKratosError(apperr.Validation("body JSON tidak valid"))
+	}
+	password := req.Password
+	if password == "" {
+		password = req.NewPassword
+	}
+	if err := s.uc.ResetPassword(ctx.Request().Context(), biz.ResetPasswordInput{
+		Token:    req.Token,
+		Password: password,
+	}); err != nil {
+		return s.handleError(err)
+	}
+	return ctx.JSON(stdhttp.StatusOK, resetPasswordResponse{
+		Status:  "ok",
+		Message: "Password berhasil diperbarui",
 	})
 }
 
