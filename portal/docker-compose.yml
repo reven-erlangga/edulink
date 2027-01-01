@@ -9,6 +9,7 @@ include:
   - ../infra/temporal/docker-compose.yml
   - ../infra/openobserve/docker-compose.yml
   - ../infra/otel-collector/docker-compose.yml
+  - ../infra/reportportal/docker-compose.yml
 
 services:
   portal:

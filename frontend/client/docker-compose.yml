@@ -10,6 +10,7 @@ include:
   - ../../infra/tolgee/docker-compose.yml
   - ../../infra/openobserve/docker-compose.yml
   - ../../infra/otel-collector/docker-compose.yml
+  - ../../infra/reportportal/docker-compose.yml
 
 services:
   client:

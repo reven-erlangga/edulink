@@ -6,9 +6,17 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  RP_ENDPOINT: ${{ secrets.RP_ENDPOINT }}
+  RP_PROJECT: edulink
+  RP_API_KEY: ${{ secrets.RP_API_KEY }}
+
 jobs:
   backend:
     runs-on: ubuntu-latest
+    env:
+      RP_LAUNCH: edulink-ci-backend-unit-${{ github.run_id }}
+      RP_LAUNCH_ATTRIBUTES: service:backend;layer:unit;ci:${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,11 +33,14 @@ jobs:
           python -m ruff check app/shared app/features
           python -m mypy app/shared app/features
       - name: Run unit tests
-        run: pytest backend/tests -q
+        run: scripts/reportportal/run-pytest.sh tests -q
 
   backend-db:
     name: Backend DB tests + coverage (MVP #6)
     runs-on: ubuntu-latest
+    env:
+      RP_LAUNCH: edulink-ci-backend-db-${{ github.run_id }}
+      RP_LAUNCH_ATTRIBUTES: service:backend;layer:feature;ci:${{ github.run_id }}
     services:
       postgres:
         image: postgres:16
@@ -77,9 +88,8 @@ jobs:
           python scripts/seed_tenants_catalog.py
           python scripts/seed_demo_surfaces.py
       - name: Run DB tests with coverage gate
-        working-directory: backend
         run: |
-          EDULINK_DB_TESTS=1 pytest -q \
+          EDULINK_DB_TESTS=1 scripts/reportportal/run-pytest.sh -q \
             --cov=app \
             --cov-report=xml --cov-report=term \
             --cov-fail-under=70
@@ -91,10 +101,58 @@ jobs:
           name: backend-coverage
           path: backend/coverage.xml
 
+  auth:
+    name: Go Kratos auth (unit + feature + E2E)
+    runs-on: ubuntu-latest
+    env:
+      RP_LAUNCH: edulink-ci-auth-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/auth/go.mod
+          cache-dependency-path: apps/auth/go.sum
+      - name: Unit + feature tests
+        run: |
+          RP_SERVICE=auth RP_LAYER=unit scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-ci ./...
+      - name: Start Hydra, auth Postgres, and Plunk for E2E
+        run: |
+          COMPOSE_PROFILES=sso,email docker compose up -d hydra auth-postgres plunk plunk-seed
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4445/admin/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:4445/admin/health/ready
+          for i in $(seq 1 30); do
+            if docker exec edulink-auth-postgres pg_isready -U auth -d edulink_auth >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec edulink-auth-postgres pg_isready -U auth -d edulink_auth
+          for i in $(seq 1 60); do
+            status=$(docker inspect -f '{{.State.Status}}' edulink-plunk-seed 2>/dev/null || echo missing)
+            if [ "$status" = "exited" ]; then
+              code=$(docker inspect -f '{{.State.ExitCode}}' edulink-plunk-seed)
+              if [ "$code" != "0" ]; then
+                docker logs edulink-plunk-seed
+                exit 1
+              fi
+              break
+            fi
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Status}}' edulink-plunk-seed)" = "exited"
+          curl -sf http://127.0.0.1:8026/api/v1/messages >/dev/null
+      - name: E2E tests against real Hydra, Plunk, Mailpit, and Postgres
+        run: |
+          RP_SERVICE=auth RP_LAYER=e2e scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-ci-e2e -tags e2e ./tests/e2e
+
   e2e:
     name: Playwright E2E (MVP #6)
     runs-on: ubuntu-latest
     needs: [backend-db, frontend]
+    env:
+      RP_LAUNCH: edulink-ci-playwright-${{ github.run_id }}
+      RP_ATTRIBUTES: ci:${{ github.run_id }}
     services:
       postgres:
         image: postgres:16
@@ -181,6 +239,10 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    env:
+      RP_LAUNCH: edulink-ci-frontend-unit-${{ github.run_id }}
+      RP_SERVICE: frontend
+      RP_LAYER: unit
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -191,7 +253,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Run frontend guard tests
-        run: node --test tests/unit/*.test.mjs
+        run: scripts/reportportal/run-node-tests.sh tests/frontend/unit/*.test.mjs
       - name: Typecheck UI & Client
         run: pnpm check
       - name: Build Client

@@ -472,11 +472,11 @@ wheels = [
 
 [[package]]
 name = "certifi"
-version = "2026.11.20"
+version = "2026.10.23"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/51/33/4cd27639502f010084bcef7a2036391dd637439901341ce1a530f36f6e51/certifi-2026.11.20.tar.gz", hash = "sha256:af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e", size = 128901, upload-time = "2026-11-20T23:37:49.522Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fd/11/b524cbd9bbdaca58608e4cf4053fd463417549e1959fa8d3aa18319f9555/certifi-2026.10.23.tar.gz", hash = "sha256:a9895e6e2758b371e0545e321a3a8fd1fcfd9829ada8824a936dfb16aaaf36cd", size = 136225, upload-time = "2026-10-23T11:36:16.478Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl", hash = "sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f", size = 127913, upload-time = "2026-11-20T23:37:48.117Z" },
+    { url = "https://files.pythonhosted.org/packages/32/d1/a3652fe2c19134d0d15922177821d863cbd7e842d53a21bbe7e8e3a1b5ac/certifi-2026.10.23-py3-none-any.whl", hash = "sha256:e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1", size = 135082, upload-time = "2026-10-23T11:36:14.763Z" },
 ]
 
 [[package]]
@@ -1006,6 +1006,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },
+    { name = "pytest-reportportal" },
     { name = "ruff" },
 ]
 
@@ -1032,6 +1033,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.24" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=5" },
+    { name = "pytest-reportportal", marker = "extra == 'dev'", specifier = ">=5.6.13" },
     { name = "python-jose", extras = ["cryptography"], specifier = ">=3.3" },
     { name = "python-multipart", specifier = ">=0.0.9" },
     { name = "pywebpush", specifier = ">=2.0" },
@@ -2844,6 +2846,18 @@ wheels = [
 ]
 
 [[package]]
+name = "pytest-reportportal"
+version = "5.6.13"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "reportportal-client" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/24/ef/7e0c9facdcab4910ea550679529a6491e55e5a79b338d0eb52b0e9e04d5b/pytest_reportportal-5.6.13.tar.gz", hash = "sha256:14e17595befb9ea13102d1fe2d1b49cc37c5125e24b37d21ff9bd597eb15dadf", size = 33097, upload-time = "2026-10-26T10:59:54.574Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ce/79/924e75fa7f1f96206e3b88ca50a2aa1039bb9772240f06c1f8c4fc034f74/pytest_reportportal-5.6.13-py2.py3-none-any.whl", hash = "sha256:37942bd4ba9823ddd339ea40effce433bb42ef29a3a1a929f50a6ccb284068a2", size = 32408, upload-time = "2026-10-26T10:59:53.327Z" },
+]
+
+[[package]]
 name = "python-dateutil"
 version = "4.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2992,6 +3006,21 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/9c/61/0144d3b836aeb225809b3ba98197f5f6c5e8a0241ea31fd8fc5c593ff0a3/reportlab-5.2.0.tar.gz", hash = "sha256:4bb927fdabbff6ec52d4cdf53a2668388c5a9261e509797782772c9cd25a1da2", size = 3791267, upload-time = "2026-12-22T12:24:48.456Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/41/aa/4816e6962bf88ec5c73185a5bd2b5185cfe76c1768c26ab2977e46950064/reportlab-5.2.0-py3-none-any.whl", hash = "sha256:f4a845887546f3df3fe67b5efc48742daa3bf5540a756921e1e3253f0cd70629", size = 2018195, upload-time = "2026-12-22T12:24:46.576Z" },
+]
+
+[[package]]
+name = "reportportal-client"
+version = "5.7.12"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "certifi" },
+    { name = "requests" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/26/d1/1215b1dca288dfbeda4db036b037135f70c9fd1354e90afb7dee84d277fa/reportportal_client-5.7.12.tar.gz", hash = "sha256:a8b5688f94d53955522393e969ecad2ae37a9603fa301d984a696bae7cb16134", size = 73228, upload-time = "2026-10-26T10:48:53.306Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/27/ff/2ca9fb4623622c5c02dc6fe4464c7290b8fbdd9d8129bcc84dce22734803/reportportal_client-5.7.12-py2.py3-none-any.whl", hash = "sha256:fac257139e983af713cbc03cc52c705237f7e736a8631aa48fdf3967d69a01c6", size = 88709, upload-time = "2026-10-26T10:48:52.299Z" },
 ]
 
 [[package]]

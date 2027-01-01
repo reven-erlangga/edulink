@@ -83,6 +83,7 @@ def main() -> None:
         ("DopBase (secrets)", "http://localhost:8840"),
         ("Auth service (Kratos)", "http://localhost:8102  (profile sso, SSO Hydra)"),
         ("Gateway (Cosmo)", "http://localhost:3002  (profile gateway)"),
+        ("ReportPortal", "http://localhost:8090/ui/  (profile reporting; default / 1q2w3e)"),
         ("Temporal (workflow)", "http://localhost:8083  (gRPC temporal:7233)"),
         ("PostgreSQL backend", "localhost:5435  (container backend-postgres:5432)"),
         ("PostgreSQL portal", "localhost:5436  (container portal-postgres:5432)"),

@@ -64,3 +64,8 @@ coverage/
 .e2e/attachments/
 .e2e/traces/
 tests/.e2e/
+
+# ReportPortal tooling artifacts
+.tools/
+.reportportal/
+reportportal.properties

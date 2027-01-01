@@ -12,9 +12,13 @@ Three layers, split by responsibility:
 Python backend unit/integration tests remain colocated in `backend/tests/` and run with pytest:
 
 ```bash
+pnpm test                   # frontend + backend + auth (unit/feature)
 pnpm test:frontend          # node --test tests/frontend/unit/*.test.mjs
 pnpm test:backend           # pytest (unit; DB tests skipped unless EDULINK_DB_TESTS=1)
 pnpm test:backend:db        # pytest with EDULINK_DB_TESTS=1
+pnpm test:auth              # go test ./... in apps/auth
+pnpm test:auth:unit         # auth conf/shared/biz/data unit tests
+pnpm test:auth:feature      # auth HTTP feature tests
 pnpm test:e2e:api           # Playwright project backend-api
 pnpm test:e2e:app           # Playwright project app-e2e
 pnpm test:e2e               # both Playwright projects
@@ -36,6 +40,19 @@ tests/app/
 - App specs authenticate by seeding the app session token via `seedAppSession(page, token)`
   (hydrated from `api.login(...)`) or by UI login through `LoginPage`.
 
+## Test Pyramid Structure
+
+The suite follows the Test Pyramid: many fast unit tests, focused feature/API
+tests, and a small number of E2E journeys.
+
+| Layer | Location | Runner | Command |
+|---|---|---|---|
+| Unit (majority) | `tests/frontend/unit/`, `backend/tests/` unit, `apps/auth` unit | node:test, pytest, go test | `pnpm test:frontend`, `scripts/reportportal/run-pytest.sh -q`, `pnpm test:auth:unit` |
+| Feature / service | `tests/backend/` API flows, backend feature/integration tests, `apps/auth` HTTP feature tests | Playwright `backend-api`, pytest, go test | `pnpm test:e2e:api`, `pnpm test:backend`, `pnpm test:auth:feature` |
+| E2E (few) | `tests/app/`, `apps/auth/tests/e2e` | Playwright `app-e2e`, go test `-tags e2e` | `pnpm test:e2e:app`, `pnpm test:auth:e2e` |
+
+See `../.agents/rules/testing.md` for the binding layer definitions and rules.
+
 ## Reporting
 
 Playwright writes the **playwright-smart-reporter** dashboard to
@@ -43,8 +60,26 @@ Playwright writes the **playwright-smart-reporter** dashboard to
 `.e2e/results/`). Open the HTML file directly in a browser after a run; the
 `list` reporter is also enabled for terminal output.
 
+ReportPortal (self-hosted, `COMPOSE_PROFILES=reporting`) is integrated through
+the shared `RP_*` environment contract. When `RP_API_KEY` is set:
+
+- Playwright adds `@reportportal/agent-js-playwright` automatically.
+- `pnpm test:frontend` / `tests/frontend/unit` uses the custom node:test reporter.
+- `run-pytest.sh` enables `pytest-reportportal` (`--reportportal`).
+- `run-go-tests.sh` / `pnpm test:auth*` streams `go test -json` to `gorp report test2json`.
+
 ```bash
+# Start self-hosted ReportPortal (http://localhost:8090)
+COMPOSE_PROFILES=reporting docker compose up -d
+
+export RP_ENDPOINT=http://localhost:8090
+export RP_PROJECT=edulink
+export RP_API_KEY=<api-key-from-profile>
+export RP_LAUNCH=local-e2e
+
 pnpm test:e2e
-# then open:
-#   .e2e/smart-report.html
+# Local dashboard remains available at .e2e/smart-report.html
 ```
+
+See `../infra/reportportal/README.md` and `../scripts/reportportal/` for setup,
+layer attributes, CI examples, and troubleshooting.
