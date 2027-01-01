@@ -1,5 +1,5 @@
 version: 1
-architecture: 6 domain services + 1 graphql gateway
+architecture: 6 domain services + 1 api gateway
 migration_mode: strangler
 services:
   - id: S1
@@ -250,22 +250,24 @@ services:
 
   - id: G0
     name: gateway
-    display_name: GraphQL Gateway
+    display_name: API Gateway
     type: infrastructure
     implementation:
-      framework: Cosmo Router
-      image: ghcr.io/wundergraph/cosmo/router:0.389.0
-      config: apps/gateway/config.yaml
-      execution_config: apps/gateway/router.json
+      framework: Pingap
+      image: vicanso/pingap:0.19.0
+      compose: infra/pingap/docker-compose.yml
+      config: infra/pingap/conf
     responsibilities:
-      - public /graphql and /admin/graphql endpoints
-      - schema composition
-      - auth and tenant context forwarding
-      - query limits, rate limits, tracing
+      - public REST API routing to all services
+      - /graphql and /admin/graphql routing to backend
+      - WebSocket upgrade passthrough
+      - upstream health checks and reverse proxy headers
+      - service-prefix alias rewrites and overlap precedence
     owns_data: []
-    source_modules: [new]
+    source_modules: [infra/pingap]
     consumes:
-      - all domain service schemas
-      - identity_core.auth_verification
-      - platform.tenant_resolution
+      - all domain service HTTP APIs
+      - backend.tenant_graphql
+      - backend.platform_graphql
+      - service health endpoints (/healthz)
     depends_on: [S1, S2, S3, S5, S6]

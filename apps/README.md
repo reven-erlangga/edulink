@@ -2,14 +2,14 @@
 
 Target backend services for the microservice migration:
 
-**6 domain services + 1 GraphQL Gateway = 7 deployables**
+**6 domain services** (the public REST/GraphQL/WebSocket gateway is
+[`infra/pingap`](../infra/pingap), not an app deployable).
 
 See [`catalog.yaml`](./catalog.yaml) for the machine-readable catalog and
 [`../backend/MICROSERVICE_MIGRATION.md`](../backend/MICROSERVICE_MIGRATION.md) for the migration plan.
 
 ```text
 apps/
-├── gateway/                # G0 GraphQL Gateway
 ├── auth/                   # Auth service — Go Kratos + Ory Hydra SSO (login/logout/refresh)
 ├── access/                 # S1A Access — Rust + Rocket RBAC (roles seeder, assignments, permission checks)
 ├── identity_core/          # S1 Identity & Core
@@ -53,7 +53,7 @@ duplicate implementations in both locations.
 | S5 | Communication | Direct and group chat rooms, messages, attachment metadata, read state | User/student master data, auth, billing, exam answers, media binary storage |
 | S5A | Media | Upload storage (avatar/logo/chat/attendance/material), speech transcription/attendance voice parse, video transcoding/HLS streaming | User/student/class master data, billing, chat rooms, learning metadata ownership (academic) |
 | S6 | Platform | Platform admin auth, `/admin/graphql`, tenant catalog, provisioning, billing gates, platform audit, plus merged School Admin People (students, guardians, teachers, activation codes, imports) and Operations (PPDB, staff attendance, leaves, extracurriculars, tasks) in `apps/platform` | Tenant business tables except through contracts; finance owned by `apps/finance` |
-| G0 | GraphQL Gateway | Public GraphQL composition, auth/tenant forwarding, rate limits, tracing | Business data |
+| G0 | API Gateway (`infra/pingap`) | Public REST, GraphQL and WebSocket routing, upstream health checks, auth/tenant header forwarding | Business data |
 
 ## Data Ownership Rules
 

@@ -1,0 +1,172 @@
+###
+# EduLink gateway routing.
+#
+# Routing priorities follow Pingap's auto weight rules:
+#   exact path  = 1024 + path length
+#   prefix path =  512 + path length
+#   regex path  =  256 + path length (capped at 64)
+#
+# Overlapping routes:
+#   - academic owns /api/v1/classes (excluded from platform_api).
+#   - academic regex overrides (weight 900) win over platform_api for
+#     /api/v1/students/{id}/analytics, /api/v1/students/{id}/assignments and
+#     /api/v1/schools/{id}/export.
+#   - direct /api/v1/me belongs to platform; communication is reachable through
+#     /api/v1/chat/* alias as well as its native /api/v1/rooms|messages|search.
+#   - platform is also reachable through /api/v1/platform/* alias.
+#   - backend_fallback ("/", weight 1) catches remaining backend endpoints.
+###
+
+# ── Backend: GraphQL, SSE, telemetry, health, fallback ──────────────────────
+[locations.backend_graphql]
+path = "= /graphql"
+upstream = "backend"
+enable_reverse_proxy_headers = true
+remark = "Tenant GraphQL endpoint"
+
+[locations.backend_admin_graphql]
+path = "= /admin/graphql"
+upstream = "backend"
+enable_reverse_proxy_headers = true
+remark = "Platform admin GraphQL endpoint"
+
+[locations.backend_chat_events]
+path = "= /events/chat"
+upstream = "backend"
+enable_reverse_proxy_headers = true
+remark = "Chat SSE stream"
+
+[locations.backend_telemetry]
+path = "= /telemetry/client-error"
+upstream = "backend"
+enable_reverse_proxy_headers = true
+remark = "Client error telemetry ingestion"
+
+[locations.backend_readyz]
+path = "= /readyz"
+upstream = "backend"
+enable_reverse_proxy_headers = true
+remark = "Backend database readiness"
+
+[locations.backend_healthz]
+path = "= /healthz"
+upstream = "backend"
+enable_reverse_proxy_headers = true
+remark = "Gateway passthrough of backend health"
+
+[locations.backend_fallback]
+path = "/"
+weight = 1
+upstream = "backend"
+enable_reverse_proxy_headers = true
+remark = "Fallback for remaining backend routes (docs, legacy endpoints)"
+
+# ── Auth & Access ───────────────────────────────────────────────────────────
+[locations.auth_api]
+path = "/api/v1/auth"
+upstream = "auth"
+enable_reverse_proxy_headers = true
+remark = "Authentication service API"
+
+[locations.access_api]
+path = "/api/v1/access"
+upstream = "access"
+enable_reverse_proxy_headers = true
+remark = "RBAC / access service API"
+
+# ── Platform (native routes + /api/v1/platform alias) ───────────────────────
+[locations.platform_alias]
+path = "/api/v1/platform"
+rewrite = "^/api/v1/platform/?(.*)$ /api/v1/$1"
+upstream = "platform"
+enable_reverse_proxy_headers = true
+remark = "Platform service alias (/api/v1/platform/* -> /api/v1/*)"
+
+[locations.platform_api]
+path = "~^/api/v1/(users|staff-attendances|staff-tasks|staff|students|parents|teachers|tickets|settings|me|profile/me|schools|school-settings|guardians|my-children|activation-codes|student-imports|ppdb|teacher-leaves|extracurriculars|my-tasks)(/|$)"
+upstream = "platform"
+enable_reverse_proxy_headers = true
+remark = "Platform & School Admin API (classes excluded; owned by academic)"
+
+# ── Academic (native routes + overlap overrides) ────────────────────────────
+[locations.academic_student_analytics]
+path = "~^/api/v1/students/[^/]+/analytics$"
+weight = 900
+upstream = "academic"
+enable_reverse_proxy_headers = true
+remark = "Academic student analytics override over platform students prefix"
+
+[locations.academic_student_assignments]
+path = "~^/api/v1/students/[^/]+/assignments$"
+weight = 900
+upstream = "academic"
+enable_reverse_proxy_headers = true
+remark = "Academic student assignments override over platform students prefix"
+
+[locations.academic_school_export]
+path = "~^/api/v1/schools/[^/]+/export$"
+weight = 900
+upstream = "academic"
+enable_reverse_proxy_headers = true
+remark = "Academic school data export override over platform schools prefix"
+
+[locations.academic_api]
+path = "~^/api/v1/(academic|curricula|academic-years|semesters|subjects|classes|timetable-slots|assessments|report-cards|assignments|submissions|materials|learning-videos|attendance|my-submissions)(/|$)"
+upstream = "academic"
+enable_reverse_proxy_headers = true
+remark = "Academic API (owns /api/v1/classes)"
+
+# ── Communication (native routes + /api/v1/chat alias) ──────────────────────
+[locations.communication_alias]
+path = "/api/v1/chat"
+rewrite = "^/api/v1/chat/?(.*)$ /api/v1/$1"
+upstream = "communication"
+enable_reverse_proxy_headers = true
+remark = "Communication service alias (/api/v1/chat/* -> /api/v1/*)"
+
+[locations.communication_api]
+path = "~^/api/v1/(rooms|messages|search)(/|$)"
+upstream = "communication"
+enable_reverse_proxy_headers = true
+remark = "Communication chat API (direct /api/v1/me stays on platform)"
+
+# ── Messaging ───────────────────────────────────────────────────────────────
+[locations.messaging_api]
+path = "~^/api/v1/(notifications|announcements)(/|$)"
+upstream = "messaging"
+enable_reverse_proxy_headers = true
+remark = "Notifications and announcements API"
+
+# ── Finance ─────────────────────────────────────────────────────────────────
+[locations.finance_api]
+path = "/api/v1/finance"
+upstream = "finance"
+enable_reverse_proxy_headers = true
+remark = "Finance billing and payment API"
+
+[locations.finance_midtrans]
+path = "/webhooks/midtrans"
+upstream = "finance"
+enable_reverse_proxy_headers = true
+remark = "Midtrans payment webhook"
+
+# ── CBT ─────────────────────────────────────────────────────────────────────
+[locations.cbt_api]
+path = "/api/v1/cbt"
+upstream = "cbt"
+enable_reverse_proxy_headers = true
+remark = "Computer-based test API"
+
+# ── Media ───────────────────────────────────────────────────────────────────
+[locations.media_api]
+path = "~^(/uploads|/videos|/media|/attendance/voice|/api/v1/media)(/|$)"
+upstream = "media"
+enable_reverse_proxy_headers = true
+remark = "Media uploads, HLS streaming, speech transcription and voice attendance"
+
+# ── Asset ───────────────────────────────────────────────────────────────────
+[locations.asset_api]
+path = "/api/v1/assets"
+upstream = "asset"
+enable_reverse_proxy_headers = true
+remark = "Asset service API"

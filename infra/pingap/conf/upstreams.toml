@@ -1,0 +1,98 @@
+###
+# EduLink microservice upstreams.
+#
+# Addresses use Docker Compose service names and container ports. Every service
+# exposes GET /healthz. Health checks run with a short timeout/frequency while
+# request read/write timeouts stay unset so SSE (/events/chat), WebSocket
+# tunnels and large media uploads are not cut off.
+#
+# h1_upgrade = "websocket_only" is Pingap's default; it is stated explicitly
+# here because every service may receive WebSocket traffic through the gateway.
+###
+[upstreams.backend]
+addrs = ["backend:8100"]
+health_check = "http://backend/healthz?connection_timeout=2s&read_timeout=3s&check_frequency=10s&success=1&failure=3"
+connection_timeout = "3s"
+total_connection_timeout = "10s"
+h1_upgrade = "websocket_only"
+remark = "FastAPI backend: tenant /graphql, platform /admin/graphql, chat SSE, uploads, webhooks"
+
+[upstreams.auth]
+addrs = ["auth:8102"]
+health_check = "http://auth/healthz?connection_timeout=2s&read_timeout=3s&check_frequency=10s&success=1&failure=3"
+connection_timeout = "3s"
+total_connection_timeout = "10s"
+h1_upgrade = "websocket_only"
+remark = "Auth service (/api/v1/auth)"
+
+[upstreams.access]
+addrs = ["access:8111"]
+health_check = "http://access/healthz?connection_timeout=2s&read_timeout=3s&check_frequency=10s&success=1&failure=3"
+connection_timeout = "3s"
+total_connection_timeout = "10s"
+h1_upgrade = "websocket_only"
+remark = "Access / RBAC service (/api/v1/access)"
+
+[upstreams.platform]
+addrs = ["platform:8104"]
+health_check = "http://platform/healthz?connection_timeout=2s&read_timeout=3s&check_frequency=10s&success=1&failure=3"
+connection_timeout = "3s"
+total_connection_timeout = "10s"
+h1_upgrade = "websocket_only"
+remark = "Platform & School Admin service (/api/v1/*)"
+
+[upstreams.academic]
+addrs = ["academic:8105"]
+health_check = "http://academic/healthz?connection_timeout=2s&read_timeout=3s&check_frequency=10s&success=1&failure=3"
+connection_timeout = "3s"
+total_connection_timeout = "10s"
+h1_upgrade = "websocket_only"
+remark = "Academic service (/api/v1/academic, classes, attendance, assessments, ...)"
+
+[upstreams.communication]
+addrs = ["communication:8106"]
+health_check = "http://communication/healthz?connection_timeout=2s&read_timeout=3s&check_frequency=10s&success=1&failure=3"
+connection_timeout = "3s"
+total_connection_timeout = "10s"
+h1_upgrade = "websocket_only"
+remark = "Communication / chat service (/api/v1/rooms, messages, search)"
+
+[upstreams.messaging]
+addrs = ["messaging:8107"]
+health_check = "http://messaging/healthz?connection_timeout=2s&read_timeout=3s&check_frequency=10s&success=1&failure=3"
+connection_timeout = "3s"
+total_connection_timeout = "10s"
+h1_upgrade = "websocket_only"
+remark = "Messaging service (/api/v1/notifications, announcements)"
+
+[upstreams.finance]
+addrs = ["finance:8108"]
+health_check = "http://finance/healthz?connection_timeout=2s&read_timeout=3s&check_frequency=10s&success=1&failure=3"
+connection_timeout = "3s"
+total_connection_timeout = "10s"
+h1_upgrade = "websocket_only"
+remark = "Finance service (/api/v1/finance, /webhooks/midtrans)"
+
+[upstreams.cbt]
+addrs = ["cbt:8109"]
+health_check = "http://cbt/healthz?connection_timeout=2s&read_timeout=3s&check_frequency=10s&success=1&failure=3"
+connection_timeout = "3s"
+total_connection_timeout = "10s"
+h1_upgrade = "websocket_only"
+remark = "CBT exam service (/api/v1/cbt)"
+
+[upstreams.media]
+addrs = ["media:8110"]
+health_check = "http://media/healthz?connection_timeout=2s&read_timeout=3s&check_frequency=10s&success=1&failure=3"
+connection_timeout = "3s"
+total_connection_timeout = "10s"
+h1_upgrade = "websocket_only"
+remark = "Media service (/uploads, /videos, /media, /attendance/voice, /api/v1/media)"
+
+[upstreams.asset]
+addrs = ["asset:8103"]
+health_check = "http://asset/healthz?connection_timeout=2s&read_timeout=3s&check_frequency=10s&success=1&failure=3"
+connection_timeout = "3s"
+total_connection_timeout = "10s"
+h1_upgrade = "websocket_only"
+remark = "Asset service (/api/v1/assets)"

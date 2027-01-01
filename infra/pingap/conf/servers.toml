@@ -1,0 +1,33 @@
+###
+# Pingap HTTP listeners.
+# Public API gateway listens on :3002. The embedded admin UI/API runs on the
+# separate address configured by PINGAP_ADMIN_ADDR (default :3018).
+###
+[servers.gateway]
+addr = "0.0.0.0:3002"
+access_log = "tiny"
+locations = [
+    "backend_graphql",
+    "backend_admin_graphql",
+    "backend_chat_events",
+    "backend_telemetry",
+    "backend_readyz",
+    "backend_healthz",
+    "backend_fallback",
+    "auth_api",
+    "access_api",
+    "platform_alias",
+    "platform_api",
+    "academic_student_analytics",
+    "academic_student_assignments",
+    "academic_school_export",
+    "academic_api",
+    "communication_alias",
+    "communication_api",
+    "messaging_api",
+    "finance_api",
+    "finance_midtrans",
+    "cbt_api",
+    "media_api",
+    "asset_api",
+]

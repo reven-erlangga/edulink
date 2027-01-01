@@ -8,7 +8,7 @@ include:
   - path: backend/docker-compose.yml
   - path: portal/docker-compose.yml
   - path: frontend/client/docker-compose.yml
-  - path: apps/gateway/docker-compose.yml
+  - path: infra/pingap/docker-compose.yml
   - path: apps/asset/docker-compose.yml
   - path: apps/auth/docker-compose.yml
   - path: apps/access/docker-compose.yml

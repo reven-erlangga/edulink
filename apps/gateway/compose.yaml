@@ -1,7 +1,0 @@
-version: 1
-
-subgraphs:
-  - name: tenant
-    routing_url: http://backend:8100/graphql
-    schema:
-      file: ./schemas/tenant.graphql
