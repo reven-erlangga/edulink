@@ -1,0 +1,23 @@
+server:
+  http_addr: ":8107"
+  timeout: 15s
+
+database:
+  store: memory
+  url: ""
+
+auth:
+  jwt_secret: "dev-only-messaging-jwt-secret-change-me"
+  jwt_issuer: "edulink"
+  jwt_audience: ""
+  jwt_leeway: 0s
+
+notification:
+  max_title_len: 200
+  max_body_len: 5000
+  fetch_limit: 50
+
+announcement:
+  max_title_len: 200
+  max_body_len: 5000
+  fetch_limit: 50
