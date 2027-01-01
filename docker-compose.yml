@@ -17,3 +17,4 @@ include:
   - path: apps/messaging/docker-compose.yml
   - path: apps/finance/docker-compose.yml
   - path: apps/cbt/docker-compose.yml
+  - path: apps/media/docker-compose.yml

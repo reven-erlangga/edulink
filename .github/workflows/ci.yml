@@ -266,6 +266,36 @@ jobs:
           COMM_E2E_MEILI_KEY: dev-only-meili-master-key-change-me
         run: cargo test --manifest-path apps/communication/Cargo.toml --locked --test e2e_chat
 
+  media:
+    name: Flask media (unit + feature + integration + E2E)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: media
+          POSTGRES_PASSWORD: media
+          POSTGRES_DB: edulink_media
+        options: >-
+          --health-cmd "pg_isready -U media -d edulink_media"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 5443:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install media dependencies
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -r apps/media/requirements.txt
+      - name: Unit, feature, integration, and E2E tests
+        working-directory: apps/media
+        env:
+          MEDIA_E2E_DATABASE_URL: postgresql://media:media@127.0.0.1:5443/edulink_media
+        run: pytest -q tests/unit tests/feature tests/integration tests/e2e
+
   messaging:
     name: Go Kratos messaging (unit + feature + integration + E2E)
     runs-on: ubuntu-latest

@@ -19,6 +19,7 @@ apps/
 ├── messaging/              # Notifications + announcements — Go Kratos + PostgreSQL
 ├── finance/                # Billing, payments, gateway — Spring Boot + PostgreSQL
 ├── cbt/                    # Exams, attempts, proctoring — Flask + PostgreSQL
+├── media/                  # Uploads (avatar/logo/chat/attendance/material), STT, video HLS — Flask + PostgreSQL + MinIO
 ├── asset/                  # Media asset service (Rust + Rocket) — storage, lookup by code, compression
 └── platform/               # S6 Platform
 ```
@@ -43,6 +44,7 @@ duplicate implementations in both locations.
 | S3 | Attendance & CBT | CBT exams, attempts, answers, proctoring (`apps/cbt`); attendance moved to `apps/academic` | Student master data, grades, media storage |
 | S4 | School Admin | Students, guardians, teachers, activation codes, PPDB, staff operations, finance, bills, payments | Auth/session tables, academic grading, chat/notifications |
 | S5 | Communication | Direct and group chat rooms, messages, attachment metadata, read state | User/student master data, auth, billing, exam answers, media binary storage |
+| S5A | Media | Upload storage (avatar/logo/chat/attendance/material), speech transcription/attendance voice parse, video transcoding/HLS streaming | User/student/class master data, billing, chat rooms, learning metadata ownership (academic) |
 | S6 | Platform | Platform admin auth, `/admin/graphql`, tenant catalog, provisioning, billing gates, platform audit | Tenant business tables except through contracts |
 | G0 | GraphQL Gateway | Public GraphQL composition, auth/tenant forwarding, rate limits, tracing | Business data |
 
