@@ -2,12 +2,12 @@
 
 Go **Kratos** platform microservice (feature-driven) that owns platform
 identity/school data and the merged S4 School Admin **People + Operations**
-scope: `users`, `staff`, `students`, `parents`, `teachers`, guardian links,
-`activation_codes`, student imports/exports, `ppdb_applications`,
-`staff_attendances`, `teacher_leaves`, `extracurriculars`, and `staff_tasks`,
+scope: `users`, `staff`, `students`, `parents`, `teachers`, guardian links
+(`guardians`), `codes`, student imports/exports, `admissions`,
+`attendances`, `leaves`, `extracurriculars`, and `tasks`,
 plus `tickets`, `settings`, `profile`, and `schoolsettings` (schools/classes,
-config registry/overrides, attendance geofence, voice consent, consent
-overview).
+config registry/overrides in `settings`, attendance geofence, voice consent,
+consent overview).
 
 Finance (`bill_types`, `student_bills`, `payments`, Midtrans webhook) is **not**
 part of this service; it remains in `apps/finance`.
@@ -28,12 +28,12 @@ internally over gRPC, and exposes the same protobuf contract over HTTP/JSON
 | `tickets` | `tickets` | `created_by` comes from the JWT identity, ticket number `TKT-YYYYMMDD-XXXX`, category/priority/status enums, resolved/closed timestamps, assignment |
 | `settings` | `settings` | typed key/value config (`json`, `int`, `bool`, `text`, `string`, `float`), module grouping (default `core`), nullable `value` for keys seeded before being filled, key regex `^[a-z][a-z0-9_.-]*$`, localized `description` map, JSON value validated against `type` when set |
 | `profile` | joins `users` + relations | `GET/PATCH/PUT /me` returns the current user with linked staff/student/parent; updates are patch-style (empty field leaves the value unchanged) |
-| `schoolsettings` | `school`, `class`, `cfg_reg`, `cfg_ovr`, `consent` | Schools/classes, config registry (72 seeded keys) + org/school overrides with type/range coercion, school & class attendance geofence, voice consent policy status/record, consent overview with active policies/per-school status, generic consent record; JWT `org` + `schools` scope and role permissions (`owner`/`admin`/`principal`/`superadmin`) |
+| `schoolsettings` | `school`, `class`, `consent` + config rows in `settings` (scopes `registry`, `organization`, `school`) | Schools/classes, config registry (72 seeded keys) + org/school overrides with type/range coercion, school & class attendance geofence, voice consent policy status/record, consent overview with active policies/per-school status, generic consent record; JWT `org` + `schools` scope and role permissions (`owner`/`admin`/`principal`/`superadmin`) |
 | `teachers` | `teachers` | 1:1 with `users` (`user_id` unique), NIP unique when set, active flag, list/search/pagination, lookup by user |
-| `guardians` | `student_guardians` | Student ↔ guardian (parent) link/unlink, link listing by student/guardian, `my-children` for the authenticated parent |
-| `activation` | `activation_codes` | Issue single-use activation codes (`EDU-XXXX-XXXX`, role `student`/`parent`, optional student/guardian link, expiry), list/filter, activate/mark used, revoke |
+| `guardians` | `guardians` | Student ↔ guardian (parent) link/unlink, link listing by student/guardian, `my-children` for the authenticated parent |
+| `activation` | `codes` | Issue single-use activation codes (`EDU-XXXX-XXXX`, role `student`/`parent`, optional student/guardian link, expiry), list/filter, activate/mark used, revoke |
 | `studentimports` | `students` | CSV template, preview (validation/duplicates/existing NIS), confirm (creates placeholder users + student profiles), CSV export |
-| `operations` | `ppdb_applications`, `staff_attendances`, `teacher_leaves`, `extracurriculars`, `staff_tasks` | PPDB submit/list/get/status/convert, staff attendance check-in/out upsert, teacher leave request + status, extracurriculars, staff tasks (+ `my-tasks`) |
+| `operations` | `admissions`, `attendances`, `leaves`, `extracurriculars`, `tasks` | PPDB submit/list/get/status/convert, staff attendance check-in/out upsert, teacher leave request + status, extracurriculars, staff tasks (+ `my-tasks`) |
 
 All timestamps are UTC and all user-facing error messages are in Indonesian.
 
@@ -67,7 +67,9 @@ apps/platform/
 ├── migrations/0001_init.sql               # six tables, enum, constraints, indexes
 ├── migrations/0002_settings_module.sql    # settings.module + nullable value
 ├── migrations/0003_school_settings.sql    # school settings tables + 72 config registry keys
-├── migrations/0004_school_admin.sql       # merged School Admin people/operations tables
+├── migrations/0004_school_admin.sql       # merged School Admin people/operations tables (single-word names)
+├── migrations/0005_rename_tables.sql      # rename legacy multi-word School Admin tables
+├── migrations/0006_config_settings.sql    # unify config registry/overrides into settings
 ├── scripts/seed_dev.sql                   # dev-only fixtures
 ├── scripts/seed_settings.sql              # default core school settings keys (NULL values)
 ├── tests/
@@ -215,32 +217,37 @@ are set: `dopbase run "$DOPBASE_ENV" -- "$@"`. Recommended environment:
 
 ## Database
 
-PostgreSQL database `edulink_platform` with core tables plus school settings tables:
+PostgreSQL database `edulink_platform` with single-word tables:
 
-- `users` (unique index on `lower(email)`)
+- `users` (unique platform email index)
 - `staff` (`user_id` unique FK → `users` ON DELETE CASCADE, unique NIP when set)
 - `students` (`user_id` unique FK → `users` ON DELETE CASCADE, unique NIS, unique NISN when set)
 - `parents` (`user_id` unique FK → `users` ON DELETE CASCADE)
-- `settings` (unique `key`, `value` JSONB, `type` enum)
+- `teachers` (`user_id` unique FK → `users` ON DELETE CASCADE, unique NIP when set)
+- `guardians` (student ↔ parent link, primary flag)
+- `codes` (activation codes)
+- `admissions` (PPDB applications)
+- `attendances` (staff check-in/check-out per day)
+- `leaves` (teacher leave requests)
+- `extracurriculars`
+- `tasks` (staff tasks)
+- `settings` (all configuration: `scope='platform'` generic settings, `scope='registry'` 72 config keys/defaults incl. attendance geofence/voice/QR/check-in, `scope='organization'`/`'school'` overrides; `value` JSONB, `type` TEXT)
 - `tickets` (`created_by`/`assigned_to` FK → `users` ON DELETE SET NULL)
 - `school` (`id`, `org_id`, `name`, `code`, geofence point/radius)
 - `class` (`id`, `org_id`, `school_id`, `name`, `room_name`, geofence override, homeroom teacher)
-- `cfg_reg` (config registry seed: 72 keys incl. attendance geofence/voice/QR/check-in)
-- `cfg_ovr` (organization/school config overrides; JSONB values)
 - `consent` (consent records incl. `attendance_voice_policy` and guardian consents)
 
 Deleting a user cascades to its 1:1 relation rows and keeps tickets with null
 references. Apply the schema:
 
 ```bash
-# Compose mounts migrations/0001..0003 into platform-postgres on a fresh volume
+# Compose mounts migrations/0001..0006 + seed scripts into platform-postgres
 docker compose --profile platform up -d platform-postgres platform
 
 # Or apply manually to an existing database
-psql "postgres://platform:platform@127.0.0.1:5438/edulink_platform?sslmode=disable" \
-  -f apps/platform/migrations/0001_init.sql \
-  -f apps/platform/migrations/0002_settings_module.sql \
-  -f apps/platform/migrations/0003_school_settings.sql
+for f in apps/platform/migrations/*.sql apps/platform/scripts/seed_settings.sql; do
+  psql "postgres://platform:platform@127.0.0.1:5438/edulink_platform?sslmode=disable" -f "$f"
+done
 ```
 
 ## Running

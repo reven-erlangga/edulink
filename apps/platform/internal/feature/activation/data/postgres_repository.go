@@ -28,7 +28,7 @@ const activationColumns = `id::text, code, role, COALESCE(student_id::text,''), 
 
 func (r *PostgresRepository) Create(ctx context.Context, code *biz.ActivationCode) error {
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO activation_codes (id, code, role, student_id, guardian_id, status, expires_at, created_by, created_at, used_at)
+		`INSERT INTO codes (id, code, role, student_id, guardian_id, status, expires_at, created_by, created_at, used_at)
 		 VALUES ($1::uuid, $2, $3, NULLIF($4,'')::uuid, NULLIF($5,'')::uuid, $6, $7, NULLIF($8,'')::uuid, $9, $10)`,
 		code.ID, code.Code, code.Role, code.StudentID, code.GuardianID, code.Status,
 		code.ExpiresAt, code.CreatedBy, code.CreatedAt, code.UsedAt,
@@ -41,7 +41,7 @@ func (r *PostgresRepository) Create(ctx context.Context, code *biz.ActivationCod
 
 func (r *PostgresRepository) GetByID(ctx context.Context, id string) (*biz.ActivationCode, error) {
 	code, err := scanActivation(r.pool.QueryRow(ctx,
-		`SELECT `+activationColumns+` FROM activation_codes WHERE id = $1::uuid`, id,
+		`SELECT `+activationColumns+` FROM codes WHERE id = $1::uuid`, id,
 	))
 	if err != nil {
 		return nil, fmt.Errorf("get activation code by id: %w", pgxerr.Map(err))
@@ -51,7 +51,7 @@ func (r *PostgresRepository) GetByID(ctx context.Context, id string) (*biz.Activ
 
 func (r *PostgresRepository) GetByCode(ctx context.Context, codeValue string) (*biz.ActivationCode, error) {
 	code, err := scanActivation(r.pool.QueryRow(ctx,
-		`SELECT `+activationColumns+` FROM activation_codes WHERE upper(code) = upper($1)`, codeValue,
+		`SELECT `+activationColumns+` FROM codes WHERE upper(code) = upper($1)`, codeValue,
 	))
 	if err != nil {
 		return nil, fmt.Errorf("get activation code: %w", pgxerr.Map(err))
@@ -61,7 +61,7 @@ func (r *PostgresRepository) GetByCode(ctx context.Context, codeValue string) (*
 
 func (r *PostgresRepository) List(ctx context.Context, status string) ([]*biz.ActivationCode, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT `+activationColumns+` FROM activation_codes
+		`SELECT `+activationColumns+` FROM codes
 		 WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC, id ASC`,
 		strings.ToLower(strings.TrimSpace(status)),
 	)
@@ -85,7 +85,7 @@ func (r *PostgresRepository) List(ctx context.Context, status string) ([]*biz.Ac
 
 func (r *PostgresRepository) Update(ctx context.Context, code *biz.ActivationCode) error {
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE activation_codes SET status = $2, used_at = $3 WHERE id = $1::uuid`,
+		`UPDATE codes SET status = $2, used_at = $3 WHERE id = $1::uuid`,
 		code.ID, code.Status, code.UsedAt,
 	)
 	if err != nil {

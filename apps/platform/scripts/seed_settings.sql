@@ -26,4 +26,4 @@ VALUES
         '{"id":"Email yayasan/sekolah","en":"Foundation/school email"}'::jsonb,
         NULL, 'string'
     )
-ON CONFLICT (key) DO NOTHING;
+ON CONFLICT (key) WHERE scope = 'platform' DO NOTHING;

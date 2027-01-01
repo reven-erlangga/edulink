@@ -215,21 +215,22 @@ services:
       - school_invitations
       - support tickets and messages
       - portal_settings
+      - users
+      - staff
       - students
-      - guardians
-      - student_guardians
+      - parents
+      - tickets
       - teachers
-      - activation_codes
-      - student_import_jobs
-      - ppdb_applications
-      - staff_attendance
-      - teacher_leaves
+      - guardians
+      - codes
+      - admissions
+      - attendances
+      - leaves
       - extracurriculars
-      - staff_tasks
+      - tasks
       - school
       - class
-      - cfg_reg
-      - cfg_ovr
+      - settings
       - consent
     source_modules:
       - backend/app/api/graphql/platform.py

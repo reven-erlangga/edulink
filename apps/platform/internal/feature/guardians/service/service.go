@@ -41,10 +41,6 @@ type linkRequest struct {
 	IsPrimary  bool   `json:"is_primary"`
 }
 
-type itemsResponse[T any] struct {
-	Items []T `json:"items"`
-}
-
 type childResponse struct {
 	StudentID     string `json:"student_id"`
 	NIS           string `json:"nis"`
@@ -74,7 +70,7 @@ func (s *Service) httpListByStudent(ctx khttp.Context) error {
 	if err != nil {
 		return httpx.ToKratosError(s.log, err)
 	}
-	return httpx.WriteJSON(ctx, http.StatusOK, itemsResponse[*biz.GuardianLink]{Items: links})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[*biz.GuardianLink]{Items: links})
 }
 
 func (s *Service) httpUnlink(ctx khttp.Context) error {
@@ -89,7 +85,7 @@ func (s *Service) httpListByGuardian(ctx khttp.Context) error {
 	if err != nil {
 		return httpx.ToKratosError(s.log, err)
 	}
-	return httpx.WriteJSON(ctx, http.StatusOK, itemsResponse[*biz.GuardianLink]{Items: links})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[*biz.GuardianLink]{Items: links})
 }
 
 func (s *Service) httpMyChildren(ctx khttp.Context) error {
@@ -115,5 +111,5 @@ func (s *Service) httpMyChildren(ctx khttp.Context) error {
 			IsPrimary:     child.IsPrimary,
 		})
 	}
-	return httpx.WriteJSON(ctx, http.StatusOK, itemsResponse[childResponse]{Items: items})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[childResponse]{Items: items})
 }

@@ -1,16 +1,16 @@
 -- School Admin (S4 People + Operations) merged into the platform service.
 -- Finance remains owned by apps/finance.
--- Tables: student_guardians, teachers, activation_codes, ppdb_applications,
--- staff_attendances, teacher_leaves, extracurriculars, staff_tasks.
+-- Tables (single-word names): guardians, teachers, codes, admissions,
+-- attendances, leaves, extracurriculars, tasks.
 
-CREATE TABLE IF NOT EXISTS student_guardians (
+CREATE TABLE IF NOT EXISTS guardians (
     student_id UUID NOT NULL REFERENCES students(id) ON DELETE CASCADE,
     guardian_id UUID NOT NULL REFERENCES parents(id) ON DELETE CASCADE,
     is_primary BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (student_id, guardian_id)
 );
-CREATE INDEX IF NOT EXISTS ix_student_guardians_guardian ON student_guardians (guardian_id);
+CREATE INDEX IF NOT EXISTS ix_guardians_guardian ON guardians (guardian_id);
 
 CREATE TABLE IF NOT EXISTS teachers (
     id UUID PRIMARY KEY,
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS teachers (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_teachers_nip ON teachers (nip) WHERE nip IS NOT NULL;
 
-CREATE TABLE IF NOT EXISTS activation_codes (
+CREATE TABLE IF NOT EXISTS codes (
     id UUID PRIMARY KEY,
     code TEXT NOT NULL UNIQUE,
     role TEXT NOT NULL,
@@ -35,9 +35,9 @@ CREATE TABLE IF NOT EXISTS activation_codes (
     used_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS ix_activation_codes_status ON activation_codes (status);
+CREATE INDEX IF NOT EXISTS ix_codes_status ON codes (status);
 
-CREATE TABLE IF NOT EXISTS ppdb_applications (
+CREATE TABLE IF NOT EXISTS admissions (
     id UUID PRIMARY KEY,
     registration_no TEXT NOT NULL UNIQUE,
     full_name TEXT NOT NULL,
@@ -52,9 +52,9 @@ CREATE TABLE IF NOT EXISTS ppdb_applications (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS ix_ppdb_applications_status ON ppdb_applications (status);
+CREATE INDEX IF NOT EXISTS ix_admissions_status ON admissions (status);
 
-CREATE TABLE IF NOT EXISTS staff_attendances (
+CREATE TABLE IF NOT EXISTS attendances (
     id UUID PRIMARY KEY,
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     attendance_date DATE NOT NULL,
@@ -67,9 +67,9 @@ CREATE TABLE IF NOT EXISTS staff_attendances (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (user_id, attendance_date)
 );
-CREATE INDEX IF NOT EXISTS ix_staff_attendances_date ON staff_attendances (attendance_date DESC);
+CREATE INDEX IF NOT EXISTS ix_attendances_date ON attendances (attendance_date DESC);
 
-CREATE TABLE IF NOT EXISTS teacher_leaves (
+CREATE TABLE IF NOT EXISTS leaves (
     id UUID PRIMARY KEY,
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     start_date DATE NOT NULL,
@@ -81,9 +81,9 @@ CREATE TABLE IF NOT EXISTS teacher_leaves (
         CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT ck_teacher_leaves_dates CHECK (end_date >= start_date)
+    CONSTRAINT ck_leaves_dates CHECK (end_date >= start_date)
 );
-CREATE INDEX IF NOT EXISTS ix_teacher_leaves_status ON teacher_leaves (status);
+CREATE INDEX IF NOT EXISTS ix_leaves_status ON leaves (status);
 
 CREATE TABLE IF NOT EXISTS extracurriculars (
     id UUID PRIMARY KEY,
@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS extracurriculars (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS staff_tasks (
+CREATE TABLE IF NOT EXISTS tasks (
     id UUID PRIMARY KEY,
     title TEXT NOT NULL,
     description TEXT,
@@ -109,4 +109,4 @@ CREATE TABLE IF NOT EXISTS staff_tasks (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS ix_staff_tasks_assignee_status ON staff_tasks (assignee_user_id, status);
+CREATE INDEX IF NOT EXISTS ix_tasks_assignee_status ON tasks (assignee_user_id, status);

@@ -23,7 +23,7 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 
 func (r *PostgresRepository) Link(ctx context.Context, link *biz.GuardianLink) error {
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO student_guardians (student_id, guardian_id, is_primary, created_at)
+		`INSERT INTO guardians (student_id, guardian_id, is_primary, created_at)
 		 VALUES ($1::uuid, $2::uuid, $3, $4)`,
 		link.StudentID, link.GuardianID, link.IsPrimary, link.CreatedAt,
 	)
@@ -35,7 +35,7 @@ func (r *PostgresRepository) Link(ctx context.Context, link *biz.GuardianLink) e
 
 func (r *PostgresRepository) Unlink(ctx context.Context, studentID, guardianID string) error {
 	tag, err := r.pool.Exec(ctx,
-		`DELETE FROM student_guardians WHERE student_id = $1::uuid AND guardian_id = $2::uuid`,
+		`DELETE FROM guardians WHERE student_id = $1::uuid AND guardian_id = $2::uuid`,
 		studentID, guardianID,
 	)
 	if err != nil {
@@ -50,7 +50,7 @@ func (r *PostgresRepository) Unlink(ctx context.Context, studentID, guardianID s
 func (r *PostgresRepository) ListByStudent(ctx context.Context, studentID string) ([]*biz.GuardianLink, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT student_id::text, guardian_id::text, is_primary, created_at
-		 FROM student_guardians WHERE student_id = $1::uuid ORDER BY guardian_id`,
+		 FROM guardians WHERE student_id = $1::uuid ORDER BY guardian_id`,
 		studentID,
 	)
 	if err != nil {
@@ -63,7 +63,7 @@ func (r *PostgresRepository) ListByStudent(ctx context.Context, studentID string
 func (r *PostgresRepository) ListByGuardian(ctx context.Context, guardianID string) ([]*biz.GuardianLink, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT student_id::text, guardian_id::text, is_primary, created_at
-		 FROM student_guardians WHERE guardian_id = $1::uuid ORDER BY student_id`,
+		 FROM guardians WHERE guardian_id = $1::uuid ORDER BY student_id`,
 		guardianID,
 	)
 	if err != nil {

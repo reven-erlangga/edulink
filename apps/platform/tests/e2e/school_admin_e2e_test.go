@@ -43,7 +43,7 @@ func TestSchoolAdminPeopleAndOperationsE2EPostgres(t *testing.T) {
 	s.do(http.MethodPost, "/students/"+studentID+"/guardians", operator, map[string]any{
 		"guardian_id": parentID, "is_primary": true,
 	}).expect(t, http.StatusCreated)
-	if s.count(`SELECT count(*) FROM student_guardians WHERE student_id=$1::uuid AND guardian_id=$2::uuid`, studentID, parentID) != 1 {
+	if s.count(`SELECT count(*) FROM guardians WHERE student_id=$1::uuid AND guardian_id=$2::uuid`, studentID, parentID) != 1 {
 		t.Fatal("guardian link not persisted")
 	}
 	resp = s.do(http.MethodGet, "/my-children", testutil.AccessToken(parentUser.Id), nil).expect(t, http.StatusOK)
@@ -68,7 +68,7 @@ func TestSchoolAdminPeopleAndOperationsE2EPostgres(t *testing.T) {
 	s.do(http.MethodPost, "/activation-codes/activate", operator, map[string]any{
 		"code": code,
 	}).expect(t, http.StatusOK)
-	if s.count(`SELECT count(*) FROM activation_codes WHERE code=$1 AND status='used'`, code) != 1 {
+	if s.count(`SELECT count(*) FROM codes WHERE code=$1 AND status='used'`, code) != 1 {
 		t.Fatal("activation code not marked used in postgres")
 	}
 
@@ -98,7 +98,7 @@ func TestSchoolAdminPeopleAndOperationsE2EPostgres(t *testing.T) {
 	s.do(http.MethodPost, "/ppdb/applications/"+ppdbID+"/convert", operator, map[string]any{
 		"student_id": studentID,
 	}).expect(t, http.StatusOK)
-	if s.count(`SELECT count(*) FROM ppdb_applications WHERE id=$1::uuid AND status='converted'`, ppdbID) != 1 {
+	if s.count(`SELECT count(*) FROM admissions WHERE id=$1::uuid AND status='converted'`, ppdbID) != 1 {
 		t.Fatal("ppdb not converted in postgres")
 	}
 
@@ -108,7 +108,7 @@ func TestSchoolAdminPeopleAndOperationsE2EPostgres(t *testing.T) {
 	s.do(http.MethodPost, "/staff-attendances", operator, map[string]any{
 		"user_id": staffUser.Id, "attendance_date": "2026-01-05", "is_checkout": true,
 	}).expect(t, http.StatusOK)
-	if s.count(`SELECT count(*) FROM staff_attendances WHERE user_id=$1::uuid AND check_in_at IS NOT NULL AND check_out_at IS NOT NULL`, staffUser.Id) != 1 {
+	if s.count(`SELECT count(*) FROM attendances WHERE user_id=$1::uuid AND check_in_at IS NOT NULL AND check_out_at IS NOT NULL`, staffUser.Id) != 1 {
 		t.Fatal("staff attendance not updated in postgres")
 	}
 
@@ -118,7 +118,7 @@ func TestSchoolAdminPeopleAndOperationsE2EPostgres(t *testing.T) {
 	leaveID := decodeJSONMap(t, resp.body)["id"].(string)
 	s.do(http.MethodPatch, "/teacher-leaves/"+leaveID+"/status", operator, map[string]any{"status": "approved"}).
 		expect(t, http.StatusOK)
-	if s.count(`SELECT count(*) FROM teacher_leaves WHERE id=$1::uuid AND status='approved'`, leaveID) != 1 {
+	if s.count(`SELECT count(*) FROM leaves WHERE id=$1::uuid AND status='approved'`, leaveID) != 1 {
 		t.Fatal("teacher leave not persisted")
 	}
 
@@ -136,11 +136,11 @@ func TestSchoolAdminPeopleAndOperationsE2EPostgres(t *testing.T) {
 	taskID := decodeJSONMap(t, resp.body)["id"].(string)
 	s.do(http.MethodPatch, "/staff-tasks/"+taskID+"/status", staffToken, map[string]any{"status": "done"}).
 		expect(t, http.StatusOK)
-	if s.count(`SELECT count(*) FROM staff_tasks WHERE id=$1::uuid AND status='done' AND completed_at IS NOT NULL`, taskID) != 1 {
+	if s.count(`SELECT count(*) FROM tasks WHERE id=$1::uuid AND status='done' AND completed_at IS NOT NULL`, taskID) != 1 {
 		t.Fatal("staff task not persisted")
 	}
 	s.do(http.MethodDelete, "/staff-tasks/"+taskID, operator, nil).expect(t, http.StatusOK)
-	if s.count(`SELECT count(*) FROM staff_tasks WHERE id=$1::uuid`, taskID) != 0 {
+	if s.count(`SELECT count(*) FROM tasks WHERE id=$1::uuid`, taskID) != 0 {
 		t.Fatal("staff task not deleted")
 	}
 }

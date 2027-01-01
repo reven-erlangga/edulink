@@ -5,19 +5,14 @@ package service
 
 import (
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 
 	"github.com/go-kratos/kratos/v2/log"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
 
 	"github.com/edulink/platform/internal/feature/schoolsettings/biz"
-	"github.com/edulink/platform/internal/shared/apperr"
 	"github.com/edulink/platform/internal/shared/httpx"
 )
-
-const maxBodyBytes = 1 << 20
 
 // Service handles school settings HTTP requests.
 type Service struct {
@@ -52,38 +47,8 @@ func (s *Service) RegisterHTTP(r *khttp.Router) {
 	r.POST("/school-settings/consents", s.httpRecordConsent)
 }
 
-func decodeJSON(r *http.Request, out any) error {
-	if r == nil || r.Body == nil {
-		return apperr.Validation("body JSON wajib diisi")
-	}
-	dec := json.NewDecoder(io.LimitReader(r.Body, maxBodyBytes+1))
-	dec.UseNumber()
-	if err := dec.Decode(out); err != nil {
-		if errors.Is(err, io.EOF) {
-			return apperr.Validation("body JSON wajib diisi")
-		}
-		return apperr.Validation("body JSON tidak valid")
-	}
-	return nil
-}
-
-func writeJSON(ctx khttp.Context, status int, payload any) error {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return apperr.Internal("")
-	}
-	ctx.Response().Header().Set("Content-Type", "application/json; charset=utf-8")
-	ctx.Response().WriteHeader(status)
-	_, err = ctx.Response().Write(body)
-	return err
-}
-
 func (s *Service) fail(ctx khttp.Context, err error) error {
 	return httpx.ToKratosError(s.log, err)
-}
-
-type itemsResponse[T any] struct {
-	Items []T `json:"items"`
 }
 
 type createSchoolRequest struct {
@@ -93,14 +58,14 @@ type createSchoolRequest struct {
 
 func (s *Service) httpCreateSchool(ctx khttp.Context) error {
 	var req createSchoolRequest
-	if err := decodeJSON(ctx.Request(), &req); err != nil {
+	if err := httpx.DecodeJSON(ctx.Request(), &req); err != nil {
 		return s.fail(ctx, err)
 	}
 	school, err := s.uc.CreateSchool(ctx.Request().Context(), biz.CreateSchoolInput{Name: req.Name, Code: req.Code})
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusCreated, school)
+	return httpx.WriteJSON(ctx, http.StatusCreated, school)
 }
 
 func (s *Service) httpListSchools(ctx khttp.Context) error {
@@ -108,7 +73,7 @@ func (s *Service) httpListSchools(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusOK, itemsResponse[*biz.School]{Items: rows})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[*biz.School]{Items: rows})
 }
 
 func (s *Service) httpGetSchool(ctx khttp.Context) error {
@@ -116,7 +81,7 @@ func (s *Service) httpGetSchool(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusOK, school)
+	return httpx.WriteJSON(ctx, http.StatusOK, school)
 }
 
 type createClassRequest struct {
@@ -127,7 +92,7 @@ type createClassRequest struct {
 
 func (s *Service) httpCreateClass(ctx khttp.Context) error {
 	var req createClassRequest
-	if err := decodeJSON(ctx.Request(), &req); err != nil {
+	if err := httpx.DecodeJSON(ctx.Request(), &req); err != nil {
 		return s.fail(ctx, err)
 	}
 	cls, err := s.uc.CreateClass(ctx.Request().Context(), biz.CreateClassInput{
@@ -136,7 +101,7 @@ func (s *Service) httpCreateClass(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusCreated, cls)
+	return httpx.WriteJSON(ctx, http.StatusCreated, cls)
 }
 
 func (s *Service) httpListClasses(ctx khttp.Context) error {
@@ -144,7 +109,7 @@ func (s *Service) httpListClasses(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusOK, itemsResponse[*biz.Class]{Items: rows})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[*biz.Class]{Items: rows})
 }
 
 func (s *Service) httpGetClass(ctx khttp.Context) error {
@@ -152,7 +117,7 @@ func (s *Service) httpGetClass(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusOK, cls)
+	return httpx.WriteJSON(ctx, http.StatusOK, cls)
 }
 
 type configRequest struct {
@@ -166,12 +131,12 @@ func (s *Service) httpListConfig(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusOK, itemsResponse[biz.ConfigSetting]{Items: rows})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[biz.ConfigSetting]{Items: rows})
 }
 
 func (s *Service) httpSetConfig(ctx khttp.Context) error {
 	var req configRequest
-	if err := decodeJSON(ctx.Request(), &req); err != nil {
+	if err := httpx.DecodeJSON(ctx.Request(), &req); err != nil {
 		return s.fail(ctx, err)
 	}
 	setting, err := s.uc.SetConfigSetting(ctx.Request().Context(), biz.ConfigInput{
@@ -180,7 +145,7 @@ func (s *Service) httpSetConfig(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusOK, setting)
+	return httpx.WriteJSON(ctx, http.StatusOK, setting)
 }
 
 type geofenceRequest struct {
@@ -194,12 +159,12 @@ func (s *Service) httpGetGeofence(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusOK, out)
+	return httpx.WriteJSON(ctx, http.StatusOK, out)
 }
 
 func (s *Service) httpSetGeofence(ctx khttp.Context) error {
 	var req geofenceRequest
-	if err := decodeJSON(ctx.Request(), &req); err != nil {
+	if err := httpx.DecodeJSON(ctx.Request(), &req); err != nil {
 		return s.fail(ctx, err)
 	}
 	out, err := s.uc.SetSchoolGeofence(ctx.Request().Context(), ctx.Vars().Get("school_id"), biz.GeofenceInput{
@@ -208,7 +173,7 @@ func (s *Service) httpSetGeofence(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusOK, out)
+	return httpx.WriteJSON(ctx, http.StatusOK, out)
 }
 
 type classGeofenceRequest struct {
@@ -220,7 +185,7 @@ type classGeofenceRequest struct {
 
 func (s *Service) httpSetClassGeofence(ctx khttp.Context) error {
 	var req classGeofenceRequest
-	if err := decodeJSON(ctx.Request(), &req); err != nil {
+	if err := httpx.DecodeJSON(ctx.Request(), &req); err != nil {
 		return s.fail(ctx, err)
 	}
 	out, err := s.uc.SetClassGeofence(ctx.Request().Context(), ctx.Vars().Get("class_id"), biz.ClassGeofenceInput{
@@ -229,7 +194,7 @@ func (s *Service) httpSetClassGeofence(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusOK, out)
+	return httpx.WriteJSON(ctx, http.StatusOK, out)
 }
 
 func (s *Service) httpGetVoiceConsent(ctx khttp.Context) error {
@@ -237,7 +202,7 @@ func (s *Service) httpGetVoiceConsent(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusOK, out)
+	return httpx.WriteJSON(ctx, http.StatusOK, out)
 }
 
 type voiceConsentRequest struct {
@@ -246,7 +211,7 @@ type voiceConsentRequest struct {
 
 func (s *Service) httpRecordSchoolConsent(ctx khttp.Context) error {
 	var req voiceConsentRequest
-	if err := decodeJSON(ctx.Request(), &req); err != nil {
+	if err := httpx.DecodeJSON(ctx.Request(), &req); err != nil {
 		// Allow empty body with default policy version v1.
 		req = voiceConsentRequest{}
 	}
@@ -257,7 +222,7 @@ func (s *Service) httpRecordSchoolConsent(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusCreated, out)
+	return httpx.WriteJSON(ctx, http.StatusCreated, out)
 }
 
 func (s *Service) httpConsentOverview(ctx khttp.Context) error {
@@ -265,7 +230,7 @@ func (s *Service) httpConsentOverview(ctx khttp.Context) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusOK, out)
+	return httpx.WriteJSON(ctx, http.StatusOK, out)
 }
 
 type consentRequest struct {
@@ -276,11 +241,11 @@ type consentRequest struct {
 
 func (s *Service) httpRecordConsent(ctx khttp.Context) error {
 	var req consentRequest
-	if err := decodeJSON(ctx.Request(), &req); err != nil {
+	if err := httpx.DecodeJSON(ctx.Request(), &req); err != nil {
 		return s.fail(ctx, err)
 	}
 	if err := s.uc.RecordConsent(ctx.Request().Context(), req.ConsentType, req.PolicyVersion, req.StudentID); err != nil {
 		return s.fail(ctx, err)
 	}
-	return writeJSON(ctx, http.StatusOK, map[string]bool{"ok": true})
+	return httpx.WriteJSON(ctx, http.StatusOK, map[string]bool{"ok": true})
 }

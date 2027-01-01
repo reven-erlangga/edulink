@@ -32,7 +32,7 @@ func (r *PostgresRepository) Create(ctx context.Context, setting *biz.Setting) e
 	}
 	const query = `
 		INSERT INTO settings (id, key, module, name, description, value, type, created_at, updated_at)
-		VALUES ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::setting_type, $8, $9)`
+		VALUES ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9)`
 	if _, err := r.pool.Exec(ctx, query,
 		setting.ID, setting.Key, setting.Module, setting.Name, description, jsonParam(setting.Value), setting.Type,
 		setting.CreatedAt, setting.UpdatedAt,
@@ -43,7 +43,7 @@ func (r *PostgresRepository) Create(ctx context.Context, setting *biz.Setting) e
 }
 
 func (r *PostgresRepository) GetByKey(ctx context.Context, key string) (*biz.Setting, error) {
-	setting, err := scanSetting(r.pool.QueryRow(ctx, `SELECT `+settingColumns+` FROM settings WHERE key = $1`, key))
+	setting, err := scanSetting(r.pool.QueryRow(ctx, `SELECT `+settingColumns+` FROM settings WHERE key = $1 AND scope = 'platform'`, key))
 	if err != nil {
 		return nil, fmt.Errorf("get setting by key: %w", pgxerr.Map(err))
 	}
@@ -51,7 +51,7 @@ func (r *PostgresRepository) GetByKey(ctx context.Context, key string) (*biz.Set
 }
 
 func (r *PostgresRepository) List(ctx context.Context, filter biz.ListFilter) ([]*biz.Setting, int64, error) {
-	const where = `($1 = '' OR key ILIKE '%' || $1 || '%' OR name ILIKE '%' || $1 || '%')`
+	const where = `scope = 'platform' AND ($1 = '' OR key ILIKE '%' || $1 || '%' OR name ILIKE '%' || $1 || '%')`
 	var total int64
 	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM settings WHERE `+where, filter.Search).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count settings: %w", pgxerr.Map(err))
@@ -84,8 +84,8 @@ func (r *PostgresRepository) Update(ctx context.Context, setting *biz.Setting) e
 	}
 	const query = `
 		UPDATE settings SET module = $2, name = $3, description = $4::jsonb, value = $5::jsonb,
-			type = $6::setting_type, updated_at = $7
-		WHERE key = $1`
+			type = $6, updated_at = $7
+		WHERE key = $1 AND scope = 'platform'`
 	tag, err := r.pool.Exec(ctx, query,
 		setting.Key, setting.Module, setting.Name, description, jsonParam(setting.Value), setting.Type, setting.UpdatedAt,
 	)
@@ -99,7 +99,7 @@ func (r *PostgresRepository) Update(ctx context.Context, setting *biz.Setting) e
 }
 
 func (r *PostgresRepository) Delete(ctx context.Context, key string) error {
-	tag, err := r.pool.Exec(ctx, `DELETE FROM settings WHERE key = $1`, key)
+	tag, err := r.pool.Exec(ctx, `DELETE FROM settings WHERE key = $1 AND scope = 'platform'`, key)
 	if err != nil {
 		return fmt.Errorf("delete setting: %w", pgxerr.Map(err))
 	}

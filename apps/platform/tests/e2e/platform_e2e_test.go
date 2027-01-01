@@ -140,12 +140,25 @@ func newE2EStack(t *testing.T) *e2eStack {
 		t.Fatalf("apply migration: %v", err)
 	}
 	conn.Release()
-	if _, err := pool.Exec(ctx, `TRUNCATE student_guardians, teachers, activation_codes, ppdb_applications,
-		staff_attendances, teacher_leaves, extracurriculars, staff_tasks,
-		consent, cfg_ovr, class, school, tickets, settings, parents, students, staff, users CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE guardians, teachers, codes, admissions, attendances, leaves,
+		extracurriculars, tasks, consent, class, school, tickets, settings,
+		parents, students, staff, users CASCADE`); err != nil {
 		pool.Close()
 		t.Fatalf("truncate tables: %v", err)
 	}
+	// Re-apply migrations after truncate so the config registry rows in
+	// `settings` (scope=registry) are restored.
+	conn, err = pool.Acquire(ctx)
+	if err != nil {
+		pool.Close()
+		t.Fatalf("acquire conn after truncate: %v", err)
+	}
+	if _, err := conn.Conn().PgConn().Exec(ctx, migrationSQL(t)).ReadAll(); err != nil {
+		conn.Release()
+		pool.Close()
+		t.Fatalf("re-seed migrations: %v", err)
+	}
+	conn.Release()
 
 	cfg := conf.Default()
 	cfg.Server.Timeout = conf.Duration{Duration: 10 * time.Second}
@@ -526,7 +539,7 @@ func TestPlatformPostgresHTTPPersistenceAndCascade(t *testing.T) {
 	}
 	s.do(http.MethodGet, "/settings/portal.max_operators", operator, nil).expect(t, http.StatusOK)
 	s.do(http.MethodDelete, "/settings/portal.max_operators", operator, nil).expect(t, http.StatusOK)
-	if s.count(`SELECT count(*) FROM settings`) != 0 {
+	if s.count(`SELECT count(*) FROM settings WHERE scope='platform' AND key='portal.max_operators'`) != 0 {
 		t.Fatal("setting not deleted from postgres")
 	}
 }
@@ -754,7 +767,7 @@ func TestSchoolSettingsE2EPostgres(t *testing.T) {
 		"value": true, "scope": "school", "school_id": schoolID,
 	})
 	resp.expect(t, http.StatusOK)
-	if s.count(`SELECT count(*) FROM cfg_ovr WHERE config_key='attendance.voice_enabled' AND scope='school' AND school_id=$1::uuid AND value = 'true'::jsonb`, schoolID) != 1 {
+	if s.count(`SELECT count(*) FROM settings WHERE key='attendance.voice_enabled' AND scope='school' AND school_id=$1::uuid AND value = 'true'::jsonb`, schoolID) != 1 {
 		t.Fatal("school config override not persisted")
 	}
 

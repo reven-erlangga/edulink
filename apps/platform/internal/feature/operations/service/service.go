@@ -53,10 +53,6 @@ func (s *Service) RegisterHTTP(r *khttp.Router) {
 	r.DELETE("/staff-tasks/{id}", s.httpDeleteTask)
 }
 
-type itemsResponse[T any] struct {
-	Items []T `json:"items"`
-}
-
 // --- PPDB ---
 
 type ppdbRequest struct {
@@ -96,7 +92,7 @@ func (s *Service) httpListPpdb(ctx khttp.Context) error {
 	if err != nil {
 		return httpx.ToKratosError(s.log, err)
 	}
-	return httpx.WriteJSON(ctx, http.StatusOK, itemsResponse[*biz.PpdbApplication]{Items: items})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[*biz.PpdbApplication]{Items: items})
 }
 
 func (s *Service) httpGetPpdb(ctx khttp.Context) error {
@@ -163,7 +159,7 @@ func (s *Service) httpListStaffAttendances(ctx khttp.Context) error {
 	if err != nil {
 		return httpx.ToKratosError(s.log, err)
 	}
-	return httpx.WriteJSON(ctx, http.StatusOK, itemsResponse[*biz.StaffAttendance]{Items: items})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[*biz.StaffAttendance]{Items: items})
 }
 
 // --- Teacher leaves ---
@@ -197,7 +193,7 @@ func (s *Service) httpListLeaves(ctx khttp.Context) error {
 	if err != nil {
 		return httpx.ToKratosError(s.log, err)
 	}
-	return httpx.WriteJSON(ctx, http.StatusOK, itemsResponse[*biz.TeacherLeave]{Items: items})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[*biz.TeacherLeave]{Items: items})
 }
 
 func (s *Service) httpUpdateLeaveStatus(ctx khttp.Context) error {
@@ -240,7 +236,7 @@ func (s *Service) httpListExtracurriculars(ctx khttp.Context) error {
 	if err != nil {
 		return httpx.ToKratosError(s.log, err)
 	}
-	return httpx.WriteJSON(ctx, http.StatusOK, itemsResponse[*biz.Extracurricular]{Items: items})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[*biz.Extracurricular]{Items: items})
 }
 
 // --- Staff tasks ---
@@ -279,7 +275,7 @@ func (s *Service) httpListTasks(ctx khttp.Context) error {
 	if err != nil {
 		return httpx.ToKratosError(s.log, err)
 	}
-	return httpx.WriteJSON(ctx, http.StatusOK, itemsResponse[*biz.StaffTask]{Items: items})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[*biz.StaffTask]{Items: items})
 }
 
 func (s *Service) httpMyTasks(ctx khttp.Context) error {
@@ -293,7 +289,7 @@ func (s *Service) httpMyTasks(ctx khttp.Context) error {
 	if err != nil {
 		return httpx.ToKratosError(s.log, err)
 	}
-	return httpx.WriteJSON(ctx, http.StatusOK, itemsResponse[*biz.StaffTask]{Items: items})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[*biz.StaffTask]{Items: items})
 }
 
 func (s *Service) httpUpdateTaskStatus(ctx khttp.Context) error {

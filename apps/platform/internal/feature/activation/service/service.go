@@ -46,10 +46,6 @@ type activateRequest struct {
 	Code string `json:"code"`
 }
 
-type itemsResponse[T any] struct {
-	Items []T `json:"items"`
-}
-
 func (s *Service) httpIssue(ctx khttp.Context) error {
 	var req issueRequest
 	if err := httpx.DecodeJSON(ctx.Request(), &req); err != nil {
@@ -77,7 +73,7 @@ func (s *Service) httpList(ctx khttp.Context) error {
 	if err != nil {
 		return httpx.ToKratosError(s.log, err)
 	}
-	return httpx.WriteJSON(ctx, http.StatusOK, itemsResponse[*biz.ActivationCode]{Items: items})
+	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[*biz.ActivationCode]{Items: items})
 }
 
 func (s *Service) httpActivate(ctx khttp.Context) error {

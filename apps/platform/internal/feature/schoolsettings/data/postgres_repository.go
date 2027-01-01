@@ -230,8 +230,8 @@ func (r *PostgresRepository) TeacherAssignedToClass(ctx context.Context, orgID, 
 	return exists, nil
 }
 
-const registryCols = `config_key, value_type, default_value, label, COALESCE(description,''),
-	config_group, sort_order, is_sensitive, scope, COALESCE(allowed_values, ARRAY[]::text[]),
+const registryCols = `key, type, value, name, COALESCE(description->>'id',''),
+	config_group, sort_order, is_sensitive, scopes, COALESCE(allowed_values, ARRAY[]::text[]),
 	min_value, max_value`
 
 func scanRegistry(row interface{ Scan(...any) error }) (*biz.RegistryEntry, error) {
@@ -257,7 +257,7 @@ func scanRegistry(row interface{ Scan(...any) error }) (*biz.RegistryEntry, erro
 
 func (r *PostgresRepository) ListRegistry(ctx context.Context) ([]*biz.RegistryEntry, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT `+registryCols+` FROM cfg_reg ORDER BY config_group, sort_order, config_key`)
+		`SELECT `+registryCols+` FROM settings WHERE scope='registry' ORDER BY config_group, sort_order, key`)
 	if err != nil {
 		return nil, fmt.Errorf("list config registry: %w", pgxerr.Map(err))
 	}
@@ -275,15 +275,15 @@ func (r *PostgresRepository) ListRegistry(ctx context.Context) ([]*biz.RegistryE
 
 func (r *PostgresRepository) GetRegistry(ctx context.Context, key string) (*biz.RegistryEntry, error) {
 	entry, err := scanRegistry(r.pool.QueryRow(ctx,
-		`SELECT `+registryCols+` FROM cfg_reg WHERE config_key=$1`, key))
+		`SELECT `+registryCols+` FROM settings WHERE scope='registry' AND key=$1`, key))
 	if err != nil {
 		return nil, fmt.Errorf("get config registry: %w", pgxerr.Map(err))
 	}
 	return entry, nil
 }
 
-const overrideCols = `id::text, config_key, scope, org_id::text, COALESCE(school_id::text,''), value,
-	COALESCE(set_by::text,''), set_at`
+const overrideCols = `id::text, key, scope, COALESCE(org_id::text,''), COALESCE(school_id::text,''), value,
+	COALESCE(set_by::text,''), COALESCE(set_at, updated_at)`
 
 func scanOverride(row interface{ Scan(...any) error }) (*biz.ConfigOverride, error) {
 	var (
@@ -315,8 +315,8 @@ func (r *PostgresRepository) queryOverrides(ctx context.Context, sql string, arg
 }
 
 func (r *PostgresRepository) ListOrgOverrides(ctx context.Context, orgID string) ([]*biz.ConfigOverride, error) {
-	rows, err := r.queryOverrides(ctx, `SELECT `+overrideCols+` FROM cfg_ovr
-		WHERE org_id=$1::uuid AND scope='organization' ORDER BY config_key`, orgID)
+	rows, err := r.queryOverrides(ctx, `SELECT `+overrideCols+` FROM settings
+		WHERE org_id=$1::uuid AND scope='organization' ORDER BY key`, orgID)
 	if err != nil {
 		return nil, fmt.Errorf("list org overrides: %w", err)
 	}
@@ -324,8 +324,8 @@ func (r *PostgresRepository) ListOrgOverrides(ctx context.Context, orgID string)
 }
 
 func (r *PostgresRepository) ListSchoolOverrides(ctx context.Context, orgID, schoolID string) ([]*biz.ConfigOverride, error) {
-	rows, err := r.queryOverrides(ctx, `SELECT `+overrideCols+` FROM cfg_ovr
-		WHERE org_id=$1::uuid AND school_id=$2::uuid AND scope='school' ORDER BY config_key`, orgID, schoolID)
+	rows, err := r.queryOverrides(ctx, `SELECT `+overrideCols+` FROM settings
+		WHERE org_id=$1::uuid AND school_id=$2::uuid AND scope='school' ORDER BY key`, orgID, schoolID)
 	if err != nil {
 		return nil, fmt.Errorf("list school overrides: %w", err)
 	}
@@ -336,17 +336,23 @@ func (r *PostgresRepository) UpsertOverride(ctx context.Context, ovr *biz.Config
 	var err error
 	if ovr.Scope == "organization" {
 		_, err = r.pool.Exec(ctx, `
-			INSERT INTO cfg_ovr (id, config_key, scope, org_id, school_id, value, set_by, set_at)
-			VALUES ($1::uuid, $2, 'organization', $3::uuid, NULL, $4::jsonb, NULLIF($5,'')::uuid, $6)
-			ON CONFLICT (config_key, org_id) WHERE scope='organization'
-			DO UPDATE SET value=EXCLUDED.value, set_by=EXCLUDED.set_by, set_at=EXCLUDED.set_at`,
+			INSERT INTO settings (id, key, module, name, description, value, type, scope,
+				org_id, school_id, set_by, set_at, created_at, updated_at)
+			VALUES ($1::uuid, $2, 'config', $2, '{}'::jsonb, $4::jsonb,
+				COALESCE((SELECT type FROM settings WHERE scope='registry' AND key=$2), 'string'),
+				'organization', $3::uuid, NULL, NULLIF($5,'')::uuid, $6, $6, $6)
+			ON CONFLICT (key, org_id) WHERE scope='organization'
+			DO UPDATE SET value=EXCLUDED.value, set_by=EXCLUDED.set_by, set_at=EXCLUDED.set_at, updated_at=EXCLUDED.updated_at`,
 			ovr.ID, ovr.Key, ovr.OrgID, string(ovr.Value), ovr.SetBy, ovr.SetAt)
 	} else {
 		_, err = r.pool.Exec(ctx, `
-			INSERT INTO cfg_ovr (id, config_key, scope, org_id, school_id, value, set_by, set_at)
-			VALUES ($1::uuid, $2, 'school', $3::uuid, $4::uuid, $5::jsonb, NULLIF($6,'')::uuid, $7)
-			ON CONFLICT (config_key, school_id) WHERE scope='school'
-			DO UPDATE SET value=EXCLUDED.value, set_by=EXCLUDED.set_by, set_at=EXCLUDED.set_at`,
+			INSERT INTO settings (id, key, module, name, description, value, type, scope,
+				org_id, school_id, set_by, set_at, created_at, updated_at)
+			VALUES ($1::uuid, $2, 'config', $2, '{}'::jsonb, $5::jsonb,
+				COALESCE((SELECT type FROM settings WHERE scope='registry' AND key=$2), 'string'),
+				'school', $3::uuid, $4::uuid, NULLIF($6,'')::uuid, $7, $7, $7)
+			ON CONFLICT (key, school_id) WHERE scope='school'
+			DO UPDATE SET value=EXCLUDED.value, set_by=EXCLUDED.set_by, set_at=EXCLUDED.set_at, updated_at=EXCLUDED.updated_at`,
 			ovr.ID, ovr.Key, ovr.OrgID, ovr.SchoolID, string(ovr.Value), ovr.SetBy, ovr.SetAt)
 	}
 	if err != nil {

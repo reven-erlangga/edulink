@@ -74,6 +74,11 @@ func WriteProto(ctx khttp.Context, httpStatus int, msg proto.Message) error {
 	return err
 }
 
+// ItemsResponse is the standard list envelope for HTTP/JSON features.
+type ItemsResponse[T any] struct {
+	Items []T `json:"items"`
+}
+
 // DecodeJSON reads a bounded JSON request body into out.
 func DecodeJSON(r *http.Request, out any) error {
 	if r == nil || r.Body == nil {

@@ -34,7 +34,7 @@ const ppdbColumns = `id::text, registration_no, full_name, COALESCE(nisn,''), pa
 
 func (r *PostgresRepository) CreatePpdb(ctx context.Context, app *biz.PpdbApplication) error {
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO ppdb_applications (id, registration_no, full_name, nisn, parent_name, parent_phone,
+		`INSERT INTO admissions (id, registration_no, full_name, nisn, parent_name, parent_phone,
 			previous_school, target_grade, status, converted_student_id, created_at, updated_at)
 		 VALUES ($1::uuid, $2, $3, NULLIF($4,''), $5, $6, NULLIF($7,''), NULLIF($8,''), $9,
 			NULLIF($10,'')::uuid, $11, $12)`,
@@ -48,7 +48,7 @@ func (r *PostgresRepository) CreatePpdb(ctx context.Context, app *biz.PpdbApplic
 }
 
 func (r *PostgresRepository) GetPpdb(ctx context.Context, id string) (*biz.PpdbApplication, error) {
-	app, err := scanPpdb(r.pool.QueryRow(ctx, `SELECT `+ppdbColumns+` FROM ppdb_applications WHERE id = $1::uuid`, id))
+	app, err := scanPpdb(r.pool.QueryRow(ctx, `SELECT `+ppdbColumns+` FROM admissions WHERE id = $1::uuid`, id))
 	if err != nil {
 		return nil, fmt.Errorf("get ppdb application: %w", pgxerr.Map(err))
 	}
@@ -57,7 +57,7 @@ func (r *PostgresRepository) GetPpdb(ctx context.Context, id string) (*biz.PpdbA
 
 func (r *PostgresRepository) ListPpdb(ctx context.Context, status string) ([]*biz.PpdbApplication, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT `+ppdbColumns+` FROM ppdb_applications
+		`SELECT `+ppdbColumns+` FROM admissions
 		 WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC, id ASC`, status)
 	if err != nil {
 		return nil, fmt.Errorf("list ppdb applications: %w", pgxerr.Map(err))
@@ -79,7 +79,7 @@ func (r *PostgresRepository) ListPpdb(ctx context.Context, status string) ([]*bi
 
 func (r *PostgresRepository) UpdatePpdb(ctx context.Context, app *biz.PpdbApplication) error {
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE ppdb_applications SET status = $2, converted_student_id = NULLIF($3,'')::uuid, updated_at = $4
+		`UPDATE admissions SET status = $2, converted_student_id = NULLIF($3,'')::uuid, updated_at = $4
 		 WHERE id = $1::uuid`,
 		app.ID, app.Status, app.ConvertedStudentID, app.UpdatedAt,
 	)
@@ -111,7 +111,7 @@ const attendanceColumns = `id::text, user_id::text, to_char(attendance_date,'YYY
 
 func (r *PostgresRepository) GetStaffAttendance(ctx context.Context, userID, date string) (*biz.StaffAttendance, error) {
 	rec, err := scanAttendance(r.pool.QueryRow(ctx,
-		`SELECT `+attendanceColumns+` FROM staff_attendances WHERE user_id = $1::uuid AND attendance_date = $2::date`,
+		`SELECT `+attendanceColumns+` FROM attendances WHERE user_id = $1::uuid AND attendance_date = $2::date`,
 		userID, date,
 	))
 	if err != nil {
@@ -122,7 +122,7 @@ func (r *PostgresRepository) GetStaffAttendance(ctx context.Context, userID, dat
 
 func (r *PostgresRepository) CreateStaffAttendance(ctx context.Context, rec *biz.StaffAttendance) error {
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO staff_attendances (id, user_id, attendance_date, check_in_at, check_out_at, status, notes, created_at, updated_at)
+		`INSERT INTO attendances (id, user_id, attendance_date, check_in_at, check_out_at, status, notes, created_at, updated_at)
 		 VALUES ($1::uuid, $2::uuid, $3::date, $4, $5, $6, NULLIF($7,''), $8, $9)`,
 		rec.ID, rec.UserID, rec.AttendanceDate, rec.CheckInAt, rec.CheckOutAt, rec.Status,
 		rec.Notes, rec.CreatedAt, rec.UpdatedAt,
@@ -135,7 +135,7 @@ func (r *PostgresRepository) CreateStaffAttendance(ctx context.Context, rec *biz
 
 func (r *PostgresRepository) UpdateStaffAttendance(ctx context.Context, rec *biz.StaffAttendance) error {
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE staff_attendances SET check_in_at = $2, check_out_at = $3, status = $4,
+		`UPDATE attendances SET check_in_at = $2, check_out_at = $3, status = $4,
 			notes = NULLIF($5,''), updated_at = $6 WHERE id = $1::uuid`,
 		rec.ID, rec.CheckInAt, rec.CheckOutAt, rec.Status, rec.Notes, rec.UpdatedAt,
 	)
@@ -150,7 +150,7 @@ func (r *PostgresRepository) UpdateStaffAttendance(ctx context.Context, rec *biz
 
 func (r *PostgresRepository) ListStaffAttendances(ctx context.Context, filter biz.StaffAttendanceFilter) ([]*biz.StaffAttendance, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT `+attendanceColumns+` FROM staff_attendances
+		`SELECT `+attendanceColumns+` FROM attendances
 		 WHERE ($1 = '' OR attendance_date = NULLIF($1,'')::date)
 		   AND ($2 = '' OR user_id = NULLIF($2,'')::uuid)
 		 ORDER BY attendance_date DESC, id ASC`,
@@ -202,7 +202,7 @@ const leaveColumns = `id::text, user_id::text, to_char(start_date,'YYYY-MM-DD'),
 
 func (r *PostgresRepository) CreateLeave(ctx context.Context, leave *biz.TeacherLeave) error {
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO teacher_leaves (id, user_id, start_date, end_date, leave_type, reason,
+		`INSERT INTO leaves (id, user_id, start_date, end_date, leave_type, reason,
 			substitute_teacher_id, status, created_at, updated_at)
 		 VALUES ($1::uuid, $2::uuid, $3::date, $4::date, $5, NULLIF($6,''), NULLIF($7,'')::uuid, $8, $9, $10)`,
 		leave.ID, leave.UserID, leave.StartDate, leave.EndDate, leave.LeaveType, leave.Reason,
@@ -215,7 +215,7 @@ func (r *PostgresRepository) CreateLeave(ctx context.Context, leave *biz.Teacher
 }
 
 func (r *PostgresRepository) GetLeave(ctx context.Context, id string) (*biz.TeacherLeave, error) {
-	leave, err := scanLeave(r.pool.QueryRow(ctx, `SELECT `+leaveColumns+` FROM teacher_leaves WHERE id = $1::uuid`, id))
+	leave, err := scanLeave(r.pool.QueryRow(ctx, `SELECT `+leaveColumns+` FROM leaves WHERE id = $1::uuid`, id))
 	if err != nil {
 		return nil, fmt.Errorf("get teacher leave: %w", pgxerr.Map(err))
 	}
@@ -224,7 +224,7 @@ func (r *PostgresRepository) GetLeave(ctx context.Context, id string) (*biz.Teac
 
 func (r *PostgresRepository) ListLeaves(ctx context.Context, status string) ([]*biz.TeacherLeave, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT `+leaveColumns+` FROM teacher_leaves WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC, id ASC`,
+		`SELECT `+leaveColumns+` FROM leaves WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC, id ASC`,
 		status,
 	)
 	if err != nil {
@@ -247,7 +247,7 @@ func (r *PostgresRepository) ListLeaves(ctx context.Context, status string) ([]*
 
 func (r *PostgresRepository) UpdateLeave(ctx context.Context, leave *biz.TeacherLeave) error {
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE teacher_leaves SET status = $2, updated_at = $3 WHERE id = $1::uuid`,
+		`UPDATE leaves SET status = $2, updated_at = $3 WHERE id = $1::uuid`,
 		leave.ID, leave.Status, leave.UpdatedAt,
 	)
 	if err != nil {
@@ -315,7 +315,7 @@ const taskColumns = `id::text, title, COALESCE(description,''), task_type, assig
 
 func (r *PostgresRepository) CreateTask(ctx context.Context, task *biz.StaffTask) error {
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO staff_tasks (id, title, description, task_type, assignee_user_id, assigned_by, due_date, status, completed_at, created_at, updated_at)
+		`INSERT INTO tasks (id, title, description, task_type, assignee_user_id, assigned_by, due_date, status, completed_at, created_at, updated_at)
 		 VALUES ($1::uuid, $2, NULLIF($3,''), $4, $5::uuid, NULLIF($6,'')::uuid, NULLIF($7,'')::date, $8, $9, $10, $11)`,
 		task.ID, task.Title, task.Description, task.TaskType, task.AssigneeUserID, task.AssignedBy,
 		task.DueDate, task.Status, task.CompletedAt, task.CreatedAt, task.UpdatedAt,
@@ -327,7 +327,7 @@ func (r *PostgresRepository) CreateTask(ctx context.Context, task *biz.StaffTask
 }
 
 func (r *PostgresRepository) GetTask(ctx context.Context, id string) (*biz.StaffTask, error) {
-	task, err := scanTask(r.pool.QueryRow(ctx, `SELECT `+taskColumns+` FROM staff_tasks WHERE id = $1::uuid`, id))
+	task, err := scanTask(r.pool.QueryRow(ctx, `SELECT `+taskColumns+` FROM tasks WHERE id = $1::uuid`, id))
 	if err != nil {
 		return nil, fmt.Errorf("get staff task: %w", pgxerr.Map(err))
 	}
@@ -336,7 +336,7 @@ func (r *PostgresRepository) GetTask(ctx context.Context, id string) (*biz.Staff
 
 func (r *PostgresRepository) ListTasks(ctx context.Context, filter biz.TaskFilter) ([]*biz.StaffTask, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT `+taskColumns+` FROM staff_tasks
+		`SELECT `+taskColumns+` FROM tasks
 		 WHERE ($1 = '' OR status = $1)
 		   AND ($2 = '' OR assignee_user_id = NULLIF($2,'')::uuid)
 		 ORDER BY created_at DESC, id ASC`,
@@ -362,7 +362,7 @@ func (r *PostgresRepository) ListTasks(ctx context.Context, filter biz.TaskFilte
 
 func (r *PostgresRepository) UpdateTask(ctx context.Context, task *biz.StaffTask) error {
 	tag, err := r.pool.Exec(ctx,
-		`UPDATE staff_tasks SET status = $2, completed_at = $3, updated_at = $4 WHERE id = $1::uuid`,
+		`UPDATE tasks SET status = $2, completed_at = $3, updated_at = $4 WHERE id = $1::uuid`,
 		task.ID, task.Status, task.CompletedAt, task.UpdatedAt,
 	)
 	if err != nil {
@@ -375,7 +375,7 @@ func (r *PostgresRepository) UpdateTask(ctx context.Context, task *biz.StaffTask
 }
 
 func (r *PostgresRepository) DeleteTask(ctx context.Context, id string) error {
-	tag, err := r.pool.Exec(ctx, `DELETE FROM staff_tasks WHERE id = $1::uuid`, id)
+	tag, err := r.pool.Exec(ctx, `DELETE FROM tasks WHERE id = $1::uuid`, id)
 	if err != nil {
 		return fmt.Errorf("delete staff task: %w", pgxerr.Map(err))
 	}
