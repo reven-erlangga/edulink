@@ -206,6 +206,26 @@ services:
       - academic.class_lookup
     depends_on: [S1, S2, S4]
 
+  - id: S5A
+    name: asset
+    display_name: Asset
+    type: domain
+    implementation:
+      language: Rust
+      framework: Rocket
+    responsibilities:
+      - asset uploads and retrieval by unique code
+      - S3-compatible object storage (MinIO now, AWS S3 later)
+      - image and video compression
+      - asset metadata persistence in PostgreSQL
+    owns_data:
+      - assets
+      - object storage buckets and keys (assets/<code>)
+    source_modules:
+      - new
+    consumes: []
+    depends_on: []
+
   - id: S6
     name: platform
     display_name: Platform
