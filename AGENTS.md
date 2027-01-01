@@ -7,6 +7,7 @@ any feature — the code is not the source of truth for behavior.
 
 | Working on | Read first |
 |---|---|
+| Platform, tenancy, provisioning, or auth boundary | `.agents/rules/architecture.md` |
 | Creating/changing a service | `.agents/rules/coding-style.md` |
 | Infrastructure / Docker Compose | `.agents/rules/infra-guide.md` |
 | Any frontend code | `.agents/rules/frontend.md` + `.opencode/skill/astro-frontend-rules/SKILL.md` |
@@ -27,6 +28,9 @@ any feature — the code is not the source of truth for behavior.
 Detailed binding guides live in `.agents/` and are written in English:
 
 - [`.agents/README.md`](.agents/README.md) — index of all guides.
+- [`.agents/rules/architecture.md`](.agents/rules/architecture.md) — platform onboarding flow
+  (Portal registers foundation → subdomain + dedicated database), database-per-foundation
+  tenancy, future self-hosted/on-premise direction, and auth ownership boundaries.
 - [`.agents/rules/coding-style.md`](.agents/rules/coding-style.md) — Go Kratos best practices,
   feature-driven service structure, APIs, config, errors, data ownership.
 - [`.agents/rules/infra-guide.md`](.agents/rules/infra-guide.md) — infra modules, profile
