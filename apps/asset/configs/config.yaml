@@ -1,0 +1,30 @@
+server:
+  http_addr: "0.0.0.0:8103"
+
+database:
+  # Overridden by ASSET_DATABASE_URL injected from DopBase.
+  url: "postgres://postgres:postgres@127.0.0.1:5432/edulink_asset"
+  max_connections: 10
+
+storage:
+  # provider: minio | s3 | memory. MinIO and AWS S3 share the same S3 adapter;
+  # switch provider/endpoint/credentials to move from MinIO to S3.
+  # Access keys come from DopBase env (ASSET_S3_ACCESS_KEY / ASSET_S3_SECRET_KEY).
+  provider: minio
+  endpoint: "http://127.0.0.1:9500"
+  region: "us-east-1"
+  bucket: "edulink-media"
+  access_key: "minioadmin"
+  secret_key: "minioadmin"
+  path_style: true
+
+compression:
+  image_quality: 80
+  image_max_dimension: 1920
+  video_crf: 28
+  video_preset: "veryfast"
+  video_max_height: 720
+  video_audio_bitrate: "96k"
+  ffmpeg_bin: "ffmpeg"
+  ffprobe_bin: "ffprobe"
+  max_upload_mb: 512
