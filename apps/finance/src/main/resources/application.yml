@@ -1,0 +1,37 @@
+server:
+  port: ${FINANCE_HTTP_PORT:8108}
+
+spring:
+  application:
+    name: edulink-finance
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    serialization:
+      write-dates-as-timestamps: false
+  datasource:
+    url: ${FINANCE_DATABASE_URL:jdbc:postgresql://127.0.0.1:5441/edulink_finance}
+    username: ${FINANCE_DATABASE_USER:finance}
+    password: ${FINANCE_DATABASE_PASSWORD:finance}
+    driver-class-name: org.postgresql.Driver
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+      continue-on-error: false
+
+finance:
+  store: ${FINANCE_STORE:jdbc}
+  jwt:
+    secret: ${FINANCE_JWT_SECRET:dev-only-finance-jwt-secret-change-me}
+    issuer: ${FINANCE_JWT_ISSUER:edulink}
+    audience: ${FINANCE_JWT_AUDIENCE:}
+    leeway-seconds: ${FINANCE_JWT_LEEWAY_SECONDS:0}
+  secret-key: ${FINANCE_SECRET_KEY:dev-only-finance-aes-secret-change-me}
+  allow-prorate: ${FINANCE_ALLOW_PRORATE:true}
+  allow-backdated: ${FINANCE_ALLOW_BACKDATED:true}
+  frontend-url: ${FINANCE_FRONTEND_URL:http://localhost:4321}
+  webhook-base-path: /webhooks/midtrans
+  midtrans:
+    sandbox-base: ${FINANCE_MIDTRANS_SANDBOX_BASE:https://app.sandbox.midtrans.com}
+    production-base: ${FINANCE_MIDTRANS_PRODUCTION_BASE:https://app.midtrans.com}
+    timeout-seconds: 12
