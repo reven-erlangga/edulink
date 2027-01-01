@@ -153,6 +153,44 @@ jobs:
         run: |
           RP_SERVICE=auth RP_LAYER=e2e scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-ci-e2e -tags e2e ./tests/e2e
 
+  platform:
+    name: Go Kratos platform (unit + feature + E2E)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: platform
+          POSTGRES_PASSWORD: platform
+          POSTGRES_DB: edulink_platform
+        options: >-
+          --health-cmd "pg_isready -U platform -d edulink_platform"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 5438:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/platform/go.mod
+          cache-dependency-path: apps/platform/go.sum
+      - name: Unit tests
+        env:
+          RP_LAUNCH: edulink-ci-platform-unit-${{ github.run_id }}
+        run: |
+          RP_SERVICE=platform RP_LAYER=unit scripts/reportportal/run-go-tests.sh apps/platform edulink-platform-ci-unit ./tests/unit/...
+      - name: Feature tests
+        env:
+          RP_LAUNCH: edulink-ci-platform-feature-${{ github.run_id }}
+        run: |
+          RP_SERVICE=platform RP_LAYER=feature scripts/reportportal/run-go-tests.sh apps/platform edulink-platform-ci-feature ./tests/feature/...
+      - name: E2E tests against Postgres
+        env:
+          RP_LAUNCH: edulink-ci-platform-e2e-${{ github.run_id }}
+          PLATFORM_E2E_DATABASE_URL: postgres://platform:platform@127.0.0.1:5438/edulink_platform?sslmode=disable
+        run: |
+          RP_SERVICE=platform RP_LAYER=e2e scripts/reportportal/run-go-tests.sh apps/platform edulink-platform-ci-e2e -tags e2e ./tests/e2e
+
   e2e:
     name: Playwright E2E (MVP #6)
     runs-on: ubuntu-latest
