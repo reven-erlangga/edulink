@@ -27,6 +27,7 @@ type Identity struct {
 	Tenant         string
 	Role           string
 	Roles          []string
+	Schools        []string
 }
 
 // WithIdentity stores the authenticated identity in a request context.
@@ -156,8 +157,12 @@ func (v *Verifier) Verify(token string) (Identity, error) {
 	}
 	org := claimString(claims, "org")
 	if org == "" {
+		org = claimString(claims, "org_id")
+	}
+	if org == "" {
 		org = claimString(claims, "organization_id")
 	}
+	schools := claimList(claims, "schools", "accessible_schools", "school_ids")
 	return Identity{
 		UserID:         sub,
 		Email:          claimString(claims, "email"),
@@ -165,6 +170,7 @@ func (v *Verifier) Verify(token string) (Identity, error) {
 		Tenant:         claimString(claims, "tenant"),
 		Role:           role,
 		Roles:          roles,
+		Schools:        schools,
 	}, nil
 }
 
@@ -242,6 +248,33 @@ func claimRoles(raw any) []string {
 		for _, part := range strings.Split(v, ",") {
 			if s := strings.ToLower(strings.TrimSpace(part)); s != "" {
 				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+func claimList(claims map[string]any, keys ...string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(raw string) {
+		s := strings.ToLower(strings.TrimSpace(raw))
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, key := range keys {
+		switch v := claims[key].(type) {
+		case []any:
+			for _, item := range v {
+				if s, ok := item.(string); ok {
+					add(s)
+				}
+			}
+		case string:
+			for _, part := range strings.Split(v, ",") {
+				add(part)
 			}
 		}
 	}

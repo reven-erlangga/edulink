@@ -31,6 +31,10 @@ func Validation(message string) *Error {
 	return New(http.StatusBadRequest, "VALIDATION_FAILED", message)
 }
 
+func BadRequest(message string) *Error {
+	return New(http.StatusBadRequest, "BAD_REQUEST", message)
+}
+
 func Unauthorized(message string) *Error {
 	if message == "" {
 		message = "token autentikasi wajib diisi"

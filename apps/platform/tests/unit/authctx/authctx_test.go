@@ -43,11 +43,12 @@ func TestParseBearer(t *testing.T) {
 
 func TestVerifierAcceptsValidToken(t *testing.T) {
 	token := testutil.AccessTokenWithClaims(userID, map[string]any{
-		"aud":    "edulink-api",
-		"role":   "Admin",
-		"roles":  []string{"ADMIN", "it"},
-		"org":    "org-1",
-		"tenant": "demo",
+		"aud":     "edulink-api",
+		"role":    "Admin",
+		"roles":   []string{"ADMIN", "it"},
+		"org":     "org-1",
+		"tenant":  "demo",
+		"schools": []string{"School-A", "school-b"},
 	})
 	id, err := newVerifier(t).Verify(token)
 	if err != nil {
@@ -61,6 +62,9 @@ func TestVerifierAcceptsValidToken(t *testing.T) {
 	}
 	if id.OrganizationID != "org-1" || id.Tenant != "demo" {
 		t.Fatalf("unexpected org/tenant: %+v", id)
+	}
+	if len(id.Schools) != 2 || id.Schools[0] != "school-a" || id.Schools[1] != "school-b" {
+		t.Fatalf("unexpected schools: %+v", id.Schools)
 	}
 }
 

@@ -20,9 +20,13 @@ import (
 
 var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]*$`)
 
+// defaultModule is used when a setting is created without an explicit module.
+const defaultModule = "core"
+
 // CreateInput creates a setting.
 type CreateInput struct {
 	Key         string
+	Module      string
 	Name        string
 	Description map[string]string
 	Value       json.RawMessage
@@ -32,6 +36,7 @@ type CreateInput struct {
 // UpdateInput replaces mutable setting fields for the given key.
 type UpdateInput struct {
 	Key         string
+	Module      string
 	Name        string
 	Description map[string]string
 	Value       json.RawMessage
@@ -70,6 +75,10 @@ func (uc *Usecase) Create(ctx context.Context, in CreateInput) (*Setting, error)
 	if err != nil {
 		return nil, err
 	}
+	module, err := normalizeModule(in.Module, defaultModule)
+	if err != nil {
+		return nil, err
+	}
 	name, description, settingType, value, err := validateFields(in.Name, in.Description, in.Type, in.Value)
 	if err != nil {
 		return nil, err
@@ -78,6 +87,7 @@ func (uc *Usecase) Create(ctx context.Context, in CreateInput) (*Setting, error)
 	setting := &Setting{
 		ID:          uuid.NewString(),
 		Key:         key,
+		Module:      module,
 		Name:        name,
 		Description: description,
 		Value:       value,
@@ -128,10 +138,19 @@ func (uc *Usecase) Update(ctx context.Context, in UpdateInput) (*Setting, error)
 	if err != nil {
 		return nil, mapRepoError(err)
 	}
+	fallbackModule := existing.Module
+	if fallbackModule == "" {
+		fallbackModule = defaultModule
+	}
+	module, err := normalizeModule(in.Module, fallbackModule)
+	if err != nil {
+		return nil, err
+	}
 	name, description, settingType, value, err := validateFields(in.Name, in.Description, in.Type, in.Value)
 	if err != nil {
 		return nil, err
 	}
+	existing.Module = module
 	existing.Name = name
 	existing.Description = description
 	existing.Type = settingType
@@ -161,6 +180,17 @@ func validateKey(raw string) (string, error) {
 		return "", apperr.Validation("key setting tidak valid")
 	}
 	return key, nil
+}
+
+func normalizeModule(raw, fallback string) (string, error) {
+	module := strings.TrimSpace(raw)
+	if module == "" {
+		return fallback, nil
+	}
+	if len(module) > 50 || !keyPattern.MatchString(module) {
+		return "", apperr.Validation("module setting tidak valid")
+	}
+	return module, nil
 }
 
 func validateFields(name string, description map[string]string, settingType string, rawValue json.RawMessage) (string, map[string]string, string, json.RawMessage, error) {

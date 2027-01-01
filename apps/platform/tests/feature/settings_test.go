@@ -19,6 +19,7 @@ func TestSettingsHTTPCRUDAndTypedValues(t *testing.T) {
 	var created platformv1.CreateSettingResponse
 	r := s.do(http.MethodPost, "/settings", token, map[string]any{
 		"key":         "platform.name",
+		"module":      "core",
 		"name":        "  Nama Platform ",
 		"description": map[string]string{"id": "Nama platform", "en": "Platform name"},
 		"value":       "EduLink",
@@ -30,6 +31,9 @@ func TestSettingsHTTPCRUDAndTypedValues(t *testing.T) {
 	if setting.Key != "platform.name" || setting.Name != "Nama Platform" ||
 		setting.Type != platformv1.SettingType_SETTING_TYPE_STRING {
 		t.Fatalf("created setting = %+v", setting)
+	}
+	if setting.Module != "core" {
+		t.Fatalf("created setting module = %q, want core", setting.Module)
 	}
 	if setting.Description["id"] != "Nama platform" || setting.Description["en"] != "Platform name" {
 		t.Fatalf("description = %+v", setting.Description)
@@ -132,7 +136,7 @@ func TestSettingsHTTPCRUDAndTypedValues(t *testing.T) {
 	s.requireStatus(r, http.StatusOK)
 	r.decode(t, &updated)
 	if updated.Setting.Name != "Batas Operator" || updated.Setting.Value.GetNumberValue() != 50 ||
-		updated.Setting.Description["id"] != "Batas operator" {
+		updated.Setting.Description["id"] != "Batas operator" || updated.Setting.Module != "core" {
 		t.Fatalf("updated setting = %+v", updated.Setting)
 	}
 	s.requireError(s.do(http.MethodPut, "/settings/example.int", token, map[string]any{

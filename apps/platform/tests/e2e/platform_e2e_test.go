@@ -35,6 +35,9 @@ import (
 	parentsservice "github.com/edulink/platform/internal/feature/parents/service"
 	profilebiz "github.com/edulink/platform/internal/feature/profile/biz"
 	profileservice "github.com/edulink/platform/internal/feature/profile/service"
+	schoolsettingsbiz "github.com/edulink/platform/internal/feature/schoolsettings/biz"
+	schoolsettingsdata "github.com/edulink/platform/internal/feature/schoolsettings/data"
+	schoolsettingsservice "github.com/edulink/platform/internal/feature/schoolsettings/service"
 	settingsbiz "github.com/edulink/platform/internal/feature/settings/biz"
 	settingsdata "github.com/edulink/platform/internal/feature/settings/data"
 	settingsservice "github.com/edulink/platform/internal/feature/settings/service"
@@ -70,12 +73,24 @@ func migrationSQL(t *testing.T) string {
 	if !ok {
 		t.Fatal("resolve test file path")
 	}
-	path := filepath.Join(filepath.Dir(file), "..", "..", "migrations", "0001_init.sql")
-	raw, err := os.ReadFile(path)
+	dir := filepath.Join(filepath.Dir(file), "..", "..", "migrations")
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		t.Fatalf("read migration %s: %v", path, err)
+		t.Fatalf("read migrations dir %s: %v", dir, err)
 	}
-	return string(raw)
+	var combined strings.Builder
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			t.Fatalf("read migration %s: %v", entry.Name(), err)
+		}
+		combined.Write(raw)
+		combined.WriteString("\n")
+	}
+	return combined.String()
 }
 
 type e2eStack struct {
@@ -111,7 +126,7 @@ func newE2EStack(t *testing.T) *e2eStack {
 		t.Fatalf("apply migration: %v", err)
 	}
 	conn.Release()
-	if _, err := pool.Exec(ctx, `TRUNCATE tickets, settings, parents, students, staff, users CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE consent, cfg_ovr, class, school, tickets, settings, parents, students, staff, users CASCADE`); err != nil {
 		pool.Close()
 		t.Fatalf("truncate tables: %v", err)
 	}
@@ -136,6 +151,7 @@ func newE2EStack(t *testing.T) *e2eStack {
 	parentsRepo := parentsdata.NewPostgresRepository(pool)
 	ticketsRepo := ticketsdata.NewPostgresRepository(pool)
 	settingsRepo := settingsdata.NewPostgresRepository(pool)
+	schoolsRepo := schoolsettingsdata.NewPostgresRepository(pool)
 
 	usersUC := usersbiz.NewUsecase(usersRepo)
 	staffUC := staffbiz.NewUsecase(staffRepo, usersUC)
@@ -143,6 +159,7 @@ func newE2EStack(t *testing.T) *e2eStack {
 	parentsUC := parentsbiz.NewUsecase(parentsRepo, usersUC)
 	ticketsUC := ticketsbiz.NewUsecase(ticketsRepo, usersUC)
 	settingsUC := settingsbiz.NewUsecase(settingsRepo)
+	schoolSettingsUC := schoolsettingsbiz.NewUsecase(schoolsRepo)
 	profileUC := profilebiz.NewUsecase(usersUC, staffUC, studentsUC, parentsUC)
 
 	usersSvc := usersservice.New(usersUC, logger)
@@ -151,6 +168,7 @@ func newE2EStack(t *testing.T) *e2eStack {
 	parentsSvc := parentsservice.New(parentsUC, logger)
 	ticketsSvc := ticketsservice.New(ticketsUC, logger)
 	settingsSvc := settingsservice.New(settingsUC, logger)
+	schoolSettingsSvc := schoolsettingsservice.New(schoolSettingsUC, logger)
 	profileSvc := profileservice.New(profileUC, logger)
 
 	registerHTTP := func(r *khttp.Router) {
@@ -160,6 +178,7 @@ func newE2EStack(t *testing.T) *e2eStack {
 		parentsSvc.RegisterHTTP(r)
 		ticketsSvc.RegisterHTTP(r)
 		settingsSvc.RegisterHTTP(r)
+		schoolSettingsSvc.RegisterHTTP(r)
 		profileSvc.RegisterHTTP(r)
 	}
 	registerGRPC := func(s *kgrpc.Server) {
@@ -632,4 +651,152 @@ func mustValue(t *testing.T, v any) *structpb.Value {
 		t.Fatalf("structpb value: %v", err)
 	}
 	return value
+}
+
+func TestSchoolSettingsE2EPostgres(t *testing.T) {
+	s := newE2EStack(t)
+	operator := testutil.AccessToken(operatorID)
+	orgID := "11111111-1111-4111-8111-111111111111"
+
+	// Create actor users so consent joins resolve names.
+	ownerUser := s.createUserViaHTTP(operator, "ss-owner@example.com", "owner")
+	studentUser := s.createUserViaHTTP(operator, "ss-student@example.com", "student")
+	ownerToken := testutil.AccessTokenWithClaims(ownerUser.Id, map[string]any{
+		"org": orgID, "roles": []string{"owner"}, "role": "owner",
+	})
+	outsiderToken := testutil.AccessTokenWithClaims(ownerUser.Id, map[string]any{
+		"org": "22222222-2222-4222-8222-222222222222", "roles": []string{"owner"}, "role": "owner",
+	})
+
+	var school map[string]any
+	resp := s.do(http.MethodPost, "/schools", ownerToken, map[string]any{"name": "SMA Persist", "code": "SP1"})
+	resp.expect(t, http.StatusCreated)
+	if err := json.Unmarshal(resp.body, &school); err != nil {
+		t.Fatalf("decode school: %v", err)
+	}
+	schoolID := school["id"].(string)
+	if s.count(`SELECT count(*) FROM school WHERE id = $1::uuid AND org_id = $2::uuid AND name = 'SMA Persist'`, schoolID, orgID) != 1 {
+		t.Fatal("school not persisted")
+	}
+	// Org-scoped actor can now be restricted to this school.
+	ownerToken = testutil.AccessTokenWithClaims(ownerUser.Id, map[string]any{
+		"org": orgID, "roles": []string{"owner"}, "role": "owner", "schools": []string{schoolID},
+	})
+	s.do(http.MethodGet, "/schools/"+schoolID, outsiderToken, nil).expect(t, http.StatusNotFound)
+
+	var cls map[string]any
+	resp = s.do(http.MethodPost, "/classes", ownerToken, map[string]any{
+		"school_id": schoolID, "name": "7A", "homeroom_teacher_id": ownerUser.Id,
+	})
+	resp.expect(t, http.StatusCreated)
+	if err := json.Unmarshal(resp.body, &cls); err != nil {
+		t.Fatalf("decode class: %v", err)
+	}
+	classID := cls["id"].(string)
+
+	// Config registry seeded by migration + school override persisted.
+	var configResp struct {
+		Items []map[string]any `json:"items"`
+	}
+	resp = s.do(http.MethodGet, "/school-settings/config?school_id="+schoolID, ownerToken, nil)
+	resp.expect(t, http.StatusOK)
+	if err := json.Unmarshal(resp.body, &configResp); err != nil {
+		t.Fatalf("decode config: %v", err)
+	}
+	foundVoice := false
+	for _, item := range configResp.Items {
+		if item["key"] == "attendance.voice_enabled" {
+			foundVoice = true
+			if item["value"] != false || item["scope"] != "default" {
+				t.Fatalf("voice default = %v", item)
+			}
+		}
+	}
+	if !foundVoice {
+		t.Fatal("seeded attendance.voice_enabled missing in postgres registry")
+	}
+	resp = s.do(http.MethodPut, "/school-settings/config/attendance.voice_enabled", ownerToken, map[string]any{
+		"value": true, "scope": "school", "school_id": schoolID,
+	})
+	resp.expect(t, http.StatusOK)
+	if s.count(`SELECT count(*) FROM cfg_ovr WHERE config_key='attendance.voice_enabled' AND scope='school' AND school_id=$1::uuid AND value = 'true'::jsonb`, schoolID) != 1 {
+		t.Fatal("school config override not persisted")
+	}
+
+	// Geofence school + class persisted.
+	resp = s.do(http.MethodPut, "/school-settings/geofence/"+schoolID, ownerToken, map[string]any{
+		"latitude": -6.2, "longitude": 106.8, "radius_m": 200,
+	})
+	resp.expect(t, http.StatusOK)
+	resp = s.do(http.MethodPut, "/school-settings/classes/"+classID+"/geofence", ownerToken, map[string]any{
+		"room_name": "Lab", "latitude": -6.21, "longitude": 106.81, "radius_m": 100,
+	})
+	resp.expect(t, http.StatusOK)
+	if s.count(`SELECT count(*) FROM school WHERE id=$1::uuid AND latitude=-6.2 AND longitude=106.8 AND geofence_radius_m=200`, schoolID) != 1 {
+		t.Fatal("school geofence not persisted")
+	}
+	if s.count(`SELECT count(*) FROM class WHERE id=$1::uuid AND room_name='Lab' AND geofence_radius_m=100`, classID) != 1 {
+		t.Fatal("class geofence not persisted")
+	}
+	resp = s.do(http.MethodGet, "/school-settings/geofence/"+schoolID, ownerToken, nil)
+	resp.expect(t, http.StatusOK)
+	var geo struct {
+		SchoolID string           `json:"school_id"`
+		RadiusM  int              `json:"radius_m"`
+		Classes  []map[string]any `json:"classes"`
+	}
+	if err := json.Unmarshal(resp.body, &geo); err != nil {
+		t.Fatalf("decode geofence: %v", err)
+	}
+	if geo.SchoolID != schoolID || geo.RadiusM != 200 || len(geo.Classes) != 1 || geo.Classes[0]["room_name"] != "Lab" {
+		t.Fatalf("geofence response = %+v", geo)
+	}
+
+	// Voice consent + guardian consent linked to a student's school.
+	var vc map[string]any
+	resp = s.do(http.MethodPost, "/school-settings/voice-consent/"+schoolID, ownerToken, map[string]any{"policy_version": "v1"})
+	resp.expect(t, http.StatusCreated)
+	if err := json.Unmarshal(resp.body, &vc); err != nil {
+		t.Fatalf("decode voice consent: %v", err)
+	}
+	if vc["consented"] != true || vc["policy_version"] != "v1" {
+		t.Fatalf("voice consent = %v", vc)
+	}
+	var studentResp platformv1.CreateStudentResponse
+	s.do(http.MethodPost, "/students", operator, map[string]any{
+		"user_id": studentUser.Id, "nis": "SS2027",
+	}).expect(t, http.StatusCreated).into(t, &studentResp)
+	if _, err := s.pool.Exec(context.Background(),
+		`UPDATE students SET school_id=$1::uuid WHERE id=$2::uuid`, schoolID, studentResp.Student.Id); err != nil {
+		t.Fatalf("link student school: %v", err)
+	}
+	resp = s.do(http.MethodPost, "/school-settings/consents", ownerToken, map[string]any{
+		"consent_type": "parental_consent", "policy_version": "v2", "student_id": studentResp.Student.Id,
+	})
+	resp.expect(t, http.StatusOK)
+
+	var overview struct {
+		TotalRecords   int              `json:"total_records"`
+		Records        []map[string]any `json:"records"`
+		ActivePolicies []map[string]any `json:"active_policies"`
+		Schools        []map[string]any `json:"schools"`
+	}
+	resp = s.do(http.MethodGet, "/school-settings/consent-overview?school_id="+schoolID, ownerToken, nil)
+	resp.expect(t, http.StatusOK)
+	if err := json.Unmarshal(resp.body, &overview); err != nil {
+		t.Fatalf("decode consent overview: %v", err)
+	}
+	if overview.TotalRecords != 2 || len(overview.ActivePolicies) != 2 || len(overview.Schools) != 1 {
+		t.Fatalf("consent overview = %+v", overview)
+	}
+	status := overview.Schools[0]
+	if status["consented"] != true || status["policy_version"] != "v1" || status["record_count"].(float64) != 2 {
+		t.Fatalf("consent school status = %v", status)
+	}
+	if s.count(`SELECT count(*) FROM consent WHERE org_id=$1::uuid AND school_id=$2::uuid AND consent_type='attendance_voice_policy'`, orgID, schoolID) != 1 {
+		t.Fatal("voice consent not persisted")
+	}
+	if s.count(`SELECT count(*) FROM consent c JOIN students st ON st.id=c.student_id WHERE c.org_id=$1::uuid AND c.school_id IS NULL AND st.school_id=$2::uuid AND c.consent_type='parental_consent'`, orgID, schoolID) != 1 {
+		t.Fatal("guardian consent not persisted/linked")
+	}
 }

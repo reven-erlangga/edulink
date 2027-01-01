@@ -467,6 +467,7 @@ message Setting {
   SettingType type = 6;
   google.protobuf.Timestamp created_at = 7;
   google.protobuf.Timestamp updated_at = 8;
+  string module = 9;
 }
 
 message CreateSettingRequest {
@@ -475,6 +476,7 @@ message CreateSettingRequest {
   map<string, string> description = 3;
   google.protobuf.Value value = 4;
   SettingType type = 5;
+  string module = 6;
 }
 
 message CreateSettingResponse {
@@ -495,6 +497,7 @@ message UpdateSettingRequest {
   map<string, string> description = 3;
   google.protobuf.Value value = 4;
   SettingType type = 5;
+  string module = 6;
 }
 
 message UpdateSettingResponse {

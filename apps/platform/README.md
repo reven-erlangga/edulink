@@ -2,7 +2,8 @@
 
 Go **Kratos** platform microservice (feature-driven) that owns the platform
 control-plane data: `users`, `staff`, `students`, `parents`, `tickets`, and
-`settings`, plus a `profile` feature for the authenticated caller.
+`settings`, plus a `profile` feature, plus `schoolsettings` for school/class attendance geofence,
+config registry/overrides, voice consent, and consent overview.
 
 The service owns its own PostgreSQL database (`edulink_platform`), communicates
 internally over gRPC, and exposes the same protobuf contract over HTTP/JSON
@@ -18,8 +19,9 @@ internally over gRPC, and exposes the same protobuf contract over HTTP/JSON
 | `students` | `students` | 1:1 with `users`, NIS required/unique, NISN unique when set, gender `L`/`P`, `birth_date`, 4-digit `entry_year`, lookup by user |
 | `parents` | `parents` | 1:1 with `users`, relationship (`father`, `mother`, `guardian`, `other`, default `guardian`), lookup by user |
 | `tickets` | `tickets` | `created_by` comes from the JWT identity, ticket number `TKT-YYYYMMDD-XXXX`, category/priority/status enums, resolved/closed timestamps, assignment |
-| `settings` | `settings` | typed key/value config (`json`, `int`, `bool`, `text`, `string`, `float`), key regex `^[a-z][a-z0-9_.-]*$`, localized `description` map, JSON value validated against `type` |
+| `settings` | `settings` | typed key/value config (`json`, `int`, `bool`, `text`, `string`, `float`), module grouping (default `core`), nullable `value` for keys seeded before being filled, key regex `^[a-z][a-z0-9_.-]*$`, localized `description` map, JSON value validated against `type` when set |
 | `profile` | joins `users` + relations | `GET/PATCH/PUT /me` returns the current user with linked staff/student/parent; updates are patch-style (empty field leaves the value unchanged) |
+| `schoolsettings` | `school`, `class`, `cfg_reg`, `cfg_ovr`, `consent` | Schools/classes, config registry (72 seeded keys) + org/school overrides with type/range coercion, school & class attendance geofence, voice consent policy status/record, consent overview with active policies/per-school status, generic consent record; JWT `org` + `schools` scope and role permissions (`owner`/`admin`/`principal`/`superadmin`) |
 
 All timestamps are UTC and all user-facing error messages are in Indonesian.
 
@@ -40,12 +42,16 @@ apps/platform/
 │   │   ├── parents/
 │   │   ├── tickets/
 │   │   ├── settings/
+│   │   ├── schoolsettings/                # biz / data (memory + postgres) / service
 │   │   └── profile/
 │   ├── server/                            # Kratos HTTP/gRPC servers + auth filter/interceptor
 │   └── shared/                            # apperr, authctx, grpcx, httpx, pagination,
 │                                          # pgxerr, protoconv, repoerr, validate
 ├── migrations/0001_init.sql               # six tables, enum, constraints, indexes
+├── migrations/0002_settings_module.sql    # settings.module + nullable value
+├── migrations/0003_school_settings.sql    # school settings tables + 72 config registry keys
 ├── scripts/seed_dev.sql                   # dev-only fixtures
+├── scripts/seed_settings.sql              # default core school settings keys (NULL values)
 ├── tests/
 │   ├── testutil/                          # JWT signing helper
 │   ├── unit/                              # config, authctx, validate, usecases, repositories
@@ -83,7 +89,14 @@ and enums use protobuf enum names (for example `TICKET_STATUS_OPEN`,
 | Parents | `POST/GET /parents`, `GET/PUT/DELETE /parents/{id}`, `GET /parents/by-user/{user_id}` | `ParentService` |
 | Tickets | `POST/GET /tickets`, `GET/PUT/DELETE /tickets/{id}` | `TicketService` |
 | Settings | `POST/GET /settings`, `GET/PUT/DELETE /settings/{key}` | `SettingService` |
+| School settings | `POST/GET /schools`, `GET /schools/{id}`, `POST/GET /classes`, `GET /classes/{id}`, `GET /classes?school_id=`, `GET/PUT /school-settings/config[/{key}]`, `GET/PUT /school-settings/geofence/{school_id}`, `PUT /school-settings/classes/{class_id}/geofence`, `GET/POST /school-settings/voice-consent/{school_id}`, `GET /school-settings/consent-overview`, `POST /school-settings/consents` | HTTP/JSON only |
 | Profile | `GET/PATCH/PUT /me`, aliases under `/profile/me` | `ProfileService` (`GetMe`, `UpdateProfile`) |
+
+School settings consume JWT `org`/`organization_id` and `schools`/`accessible_schools` claims.
+Create school/class requires `org.school.create`/`school.config.update`; principals
+can update geofence and read consent overview; homeroom teachers can read geofence/
+voice status and set their class geofence. Config keys follow the backend
+`config_registry` definitions and support type coercion/range validation.
 
 List endpoints accept `page` (default 1), `page_size` (default 20, max 100), and
 `search`. Ticket lists also accept `status`, `category`, and `priority`.
@@ -175,7 +188,7 @@ are set: `dopbase run "$DOPBASE_ENV" -- "$@"`. Recommended environment:
 
 ## Database
 
-PostgreSQL database `edulink_platform` with six tables:
+PostgreSQL database `edulink_platform` with core tables plus school settings tables:
 
 - `users` (unique index on `lower(email)`)
 - `staff` (`user_id` unique FK → `users` ON DELETE CASCADE, unique NIP when set)
@@ -183,17 +196,24 @@ PostgreSQL database `edulink_platform` with six tables:
 - `parents` (`user_id` unique FK → `users` ON DELETE CASCADE)
 - `settings` (unique `key`, `value` JSONB, `type` enum)
 - `tickets` (`created_by`/`assigned_to` FK → `users` ON DELETE SET NULL)
+- `school` (`id`, `org_id`, `name`, `code`, geofence point/radius)
+- `class` (`id`, `org_id`, `school_id`, `name`, `room_name`, geofence override, homeroom teacher)
+- `cfg_reg` (config registry seed: 72 keys incl. attendance geofence/voice/QR/check-in)
+- `cfg_ovr` (organization/school config overrides; JSONB values)
+- `consent` (consent records incl. `attendance_voice_policy` and guardian consents)
 
 Deleting a user cascades to its 1:1 relation rows and keeps tickets with null
 references. Apply the schema:
 
 ```bash
-# Compose mounts migrations/0001_init.sql into platform-postgres on a fresh volume
+# Compose mounts migrations/0001..0003 into platform-postgres on a fresh volume
 docker compose --profile platform up -d platform-postgres platform
 
 # Or apply manually to an existing database
 psql "postgres://platform:platform@127.0.0.1:5438/edulink_platform?sslmode=disable" \
-  -f apps/platform/migrations/0001_init.sql
+  -f apps/platform/migrations/0001_init.sql \
+  -f apps/platform/migrations/0002_settings_module.sql \
+  -f apps/platform/migrations/0003_school_settings.sql
 ```
 
 ## Running
@@ -244,5 +264,6 @@ Makefile equivalents: `make test`, `make test-unit`, `make test-feature`,
 
 E2E tests are tagged `//go:build e2e` and read `PLATFORM_E2E_DATABASE_URL`
 (default `postgres://platform:platform@127.0.0.1:5438/edulink_platform?sslmode=disable`).
-They truncate the six tables before each test and verify HTTP + gRPC flows,
-DB persistence, and cascade deletes.
+They truncate core + school settings tables before each test and verify HTTP +
+gRPC flows, school settings/config/consent flows, DB persistence, and cascade
+deletes.

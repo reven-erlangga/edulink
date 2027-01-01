@@ -1,6 +1,7 @@
 package data
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,7 +23,7 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 	return &PostgresRepository{pool: pool}
 }
 
-const settingColumns = `id::text, key, name, description, value, type::text, created_at, updated_at`
+const settingColumns = `id::text, key, module, name, description, value, type::text, created_at, updated_at`
 
 func (r *PostgresRepository) Create(ctx context.Context, setting *biz.Setting) error {
 	description, err := marshalDescription(setting.Description)
@@ -30,10 +31,10 @@ func (r *PostgresRepository) Create(ctx context.Context, setting *biz.Setting) e
 		return fmt.Errorf("marshal setting description: %w", err)
 	}
 	const query = `
-		INSERT INTO settings (id, key, name, description, value, type, created_at, updated_at)
-		VALUES ($1::uuid, $2, $3, $4::jsonb, $5::jsonb, $6::setting_type, $7, $8)`
+		INSERT INTO settings (id, key, module, name, description, value, type, created_at, updated_at)
+		VALUES ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::setting_type, $8, $9)`
 	if _, err := r.pool.Exec(ctx, query,
-		setting.ID, setting.Key, setting.Name, description, string(setting.Value), setting.Type,
+		setting.ID, setting.Key, setting.Module, setting.Name, description, jsonParam(setting.Value), setting.Type,
 		setting.CreatedAt, setting.UpdatedAt,
 	); err != nil {
 		return fmt.Errorf("insert setting: %w", pgxerr.Map(err))
@@ -82,11 +83,11 @@ func (r *PostgresRepository) Update(ctx context.Context, setting *biz.Setting) e
 		return fmt.Errorf("marshal setting description: %w", err)
 	}
 	const query = `
-		UPDATE settings SET name = $2, description = $3::jsonb, value = $4::jsonb,
-			type = $5::setting_type, updated_at = $6
+		UPDATE settings SET module = $2, name = $3, description = $4::jsonb, value = $5::jsonb,
+			type = $6::setting_type, updated_at = $7
 		WHERE key = $1`
 	tag, err := r.pool.Exec(ctx, query,
-		setting.Key, setting.Name, description, string(setting.Value), setting.Type, setting.UpdatedAt,
+		setting.Key, setting.Module, setting.Name, description, jsonParam(setting.Value), setting.Type, setting.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("update setting: %w", pgxerr.Map(err))
@@ -106,6 +107,13 @@ func (r *PostgresRepository) Delete(ctx context.Context, key string) error {
 		return fmt.Errorf("delete setting: %w", repoerr.ErrNotFound)
 	}
 	return nil
+}
+
+func jsonParam(raw json.RawMessage) any {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+	return string(raw)
 }
 
 func marshalDescription(description map[string]string) (string, error) {
@@ -130,7 +138,7 @@ func scanSetting(row scanner) (*biz.Setting, error) {
 		value       []byte
 	)
 	if err := row.Scan(
-		&setting.ID, &setting.Key, &setting.Name, &description, &value, &setting.Type,
+		&setting.ID, &setting.Key, &setting.Module, &setting.Name, &description, &value, &setting.Type,
 		&setting.CreatedAt, &setting.UpdatedAt,
 	); err != nil {
 		return nil, err

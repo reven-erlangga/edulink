@@ -25,6 +25,9 @@ func TestSettingsCreateValidateAndTypes(t *testing.T) {
 	if setting.Key != "platform.name" || setting.Name != "Nama Platform" || setting.Type != "string" {
 		t.Fatalf("setting = %+v", setting)
 	}
+	if setting.Module != "core" {
+		t.Fatalf("default module = %q, want core", setting.Module)
+	}
 	if setting.Description["id"] != "Nama platform" || setting.Description["en"] != "Platform name" {
 		t.Fatalf("description = %+v", setting.Description)
 	}
@@ -61,6 +64,19 @@ func TestSettingsCreateValidateAndTypes(t *testing.T) {
 		Key: "k", Name: "X", Value: json.RawMessage(`"x"`), Type: "date",
 	})
 	requireAppError(t, err, 400, "VALIDATION_FAILED")
+	for _, module := range []string{"Core", "core module", strings.Repeat("a", 51)} {
+		_, err = uc.Create(ctx, biz.CreateInput{
+			Key: "k", Module: module, Name: "X", Value: json.RawMessage(`"x"`), Type: "string",
+		})
+		requireAppError(t, err, 400, "VALIDATION_FAILED")
+	}
+	scoped, err := uc.Create(ctx, biz.CreateInput{
+		Key: "scoped.setting", Module: "  academic ", Name: "Scoped",
+		Value: json.RawMessage(`"x"`), Type: "string",
+	})
+	if err != nil || scoped.Module != "academic" {
+		t.Fatalf("scoped setting = %+v, %v", scoped, err)
+	}
 
 	validCases := []struct {
 		name       string
@@ -157,8 +173,15 @@ func TestSettingsGetListUpdateDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	if updated.Name != "Batas Operator Portal" || string(updated.Value) != "50" {
+	if updated.Name != "Batas Operator Portal" || string(updated.Value) != "50" || updated.Module != "core" {
 		t.Fatalf("updated setting = %+v", updated)
+	}
+	updated, err = uc.Update(ctx, biz.UpdateInput{
+		Key: "portal.max_operators", Module: "billing", Name: "Batas Operator Portal",
+		Value: json.RawMessage(`50`), Type: "int",
+	})
+	if err != nil || updated.Module != "billing" {
+		t.Fatalf("updated module = %+v, %v", updated, err)
 	}
 	_, err = uc.Update(ctx, biz.UpdateInput{
 		Key: "missing.key", Name: "X", Value: json.RawMessage(`1`), Type: "int",

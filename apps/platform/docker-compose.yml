@@ -58,7 +58,10 @@ services:
     volumes:
       - platform-pgdata:/var/lib/postgresql
       - ./migrations/0001_init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
-      - ./scripts/seed_dev.sql:/docker-entrypoint-initdb.d/02_seed_dev.sql:ro
+      - ./migrations/0002_settings_module.sql:/docker-entrypoint-initdb.d/02_settings_module.sql:ro
+      - ./migrations/0003_school_settings.sql:/docker-entrypoint-initdb.d/03_school_settings.sql:ro
+      - ./scripts/seed_dev.sql:/docker-entrypoint-initdb.d/04_seed_dev.sql:ro
+      - ./scripts/seed_settings.sql:/docker-entrypoint-initdb.d/05_seed_settings.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U platform -d edulink_platform"]
       interval: 5s

@@ -83,6 +83,7 @@ func (s *Service) CreateSetting(ctx context.Context, req *platformv1.CreateSetti
 	}
 	setting, err := s.uc.Create(ctx, biz.CreateInput{
 		Key:         req.GetKey(),
+		Module:      req.GetModule(),
 		Name:        req.GetName(),
 		Description: req.GetDescription(),
 		Value:       raw,
@@ -133,6 +134,7 @@ func (s *Service) UpdateSetting(ctx context.Context, req *platformv1.UpdateSetti
 	}
 	setting, err := s.uc.Update(ctx, biz.UpdateInput{
 		Key:         req.GetKey(),
+		Module:      req.GetModule(),
 		Name:        req.GetName(),
 		Description: req.GetDescription(),
 		Value:       raw,
@@ -259,6 +261,7 @@ func toProtoSetting(setting *biz.Setting) *platformv1.Setting {
 	return &platformv1.Setting{
 		Id:          setting.ID,
 		Key:         setting.Key,
+		Module:      setting.Module,
 		Name:        setting.Name,
 		Description: description,
 		Value:       value,

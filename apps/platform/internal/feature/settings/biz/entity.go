@@ -22,6 +22,7 @@ const (
 type Setting struct {
 	ID          string
 	Key         string
+	Module      string
 	Name        string
 	Description map[string]string
 	Value       json.RawMessage

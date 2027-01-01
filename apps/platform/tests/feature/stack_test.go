@@ -28,6 +28,9 @@ import (
 	parentsservice "github.com/edulink/platform/internal/feature/parents/service"
 	profilebiz "github.com/edulink/platform/internal/feature/profile/biz"
 	profileservice "github.com/edulink/platform/internal/feature/profile/service"
+	schoolsettingsbiz "github.com/edulink/platform/internal/feature/schoolsettings/biz"
+	schoolsettingsdata "github.com/edulink/platform/internal/feature/schoolsettings/data"
+	schoolsettingsservice "github.com/edulink/platform/internal/feature/schoolsettings/service"
 	settingsbiz "github.com/edulink/platform/internal/feature/settings/biz"
 	settingsdata "github.com/edulink/platform/internal/feature/settings/data"
 	settingsservice "github.com/edulink/platform/internal/feature/settings/service"
@@ -78,6 +81,7 @@ func newStack(t *testing.T) *stack {
 	parentsRepo := parentsdata.NewMemoryRepository()
 	ticketsRepo := ticketsdata.NewMemoryRepository()
 	settingsRepo := settingsdata.NewMemoryRepository()
+	schoolsRepo := schoolsettingsdata.NewMemoryRepository()
 
 	usersUC := usersbiz.NewUsecase(usersRepo)
 	staffUC := staffbiz.NewUsecase(staffRepo, usersUC)
@@ -85,6 +89,7 @@ func newStack(t *testing.T) *stack {
 	parentsUC := parentsbiz.NewUsecase(parentsRepo, usersUC)
 	ticketsUC := ticketsbiz.NewUsecase(ticketsRepo, usersUC)
 	settingsUC := settingsbiz.NewUsecase(settingsRepo)
+	schoolSettingsUC := schoolsettingsbiz.NewUsecase(schoolsRepo)
 	profileUC := profilebiz.NewUsecase(usersUC, staffUC, studentsUC, parentsUC)
 
 	usersSvc := usersservice.New(usersUC, logger)
@@ -93,6 +98,7 @@ func newStack(t *testing.T) *stack {
 	parentsSvc := parentsservice.New(parentsUC, logger)
 	ticketsSvc := ticketsservice.New(ticketsUC, logger)
 	settingsSvc := settingsservice.New(settingsUC, logger)
+	schoolSettingsSvc := schoolsettingsservice.New(schoolSettingsUC, logger)
 	profileSvc := profileservice.New(profileUC, logger)
 
 	registerHTTP := func(r *khttp.Router) {
@@ -102,6 +108,7 @@ func newStack(t *testing.T) *stack {
 		parentsSvc.RegisterHTTP(r)
 		ticketsSvc.RegisterHTTP(r)
 		settingsSvc.RegisterHTTP(r)
+		schoolSettingsSvc.RegisterHTTP(r)
 		profileSvc.RegisterHTTP(r)
 	}
 	registerGRPC := func(s *kgrpc.Server) {
