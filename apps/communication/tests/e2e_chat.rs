@@ -6,6 +6,9 @@
 //! Environment overrides:
 //!   COMM_E2E_MONGO_URI (default mongodb://comm:comm@127.0.0.1:27019/?authSource=admin)
 //!   COMM_E2E_MONGO_DB  (default edulink_communication_e2e)
+//!   COMM_E2E_MEILI_URL (default http://127.0.0.1:7700)
+//!   COMM_E2E_MEILI_KEY (default dev-only-meili-master-key-change-me)
+//!   COMM_E2E_MEILI_INDEX (default edulink_communication_e2e)
 //!
 //! Without `COMM_E2E=1` the test skips so `cargo test` stays hermetic.
 
@@ -37,6 +40,10 @@ fn e2e_config(port: u16, uri: &str, db: &str) -> Config {
     cfg.mongo.uri = uri.to_string();
     cfg.mongo.db = db.to_string();
     cfg.auth.jwt_secret = common::SECRET.into();
+    cfg.search.meili_url = env_or("COMM_E2E_MEILI_URL", "http://127.0.0.1:7700");
+    cfg.search.meili_key = env_or("COMM_E2E_MEILI_KEY", "dev-only-meili-master-key-change-me");
+    cfg.search.meili_index = env_or("COMM_E2E_MEILI_INDEX", "edulink_communication_e2e");
+    cfg.search.timeout_secs = 3;
     cfg
 }
 
@@ -105,6 +112,33 @@ async fn e2e_chat_through_real_rocket_and_mongodb() {
         .expect("connect mongo for e2e setup");
     let db = admin.database(&db_name);
     let _ = db.drop().await;
+
+    // Reset the Meilisearch index used by this E2E run.
+    let meili_url = env_or("COMM_E2E_MEILI_URL", "http://127.0.0.1:7700");
+    let meili_key = env_or("COMM_E2E_MEILI_KEY", "dev-only-meili-master-key-change-me");
+    let meili_index = env_or("COMM_E2E_MEILI_INDEX", "edulink_communication_e2e");
+    let setup_http = reqwest::Client::new();
+    for _ in 0..100 {
+        if let Ok(resp) = setup_http
+            .get(format!("{}/health", meili_url.trim_end_matches('/')))
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let _ = setup_http
+        .delete(format!(
+            "{}/indexes/{}",
+            meili_url.trim_end_matches('/'),
+            meili_index
+        ))
+        .bearer_auth(&meili_key)
+        .send()
+        .await;
 
     let (asset_grpc_url, asset_state, asset_stub) = common::start_asset_stub().await;
 
@@ -316,6 +350,52 @@ async fn e2e_chat_through_real_rocket_and_mongodb() {
     .await;
     assert_eq!(status, 201, "body = {msg3}");
 
+    // Global search via real Meilisearch: member sees the message, other org does not.
+    let (status, found) = call(
+        &http,
+        &base,
+        Method::GET,
+        "/api/v1/search?q=halo%20dari%20e2e",
+        Some(&alice),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "body = {found}");
+    let items = found["items"].as_array().unwrap();
+    assert!(
+        items.iter().any(|h| h["id"] == msg1_id.as_str()
+            && h["kind"] == "message"
+            && h["title"] == "Alice"
+            && h["body"] == "halo dari e2e"),
+        "search results = {items:?}"
+    );
+    let (status, bob_found) = call(
+        &http,
+        &base,
+        Method::GET,
+        "/api/v1/search?q=halo%20dari%20e2e",
+        Some(&bob),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "body = {bob_found}");
+    assert!(bob_found["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|h| h["id"] == msg1_id.as_str()));
+    let (status, outsider_found) = call(
+        &http,
+        &base,
+        Method::GET,
+        "/api/v1/search?q=halo%20dari%20e2e",
+        Some(&outsider),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "body = {outsider_found}");
+    assert_eq!(outsider_found["items"], json!([]));
+
     let (_, alice_rooms) = call(
         &http,
         &base,
@@ -383,6 +463,18 @@ async fn e2e_chat_through_real_rocket_and_mongodb() {
         deleted_doc.contains_key("del"),
         "soft delete marker missing"
     );
+
+    let (status, deleted_search) = call(
+        &http,
+        &base,
+        Method::GET,
+        "/api/v1/search?q=balasan",
+        Some(&bob),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "body = {deleted_search}");
+    assert_eq!(deleted_search["items"], json!([]));
 
     // Group room: create, add, remove, leave; Mongo membership updates.
     let (status, group) = call(
@@ -493,6 +585,38 @@ async fn e2e_chat_through_real_rocket_and_mongodb() {
     );
     assert_eq!(att_doc.get_i64("size").unwrap(), 23);
 
+    // Group room title and message are searchable for members.
+    let (status, group_search) = call(
+        &http,
+        &base,
+        Method::GET,
+        "/api/v1/search?q=Grup%20E2E",
+        Some(&dave),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "body = {group_search}");
+    assert!(group_search["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|h| h["kind"] == "room" && h["id"] == group_id.as_str()));
+    let (status, att_search) = call(
+        &http,
+        &base,
+        Method::GET,
+        "/api/v1/search?q=lampiran",
+        Some(&carol),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "body = {att_search}");
+    assert!(att_search["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|h| h["id"] == group_msg_id));
+
     let (status, removed) = call(
         &http,
         &base,
@@ -513,6 +637,18 @@ async fn e2e_chat_through_real_rocket_and_mongodb() {
     )
     .await;
     assert_eq!(status, 403, "body = {body}");
+
+    let (status, removed_search) = call(
+        &http,
+        &base,
+        Method::GET,
+        "/api/v1/search?q=Grup%20E2E",
+        Some(&carol),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "body = {removed_search}");
+    assert_eq!(removed_search["items"], json!([]));
 
     // Owner leaves; Bob becomes owner (persisted).
     let (status, _) = call(

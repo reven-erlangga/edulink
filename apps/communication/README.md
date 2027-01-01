@@ -3,7 +3,8 @@
 Rust + **Rocket** staff/student/parent chat service backed by **MongoDB**.
 Registered users in the same organization can chat 1:1 or in groups: rooms,
 membership, messages, file attachments, read markers, unread counts, and soft
-deletion.
+deletion. Global search indexes rooms and messages into **Meilisearch** with
+organization and room-membership filtering.
 
 The service is feature-driven and owns its own MongoDB database
 (`edulink_communication`). Chat attachments are uploaded to and resolved from
@@ -18,6 +19,7 @@ remain owned by the asset service.
 | Language | Rust (edition 2021) |
 | Web framework | Rocket 0.5 (JSON API) |
 | Database | MongoDB 7 via `mongodb` driver (NoSQL documents) |
+| Search | Meilisearch (`COMM_MEILI_URL`, `COMM_MEILI_KEY`, `COMM_MEILI_INDEX`) |
 | Auth | Shared HS256 JWT (`sub`, `org_id`, `name`, `role`/`roles`, `picture`) |
 | Asset integration | gRPC/protobuf client generated from `api/proto/asset/v1/asset.proto` (tonic) |
 | Secrets | DopBase (`communication/development`) |
@@ -36,6 +38,7 @@ apps/communication/
 │   ├── config.rs, error.rs, auth.rs   # config, JSON errors, JWT verifier/guard
 │   ├── proto.rs                       # generated edulink.asset.v1 gRPC code
 │   ├── integration/asset.rs           # AssetGateway port + gRPC/memory adapters
+│   ├── features/search/               # SearchGateway + Meilisearch/memory adapters
 │   └── features/chat/
 │       ├── api.rs                     # Rocket routes and DTOs
 │       ├── domain/
@@ -94,6 +97,7 @@ JWT verification uses `COMM_JWT_SECRET`, `COMM_JWT_ISSUER`, optional
 | `POST` | `/api/v1/rooms/<id>/messages` | Send message (`{"text":"...", "attachments":[...]}`); attachment `{"code":"AST-..."}` is resolved via Asset gRPC `GetAsset`; 201 |
 | `POST` | `/api/v1/rooms/<id>/read` | Mark room read for caller |
 | `DELETE` | `/api/v1/messages/<id>` | Soft-delete caller's message (group owner may moderate group messages) |
+| `GET` | `/api/v1/search?q=<term>&limit=20` | Global search over caller's rooms/messages via Meilisearch; tenant + membership filtered, deleted messages excluded |
 
 Message text may be empty when at least one attachment is present. The normal
 chat attachment flow is:
@@ -183,6 +187,12 @@ them (prefix `COMM_`):
 | `COMM_ASSET_GRPC_URL` | `http://127.0.0.1:9103` | Asset gRPC endpoint; compose uses `http://asset:9103`, empty disables asset calls |
 | `COMM_ASSET_BASE_URL` | `http://localhost:8103` | Public asset base URL used to build attachment download URLs |
 | `COMM_ASSET_TIMEOUT_SECS` | `5` | Asset gRPC request timeout |
+| `COMM_MEILI_URL` | `http://127.0.0.1:7700` | Meilisearch base URL; empty disables search indexing |
+| `COMM_MEILI_KEY` | empty | Meilisearch API/master key (store in DopBase) |
+| `COMM_MEILI_INDEX` | `edulink_communication` | Meilisearch index name |
+| `COMM_MEILI_TIMEOUT_SECS` | `3` | Search backend request timeout |
+| `COMM_SEARCH_PAGE_DEFAULT` | `20` | Default search page size |
+| `COMM_SEARCH_PAGE_MAX` | `50` | Maximum search page size |
 | `COMM_MAX_TEXT_LEN` | `2000` | Max message text characters |
 | `COMM_MAX_ATTACHMENTS` | `5` | Max attachments per message |
 | `COMM_MAX_ATTACHMENT_BYTES` | `5242880` | Attachment size clamp (5 MB) |
@@ -196,14 +206,14 @@ them (prefix `COMM_`):
 
 The container entrypoint loads secrets when `DOPBASE_ENV` and `DOPBASE_TOKEN`
 are set: `dopbase run "$DOPBASE_ENV" -- "$@"`. Recommended environment:
-`communication/development`, storing `COMM_JWT_SECRET` and optionally
-`COMM_MONGO_URI`.
+`communication/development`, storing `COMM_JWT_SECRET`, `COMM_MEILI_KEY` and
+optionally `COMM_MONGO_URI`.
 
 ## Running
 
 ```bash
-# Compose: communication + MongoDB 7 (:27019) + dopbase
-COMPOSE_PROFILES=communication docker compose up -d communication-mongo communication
+# Compose: communication + MongoDB 7 (:27019) + Meilisearch (:7700) + dopbase
+COMPOSE_PROFILES=communication docker compose up -d communication-mongo communication-meili communication
 
 # Local binary (MongoDB required)
 cd apps/communication
@@ -226,13 +236,19 @@ cargo test --lib
 # Feature tests (Rocket local client, full chat flows)
 cargo test --test feature_chat --test feature_asset_grpc
 
-# E2E tests (real Rocket + real MongoDB + protobuf/gRPC asset stub)
+# E2E tests (real Rocket + real MongoDB + real Meilisearch + protobuf/gRPC asset stub)
 docker run -d --name edulink-communication-mongo -p 127.0.0.1:27019:27017 \
   -e MONGO_INITDB_ROOT_USERNAME=comm -e MONGO_INITDB_ROOT_PASSWORD=comm mongo:7
+docker run -d --name edulink-communication-meili -p 127.0.0.1:7700:7700 \
+  -e MEILI_ENV=development -e MEILI_MASTER_KEY=dev-only-meili-master-key-change-me \
+  getmeili/meilisearch:v1.60.2
 COMM_E2E=1 cargo test --test e2e_chat -- --nocapture
 ```
 
 Without `COMM_E2E=1` the E2E test skips so `cargo test` stays hermetic.
-`COMM_E2E_MONGO_URI` (default `mongodb://comm:comm@127.0.0.1:27019/?authSource=admin`)
-and `COMM_E2E_MONGO_DB` (default `edulink_communication_e2e`) override the E2E
-target.
+`COMM_E2E_MONGO_URI` (default `mongodb://comm:comm@127.0.0.1:27019/?authSource=admin`),
+`COMM_E2E_MONGO_DB` (default `edulink_communication_e2e`),
+`COMM_E2E_MEILI_URL` (default `http://127.0.0.1:7700`),
+`COMM_E2E_MEILI_KEY` (default `dev-only-meili-master-key-change-me`) and
+`COMM_E2E_MEILI_INDEX` (default `edulink_communication_e2e`) override the E2E
+targets.

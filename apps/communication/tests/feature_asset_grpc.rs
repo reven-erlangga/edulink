@@ -9,6 +9,7 @@ use std::sync::Arc;
 use communication::build_rocket;
 use communication::config::Config;
 use communication::features::chat::infrastructure::memory_repository::MemoryChatRepository;
+use communication::features::search::MemorySearchGateway;
 use communication::integration::asset::GrpcAssetGateway;
 use communication::ChatDeps;
 use rocket::http::{ContentType, Header, Status};
@@ -35,6 +36,7 @@ async fn uploads_and_resolves_attachments_over_protobuf_grpc() {
         ChatDeps {
             repository: Arc::new(MemoryChatRepository::new()),
             asset: gateway,
+            search: Arc::new(MemorySearchGateway::new()),
         },
     )
     .unwrap();

@@ -8,12 +8,13 @@ use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
 use crate::auth::AuthUser;
-use crate::config::ChatConfig;
+use crate::config::{ChatConfig, SearchConfig};
 use crate::error::AppError;
 use crate::features::chat::domain::entity::{
     direct_key, Attachment, Member, Message, ReadState, Room, RoomType,
 };
 use crate::features::chat::domain::repository::ChatRepository;
+use crate::features::search::{SearchDoc, SearchError, SearchGateway, SearchHit};
 use crate::integration::asset::{AssetError, AssetGateway, AssetInfo};
 
 /// Monotonic millisecond clock. MongoDB timestamps store milliseconds, so
@@ -123,7 +124,10 @@ pub struct MemberInput {
 pub struct ChatService {
     repo: Arc<dyn ChatRepository>,
     asset: Arc<dyn AssetGateway>,
+    search: Arc<dyn SearchGateway>,
     policy: ChatPolicy,
+    search_default: usize,
+    search_max: usize,
     clock: Clock,
 }
 
@@ -131,12 +135,17 @@ impl ChatService {
     pub fn new(
         repo: Arc<dyn ChatRepository>,
         asset: Arc<dyn AssetGateway>,
+        search: Arc<dyn SearchGateway>,
         cfg: &ChatConfig,
+        search_cfg: &SearchConfig,
     ) -> Self {
         Self {
             repo,
             asset,
+            search,
             policy: ChatPolicy::from(cfg),
+            search_default: search_cfg.page_default,
+            search_max: search_cfg.page_max,
             clock: Clock::system(),
         }
     }
@@ -193,7 +202,10 @@ impl ChatService {
             last: None,
         };
         match self.repo.insert_room(&room).await {
-            Ok(()) => Ok((self.room_view(room, &auth.user_id).await?, true)),
+            Ok(()) => {
+                self.index_room(&room).await;
+                Ok((self.room_view(room, &auth.user_id).await?, true))
+            }
             Err(crate::features::chat::domain::repository::RepositoryError::Conflict) => {
                 // Concurrent create: another request inserted the direct room.
                 let existing = self
@@ -275,6 +287,7 @@ impl ChatService {
             last: None,
         };
         self.repo.insert_room(&room).await?;
+        self.index_room(&room).await;
         self.room_view(room, &auth.user_id).await
     }
 
@@ -353,6 +366,7 @@ impl ChatService {
         }
         room.upd = now;
         self.repo.update_room(&room).await?;
+        self.reindex_room(&room).await;
         self.room_view(room, &auth.user_id).await
     }
 
@@ -385,6 +399,7 @@ impl ChatService {
         if room.mem.is_empty() {
             self.repo.delete_room(&auth.org_id, &room.id).await?;
             self.repo.purge_room_data(&auth.org_id, &room.id).await?;
+            self.delete_room_from_search(&auth.org_id, &room.id).await;
             return Ok(());
         }
         if room.by == target_id {
@@ -392,6 +407,7 @@ impl ChatService {
         }
         room.upd = self.clock.next();
         self.repo.update_room(&room).await?;
+        self.reindex_room(&room).await;
         Ok(())
     }
 
@@ -477,6 +493,7 @@ impl ChatService {
         room.last = Some(message.to_last());
         room.upd = now;
         self.repo.update_room(&room).await?;
+        self.index_message(&message, &room).await;
         Ok(message)
     }
 
@@ -550,6 +567,9 @@ impl ChatService {
         self.repo
             .soft_delete_message(&auth.org_id, &msg.id, now)
             .await?;
+        if let Err(err) = self.search.delete_doc(&msg.id).await {
+            tracing::warn!(error = %err, message_id = %msg.id, "failed to remove message from search index");
+        }
         if room.last.as_ref().map(|l| l.id.as_str()) == Some(msg.id.as_str()) {
             let mut room = room;
             room.last = self
@@ -575,6 +595,118 @@ impl ChatService {
         };
         self.repo.mark_read(&state).await?;
         Ok(())
+    }
+
+    /// Global search over rooms and messages, always scoped to the caller's
+    /// organization and room membership. Results are verified against the
+    /// repository so stale or cross-tenant index entries are never returned.
+    pub async fn search(
+        &self,
+        auth: &AuthUser,
+        query: &str,
+        limit: Option<usize>,
+    ) -> Result<Vec<SearchHit>, AppError> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Err(AppError::validation("kata pencarian wajib diisi"));
+        }
+        if query.chars().count() < 2 {
+            return Ok(Vec::new());
+        }
+        if query.chars().count() > 120 {
+            return Err(AppError::validation("kata pencarian maksimal 120 karakter"));
+        }
+        let cap = self.search_max.max(1);
+        let limit = limit.unwrap_or(self.search_default).clamp(1, cap);
+        let hits = self
+            .search
+            .search(&auth.org_id, &auth.user_id, query, limit)
+            .await
+            .map_err(map_search_error)?;
+        let mut out = Vec::with_capacity(hits.len());
+        for mut hit in hits {
+            if hit.kind == "room" {
+                let Some(room) = self.repo.find_room(&auth.org_id, &hit.room).await? else {
+                    continue;
+                };
+                if !room.has_member(&auth.user_id) {
+                    continue;
+                }
+                hit.title = if room.room_type == RoomType::Group {
+                    room.name.clone()
+                } else {
+                    room.other_member(&auth.user_id)
+                        .map(|m| m.name.clone())
+                        .filter(|n| !n.trim().is_empty())
+                        .unwrap_or_else(|| "Chat".to_string())
+                };
+                hit.body = room_preview(&room);
+            } else if hit.kind == "message" {
+                let Some(room) = self.repo.find_room(&auth.org_id, &hit.room).await? else {
+                    continue;
+                };
+                if !room.has_member(&auth.user_id) {
+                    continue;
+                }
+                let Some(message) = self.repo.find_message(&auth.org_id, &hit.id).await? else {
+                    continue;
+                };
+                if message.del.is_some() || message.room != hit.room {
+                    continue;
+                }
+                hit.title = message.name.clone();
+                hit.body = message.preview_text();
+                hit.sender_id = Some(message.by.clone());
+                hit.sender_name = Some(message.name.clone());
+                hit.at = message.at;
+            } else {
+                continue;
+            }
+            out.push(hit);
+            if out.len() >= limit {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    async fn index_room(&self, room: &Room) {
+        if let Err(err) = self.search.upsert_docs(&[room_search_doc(room)]).await {
+            tracing::warn!(error = %err, room_id = %room.id, "failed to index room for search");
+        }
+    }
+
+    async fn index_message(&self, message: &Message, room: &Room) {
+        if let Err(err) = self
+            .search
+            .upsert_docs(&[message_search_doc(message, room)])
+            .await
+        {
+            tracing::warn!(error = %err, message_id = %message.id, "failed to index message for search");
+        }
+    }
+
+    async fn reindex_room(&self, room: &Room) {
+        let mut docs = vec![room_search_doc(room)];
+        match self.repo.all_messages(&room.org, &room.id).await {
+            Ok(messages) => {
+                for message in &messages {
+                    docs.push(message_search_doc(message, room));
+                }
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, room_id = %room.id, "failed to load room messages for reindex");
+            }
+        }
+        if let Err(err) = self.search.upsert_docs(&docs).await {
+            tracing::warn!(error = %err, room_id = %room.id, "failed to reindex room for search");
+        }
+    }
+
+    async fn delete_room_from_search(&self, org: &str, room_id: &str) {
+        if let Err(err) = self.search.delete_room(org, room_id).await {
+            tracing::warn!(error = %err, room_id = %room_id, "failed to remove room from search index");
+        }
     }
 
     async fn room_for_member(&self, auth: &AuthUser, room_id: &str) -> Result<Room, AppError> {
@@ -709,6 +841,65 @@ impl ChatService {
     }
 }
 
+fn map_search_error(err: SearchError) -> AppError {
+    tracing::warn!(error = %err, "search backend request failed");
+    AppError::unavailable("layanan pencarian tidak tersedia")
+}
+
+fn room_search_doc(room: &Room) -> SearchDoc {
+    let member_names = room
+        .mem
+        .iter()
+        .map(|m| m.name.clone())
+        .filter(|n| !n.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let title = if room.room_type == RoomType::Group {
+        room.name.clone()
+    } else {
+        member_names.clone()
+    };
+    SearchDoc {
+        id: room.id.clone(),
+        org: room.org.clone(),
+        kind: "room".to_string(),
+        room: room.id.clone(),
+        title,
+        body: member_names,
+        members: room.mem.iter().map(|m| m.id.clone()).collect(),
+        sender_id: None,
+        sender_name: None,
+        at: room.at,
+    }
+}
+
+fn message_search_doc(message: &Message, room: &Room) -> SearchDoc {
+    SearchDoc {
+        id: message.id.clone(),
+        org: message.org.clone(),
+        kind: "message".to_string(),
+        room: message.room.clone(),
+        title: message.name.clone(),
+        body: message.preview_text(),
+        members: room.mem.iter().map(|m| m.id.clone()).collect(),
+        sender_id: Some(message.by.clone()),
+        sender_name: Some(message.name.clone()),
+        at: message.at,
+    }
+}
+
+fn room_preview(room: &Room) -> String {
+    if room.room_type == RoomType::Group {
+        return room.name.clone();
+    }
+    room.mem
+        .iter()
+        .map(|m| m.name.clone())
+        .filter(|n| !n.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn map_asset_error(err: AssetError) -> AppError {
     match err {
         AssetError::NotFound(_) => AppError::validation("lampiran tidak ditemukan"),
@@ -769,11 +960,14 @@ mod tests {
     fn harness() -> (ChatService, Arc<MemoryChatRepository>) {
         let cfg = Config::default();
         let repo = Arc::new(MemoryChatRepository::new());
+        let search = Arc::new(crate::features::search::MemorySearchGateway::new());
         let clock = Clock::fixed(Utc.with_ymd_and_hms(2027, 1, 1, 8, 0, 0).unwrap());
         let service = ChatService::new(
             repo.clone(),
             Arc::new(MemoryAssetGateway::new("http://asset.test")),
+            search,
             &cfg.chat,
+            &cfg.search,
         )
         .with_clock(clock);
         (service, repo)
@@ -1139,10 +1333,13 @@ mod tests {
         chat.max_rooms = 1;
         chat.page_max = 5;
         let repo = Arc::new(MemoryChatRepository::new());
+        let search = Arc::new(crate::features::search::MemorySearchGateway::new());
         let svc = ChatService::new(
             repo,
             Arc::new(MemoryAssetGateway::new("http://asset.test")),
+            search,
             &chat,
+            &cfg.search,
         );
         let (alice, bob, carol, _) = ids();
         let org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string();
@@ -1164,7 +1361,9 @@ mod tests {
         let repo = Arc::new(MemoryChatRepository::new());
         let asset = Arc::new(MemoryAssetGateway::new("http://asset.test"));
         let clock = Clock::fixed(Utc.with_ymd_and_hms(2027, 1, 1, 8, 0, 0).unwrap());
-        let svc = ChatService::new(repo, asset.clone(), &cfg.chat).with_clock(clock);
+        let search = Arc::new(crate::features::search::MemorySearchGateway::new());
+        let svc =
+            ChatService::new(repo, asset.clone(), search, &cfg.chat, &cfg.search).with_clock(clock);
         let (alice, bob, carol, _) = ids();
         let org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string();
         let a = user(&alice, "Alice", &org);
@@ -1259,7 +1458,9 @@ mod tests {
         let svc = ChatService::new(
             repo.clone(),
             Arc::new(UnavailableAssetGateway::new("asset down")),
+            Arc::new(crate::features::search::MemorySearchGateway::new()),
             &cfg.chat,
+            &cfg.search,
         );
         let (alice, bob, _, _) = ids();
         let org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string();
@@ -1278,7 +1479,9 @@ mod tests {
         let svc2 = ChatService::new(
             repo,
             Arc::new(MemoryAssetGateway::new("http://asset.test")),
+            Arc::new(crate::features::search::MemorySearchGateway::new()),
             &chat,
+            &cfg.search,
         );
         let err = svc2
             .upload_attachment(

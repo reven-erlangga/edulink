@@ -484,6 +484,21 @@ impl ChatRepository for MongoChatRepository {
             .next())
     }
 
+    async fn all_messages(
+        &self,
+        org: &str,
+        room_id: &str,
+    ) -> Result<Vec<Message>, RepositoryError> {
+        let cursor = self
+            .msgs
+            .find(doc! { "org": org, "room": room_id, "del": null })
+            .sort(doc! { "at": 1, "_id": 1 })
+            .await
+            .map_err(backend)?;
+        let docs: Vec<MessageDoc> = cursor.try_collect().await.map_err(backend)?;
+        Ok(docs.into_iter().map(message_from_doc).collect())
+    }
+
     async fn soft_delete_message(
         &self,
         org: &str,

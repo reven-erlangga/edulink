@@ -31,6 +31,11 @@ prost = "0.14"
 tonic-prost-build = "0.14"
 protoc-bin-vendored = "3"
 
+[dependencies.reqwest]
+version = "0.12"
+default-features = false
+features = ["json", "rustls-tls"]
+
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
 tokio-stream = { version = "0.1", features = ["net"] }

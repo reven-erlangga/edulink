@@ -32,12 +32,18 @@ services:
       COMM_ASSET_GRPC_URL: "${COMM_ASSET_GRPC_URL:-http://asset:9103}"
       COMM_ASSET_BASE_URL: "${COMM_ASSET_BASE_URL:-http://localhost:8103}"
       COMM_ASSET_TIMEOUT_SECS: "${COMM_ASSET_TIMEOUT_SECS:-5}"
+      COMM_MEILI_URL: "http://communication-meili:7700"
+      COMM_MEILI_KEY: "${COMM_MEILI_KEY:-dev-only-meili-master-key-change-me}"
+      COMM_MEILI_INDEX: "${COMM_MEILI_INDEX:-edulink_communication}"
+      COMM_MEILI_TIMEOUT_SECS: "${COMM_MEILI_TIMEOUT_SECS:-3}"
       DOPBASE_SERVER: http://dopbase.local:8840
       DOPBASE_ENV: communication/development
       DOPBASE_TOKEN: "${DOPBASE_COMMUNICATION_TOKEN:-${DOPBASE_AUTH_TOKEN:-}}"
     depends_on:
       communication-mongo:
         condition: service_healthy
+      communication-meili:
+        condition: service_started
       dopbase:
         condition: service_healthy
     mem_reservation: 64M
@@ -70,5 +76,26 @@ services:
         limits:       { cpus: "0.50", memory: 512M }
         reservations: { cpus: "0.05", memory: 128M }
 
+  communication-meili:
+    image: getmeili/meilisearch:v1.60.2
+    container_name: edulink-communication-meili
+    profiles: ["communication"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      MEILI_ENV: development
+      MEILI_MASTER_KEY: "${COMM_MEILI_KEY:-dev-only-meili-master-key-change-me}"
+      MEILI_NO_ANALYTICS: "true"
+    ports:
+      - "127.0.0.1:7700:7700"
+    volumes:
+      - communication-meili:/meili_data
+    mem_reservation: 128M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 512M }
+        reservations: { cpus: "0.05", memory: 128M }
+
 volumes:
   communication-mongo:
+  communication-meili:

@@ -168,6 +168,22 @@ impl ChatRepository for MemoryChatRepository {
             .next())
     }
 
+    async fn all_messages(
+        &self,
+        org: &str,
+        room_id: &str,
+    ) -> Result<Vec<Message>, RepositoryError> {
+        let guard = self.state.read().unwrap();
+        let mut rows: Vec<Message> = guard
+            .messages
+            .values()
+            .filter(|m| m.org == org && m.room == room_id && m.del.is_none())
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
+        Ok(rows)
+    }
+
     async fn soft_delete_message(
         &self,
         org: &str,

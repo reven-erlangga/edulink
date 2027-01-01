@@ -8,6 +8,7 @@ use std::sync::Arc;
 use communication::build_rocket;
 use communication::config::Config;
 use communication::features::chat::infrastructure::memory_repository::MemoryChatRepository;
+use communication::features::search::MemorySearchGateway;
 use communication::integration::asset::MemoryAssetGateway;
 use communication::ChatDeps;
 use rocket::http::{ContentType, Header, Status};
@@ -29,6 +30,7 @@ async fn test_client() -> (Client, Arc<MemoryChatRepository>) {
         ChatDeps {
             repository: repo.clone(),
             asset: Arc::new(MemoryAssetGateway::new("http://asset.test")),
+            search: Arc::new(MemorySearchGateway::new()),
         },
     )
     .unwrap();
@@ -635,4 +637,115 @@ async fn uploads_attachment_through_asset_gateway_and_sends_by_code() {
     )
     .await;
     assert_error(status, &body, Status::BadRequest, "VALIDATION_FAILED");
+}
+
+#[tokio::test]
+async fn global_search_is_scoped_by_org_and_membership() {
+    let (client, _) = test_client().await;
+    let alice = common::alice();
+    let bob = common::bob();
+    let carol = common::carol();
+    let outsider = common::outsider();
+
+    // Direct room + messages.
+    let (status, room) = post(
+        &client,
+        "/api/v1/rooms/direct",
+        &alice,
+        json!({ "user_id": common::BOB }),
+    )
+    .await;
+    assert_eq!(status, Status::Created, "body = {room}");
+    let room_id = room["id"].as_str().unwrap().to_string();
+    let (status, msg) = post(
+        &client,
+        &format!("/api/v1/rooms/{room_id}/messages"),
+        &alice,
+        json!({ "text": "halo zebraunik dari alice" }),
+    )
+    .await;
+    assert_eq!(status, Status::Created, "body = {msg}");
+    let msg_id = msg["id"].as_str().unwrap().to_string();
+
+    // Both members find the message; non-member same org and other org do not.
+    for (token, who) in [(&alice, "alice"), (&bob, "bob")] {
+        let (status, body) = get(&client, "/api/v1/search?q=zebraunik", token).await;
+        assert_eq!(status, Status::Ok, "{who} body = {body}");
+        let items = body["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1, "{who} items = {items:?}");
+        assert_eq!(items[0]["id"], msg_id);
+        assert_eq!(items[0]["kind"], "message");
+        assert_eq!(items[0]["room_id"], room_id);
+        assert_eq!(items[0]["title"], "Alice");
+        assert_eq!(items[0]["body"], "halo zebraunik dari alice");
+        assert_eq!(items[0]["sender_id"], common::ALICE);
+    }
+    let (status, body) = get(&client, "/api/v1/search?q=zebraunik", &carol).await;
+    assert_eq!(status, Status::Ok);
+    assert_eq!(body["items"], json!([]));
+    let (status, body) = get(&client, "/api/v1/search?q=zebraunik", &outsider).await;
+    assert_eq!(status, Status::Ok);
+    assert_eq!(body["items"], json!([]));
+
+    // Group room searchable by name once created; added members can search
+    // messages sent before they joined (reindex on membership change).
+    let (status, group) = post(
+        &client,
+        "/api/v1/rooms",
+        &alice,
+        json!({ "name": "Grup Kelinci", "member_ids": [common::BOB] }),
+    )
+    .await;
+    assert_eq!(status, Status::Created, "body = {group}");
+    let group_id = group["id"].as_str().unwrap().to_string();
+    let (status, gmsg) = post(
+        &client,
+        &format!("/api/v1/rooms/{group_id}/messages"),
+        &alice,
+        json!({ "text": "rahasia kelinci" }),
+    )
+    .await;
+    assert_eq!(status, Status::Created, "body = {gmsg}");
+    let (status, rooms) = get(&client, "/api/v1/search?q=kelinci", &alice).await;
+    assert_eq!(status, Status::Ok);
+    assert!(rooms["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|h| h["kind"] == "room"
+            && h["id"] == group_id.as_str()
+            && h["title"] == "Grup Kelinci"));
+    let (_, carol_before) = get(&client, "/api/v1/search?q=kelinci", &carol).await;
+    assert_eq!(carol_before["items"], json!([]));
+
+    let (status, _) = post(
+        &client,
+        &format!("/api/v1/rooms/{group_id}/members"),
+        &alice,
+        json!({ "member_ids": [common::CAROL] }),
+    )
+    .await;
+    assert_eq!(status, Status::Ok);
+    let (status, carol_after) = get(&client, "/api/v1/search?q=kelinci", &carol).await;
+    assert_eq!(status, Status::Ok);
+    assert_eq!(carol_after["items"].as_array().unwrap().len(), 2);
+
+    // Deleted message disappears from search.
+    let (status, _) = delete(&client, &format!("/api/v1/messages/{msg_id}"), &alice).await;
+    assert_eq!(status, Status::Ok);
+    let (status, after_delete) = get(&client, "/api/v1/search?q=zebraunik", &alice).await;
+    assert_eq!(status, Status::Ok);
+    assert_eq!(after_delete["items"], json!([]));
+
+    // Query validation and limits.
+    let (status, body) = get(&client, "/api/v1/search?q=", &alice).await;
+    assert_error(status, &body, Status::BadRequest, "VALIDATION_FAILED");
+    let (status, body) = get(&client, "/api/v1/search?q=a", &alice).await;
+    assert_eq!(status, Status::Ok);
+    assert_eq!(body["items"], json!([]));
+    let (status, body) = get(&client, "/api/v1/search?q=kelinci&limit=abc", &alice).await;
+    assert_error(status, &body, Status::BadRequest, "VALIDATION_FAILED");
+    let (status, body) = get(&client, "/api/v1/search?q=kelinci&limit=1", &alice).await;
+    assert_eq!(status, Status::Ok);
+    assert_eq!(body["items"].as_array().unwrap().len(), 1);
 }

@@ -14,6 +14,7 @@ pub struct Config {
     pub mongo: MongoConfig,
     pub auth: AuthConfig,
     pub asset: AssetConfig,
+    pub search: SearchConfig,
     pub chat: ChatConfig,
 }
 
@@ -39,6 +40,14 @@ impl Default for Config {
                 grpc_url: "http://127.0.0.1:9103".to_string(),
                 base_url: "http://localhost:8103".to_string(),
                 timeout_secs: 5,
+            },
+            search: SearchConfig {
+                meili_url: "http://127.0.0.1:7700".to_string(),
+                meili_key: String::new(),
+                meili_index: "edulink_communication".to_string(),
+                timeout_secs: 3,
+                page_default: 20,
+                page_max: 50,
             },
             chat: ChatConfig {
                 max_text_len: 2000,
@@ -81,6 +90,17 @@ pub struct AssetConfig {
     pub grpc_url: String,
     pub base_url: String,
     pub timeout_secs: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SearchConfig {
+    /// Meilisearch base URL. Empty disables the global search backend.
+    pub meili_url: String,
+    pub meili_key: String,
+    pub meili_index: String,
+    pub timeout_secs: u64,
+    pub page_default: usize,
+    pub page_max: usize,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -154,6 +174,30 @@ impl Config {
                 .parse()
                 .context("COMM_ASSET_TIMEOUT_SECS must be an integer")?;
         }
+        if let Some(v) = env_value("COMM_MEILI_URL") {
+            self.search.meili_url = v;
+        }
+        if let Some(v) = env_value("COMM_MEILI_KEY") {
+            self.search.meili_key = v;
+        }
+        if let Some(v) = env_value("COMM_MEILI_INDEX") {
+            self.search.meili_index = v;
+        }
+        if let Some(v) = env_value("COMM_MEILI_TIMEOUT_SECS") {
+            self.search.timeout_secs = v
+                .parse()
+                .context("COMM_MEILI_TIMEOUT_SECS must be an integer")?;
+        }
+        if let Some(v) = env_value("COMM_SEARCH_PAGE_DEFAULT") {
+            self.search.page_default = v
+                .parse()
+                .context("COMM_SEARCH_PAGE_DEFAULT must be an integer")?;
+        }
+        if let Some(v) = env_value("COMM_SEARCH_PAGE_MAX") {
+            self.search.page_max = v
+                .parse()
+                .context("COMM_SEARCH_PAGE_MAX must be an integer")?;
+        }
         if let Some(v) = env_value("COMM_MAX_TEXT_LEN") {
             self.chat.max_text_len = v.parse().context("COMM_MAX_TEXT_LEN must be an integer")?;
         }
@@ -222,6 +266,24 @@ impl Config {
         if self.asset.timeout_secs == 0 {
             bail!("asset.timeout_secs must be positive");
         }
+        let search_url = self.search.meili_url.trim();
+        if !search_url.is_empty()
+            && !(search_url.starts_with("http://") || search_url.starts_with("https://"))
+        {
+            bail!("search.meili_url must start with http:// or https://");
+        }
+        if self.search.meili_index.trim().is_empty() {
+            bail!("search.meili_index is required");
+        }
+        if self.search.timeout_secs == 0 {
+            bail!("search.timeout_secs must be positive");
+        }
+        if self.search.page_default == 0
+            || self.search.page_max == 0
+            || self.search.page_default > self.search.page_max
+        {
+            bail!("search.page_default must be between 1 and search.page_max");
+        }
         let c = &self.chat;
         if c.max_text_len == 0 {
             bail!("chat.max_text_len must be positive");
@@ -275,6 +337,8 @@ mod tests {
         assert_eq!(cfg.chat.page_default, 50);
         assert_eq!(cfg.asset.grpc_url, "http://127.0.0.1:9103");
         assert_eq!(cfg.asset.base_url, "http://localhost:8103");
+        assert_eq!(cfg.search.meili_url, "http://127.0.0.1:7700");
+        assert_eq!(cfg.search.meili_index, "edulink_communication");
     }
 
     #[test]
@@ -330,6 +394,23 @@ mod tests {
     }
 
     #[test]
+    fn rejects_invalid_search_config() {
+        let mut cfg = Config::default();
+        cfg.search.meili_url = "meili.local".into();
+        assert!(cfg.validate().is_err());
+        let mut cfg = Config::default();
+        cfg.search.meili_index = " ".into();
+        assert!(cfg.validate().is_err());
+        let mut cfg = Config::default();
+        cfg.search.timeout_secs = 0;
+        assert!(cfg.validate().is_err());
+        let mut cfg = Config::default();
+        cfg.search.page_default = 100;
+        cfg.search.page_max = 50;
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
     fn rejects_invalid_chat_policy() {
         let mut cfg = Config::default();
         cfg.chat.max_text_len = 0;
@@ -355,6 +436,12 @@ mod tests {
         std::env::set_var("COMM_ASSET_GRPC_URL", "http://asset:9103");
         std::env::set_var("COMM_ASSET_BASE_URL", "http://assets.test");
         std::env::set_var("COMM_ASSET_TIMEOUT_SECS", "9");
+        std::env::set_var("COMM_MEILI_URL", "http://meili:7700");
+        std::env::set_var("COMM_MEILI_KEY", "secret");
+        std::env::set_var("COMM_MEILI_INDEX", "test_index");
+        std::env::set_var("COMM_MEILI_TIMEOUT_SECS", "7");
+        std::env::set_var("COMM_SEARCH_PAGE_DEFAULT", "5");
+        std::env::set_var("COMM_SEARCH_PAGE_MAX", "15");
         cfg.apply_env().unwrap();
         std::env::remove_var("COMM_HTTP_ADDR");
         std::env::remove_var("COMM_MONGO_DB");
@@ -363,6 +450,12 @@ mod tests {
         std::env::remove_var("COMM_ASSET_GRPC_URL");
         std::env::remove_var("COMM_ASSET_BASE_URL");
         std::env::remove_var("COMM_ASSET_TIMEOUT_SECS");
+        std::env::remove_var("COMM_MEILI_URL");
+        std::env::remove_var("COMM_MEILI_KEY");
+        std::env::remove_var("COMM_MEILI_INDEX");
+        std::env::remove_var("COMM_MEILI_TIMEOUT_SECS");
+        std::env::remove_var("COMM_SEARCH_PAGE_DEFAULT");
+        std::env::remove_var("COMM_SEARCH_PAGE_MAX");
         assert_eq!(cfg.server.http_addr, "127.0.0.1:9999");
         assert_eq!(cfg.mongo.db, "test_comm");
         assert_eq!(cfg.chat.page_default, 10);
@@ -370,6 +463,12 @@ mod tests {
         assert_eq!(cfg.asset.grpc_url, "http://asset:9103");
         assert_eq!(cfg.asset.base_url, "http://assets.test");
         assert_eq!(cfg.asset.timeout_secs, 9);
+        assert_eq!(cfg.search.meili_url, "http://meili:7700");
+        assert_eq!(cfg.search.meili_key, "secret");
+        assert_eq!(cfg.search.meili_index, "test_index");
+        assert_eq!(cfg.search.timeout_secs, 7);
+        assert_eq!(cfg.search.page_default, 5);
+        assert_eq!(cfg.search.page_max, 15);
         assert!(cfg.validate().is_ok());
     }
 }

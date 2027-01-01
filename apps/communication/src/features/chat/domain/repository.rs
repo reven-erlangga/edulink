@@ -49,6 +49,9 @@ pub trait ChatRepository: Send + Sync {
         org: &str,
         room_id: &str,
     ) -> Result<Option<Message>, RepositoryError>;
+    /// All non-deleted messages in a room, oldest first (search reindexing).
+    async fn all_messages(&self, org: &str, room_id: &str)
+        -> Result<Vec<Message>, RepositoryError>;
     async fn soft_delete_message(
         &self,
         org: &str,

@@ -18,6 +18,7 @@ use crate::features::chat::application::service::{
     AttachmentInput, ChatService, MemberInput, MessagePage, RoomView,
 };
 use crate::features::chat::domain::entity::{LastMessage, Member, Message, Room, RoomType};
+use crate::features::search::SearchHit;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -197,6 +198,38 @@ pub struct MessageListResponse {
 #[derive(Debug, Serialize)]
 pub struct OkResponse {
     pub ok: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SearchHitResponse {
+    pub id: String,
+    pub kind: String,
+    pub room_id: String,
+    pub title: String,
+    pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sender_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sender_name: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SearchResponse {
+    pub items: Vec<SearchHitResponse>,
+}
+
+fn to_search_hit(hit: SearchHit) -> SearchHitResponse {
+    SearchHitResponse {
+        id: hit.id,
+        kind: hit.kind,
+        room_id: hit.room,
+        title: hit.title,
+        body: hit.body,
+        sender_id: hit.sender_id,
+        sender_name: hit.sender_name,
+        created_at: hit.at,
+    }
 }
 
 fn to_member_response(member: &Member) -> MemberResponse {
@@ -512,4 +545,22 @@ pub async fn delete_message(
     let user = auth.user()?;
     state.service.delete_message(&user, id).await?;
     Ok(Json(OkResponse { ok: true }))
+}
+
+/// Global search across chat rooms and messages for the authenticated user,
+/// backed by Meilisearch with organization and room-membership filtering.
+#[get("/api/v1/search?<q>&<limit>")]
+pub async fn search(
+    auth: ChatAuth,
+    state: &State<AppState>,
+    q: Option<String>,
+    limit: Option<String>,
+) -> Result<Json<SearchResponse>, AppError> {
+    let user = auth.user()?;
+    let query = q.unwrap_or_default();
+    let limit = parse_limit(limit)?;
+    let hits = state.service.search(&user, &query, limit).await?;
+    Ok(Json(SearchResponse {
+        items: hits.into_iter().map(to_search_hit).collect(),
+    }))
 }

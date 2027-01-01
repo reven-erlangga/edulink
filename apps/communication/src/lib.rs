@@ -22,6 +22,7 @@ use crate::features::chat::api::{self, AppState};
 use crate::features::chat::application::service::ChatService;
 use crate::features::chat::domain::repository::ChatRepository;
 use crate::features::chat::infrastructure::mongo_repository::MongoChatRepository;
+use crate::features::search::{DisabledSearchGateway, MeiliSearchGateway, SearchGateway};
 use crate::integration::asset::{AssetGateway, GrpcAssetGateway, UnavailableAssetGateway};
 
 /// Dependencies injected into the Rocket app (the repository port allows test
@@ -29,12 +30,19 @@ use crate::integration::asset::{AssetGateway, GrpcAssetGateway, UnavailableAsset
 pub struct ChatDeps {
     pub repository: Arc<dyn ChatRepository>,
     pub asset: Arc<dyn AssetGateway>,
+    pub search: Arc<dyn SearchGateway>,
 }
 
 /// Build the Rocket instance from config and an already-constructed repository.
 pub fn build_rocket(cfg: &Config, deps: ChatDeps) -> anyhow::Result<Rocket<Build>> {
     let verifier = TokenVerifier::new(&cfg.auth)?;
-    let service = ChatService::new(deps.repository, deps.asset, &cfg.chat);
+    let service = ChatService::new(
+        deps.repository,
+        deps.asset,
+        deps.search,
+        &cfg.chat,
+        &cfg.search,
+    );
     let addr = cfg.socket_addr()?;
     let figment = rocket::Config::figment()
         .merge(("address", addr.ip().to_string()))
@@ -61,6 +69,7 @@ pub fn build_rocket(cfg: &Config, deps: ChatDeps) -> anyhow::Result<Rocket<Build
                 api::send_message,
                 api::mark_read,
                 api::delete_message,
+                api::search,
             ],
         )
         .register(
@@ -82,6 +91,15 @@ pub async fn build_from_config(cfg: &Config) -> anyhow::Result<Rocket<Build>> {
         MongoChatRepository::connect(&cfg.mongo.uri, &cfg.mongo.db, cfg.mongo.max_pool_size)
             .await?,
     );
+    let search: Arc<dyn SearchGateway> = if cfg.search.meili_url.trim().is_empty() {
+        Arc::new(DisabledSearchGateway)
+    } else {
+        let gateway = MeiliSearchGateway::new(&cfg.search);
+        if let Err(err) = gateway.ping().await {
+            tracing::warn!(error = %err, "meilisearch not reachable at startup; indexing will retry");
+        }
+        Arc::new(gateway)
+    };
     let asset: Arc<dyn AssetGateway> = if cfg.asset.grpc_url.trim().is_empty() {
         Arc::new(UnavailableAssetGateway::new(
             "asset.grpc_url belum dikonfigurasi",
@@ -89,5 +107,12 @@ pub async fn build_from_config(cfg: &Config) -> anyhow::Result<Rocket<Build>> {
     } else {
         Arc::new(GrpcAssetGateway::connect(&cfg.asset)?)
     };
-    build_rocket(cfg, ChatDeps { repository, asset })
+    build_rocket(
+        cfg,
+        ChatDeps {
+            repository,
+            asset,
+            search,
+        },
+    )
 }
