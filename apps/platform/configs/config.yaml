@@ -1,0 +1,16 @@
+server:
+  http_addr: ":8104"
+  grpc_addr: ":9104"
+  timeout: 15s
+
+database:
+  # memory is dev/test only. Docker Compose and production use postgres.
+  store: memory
+  url: ""
+
+auth:
+  # Dev fallback only. Preferred source: DopBase environment platform/development.
+  jwt_secret: "dev-only-platform-jwt-secret-change-me"
+  jwt_issuer: "edulink"
+  jwt_audience: ""
+  jwt_leeway: 0s
