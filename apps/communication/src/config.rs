@@ -35,6 +35,10 @@ impl Default for Config {
                 jwt_audience: String::new(),
                 jwt_leeway_secs: 0,
                 default_org_id: "00000000-0000-0000-0000-000000000001".to_string(),
+                auth_introspection_url: String::new(),
+                auth_introspection_client_id: String::new(),
+                auth_introspection_client_secret: String::new(),
+                auth_introspection_timeout_secs: 3,
             },
             asset: AssetConfig {
                 grpc_url: "http://127.0.0.1:9103".to_string(),
@@ -82,6 +86,11 @@ pub struct AuthConfig {
     pub jwt_audience: String,
     pub jwt_leeway_secs: i64,
     pub default_org_id: String,
+    /// Normalized auth introspection endpoint (POST /api/v1/auth/introspect).
+    pub auth_introspection_url: String,
+    pub auth_introspection_client_id: String,
+    pub auth_introspection_client_secret: String,
+    pub auth_introspection_timeout_secs: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -132,100 +141,55 @@ impl Config {
     }
 
     pub fn apply_env(&mut self) -> Result<()> {
-        if let Some(v) = env_value("COMM_HTTP_ADDR") {
-            self.server.http_addr = v;
-        }
-        if let Some(v) = env_value("COMM_MONGO_URI") {
-            self.mongo.uri = v;
-        }
-        if let Some(v) = env_value("COMM_MONGO_DB") {
-            self.mongo.db = v;
-        }
-        if let Some(v) = env_value("COMM_MONGO_MAX_POOL_SIZE") {
-            self.mongo.max_pool_size = v
-                .parse()
-                .context("COMM_MONGO_MAX_POOL_SIZE must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_JWT_SECRET") {
-            self.auth.jwt_secret = v;
-        }
-        if let Some(v) = env_value("COMM_JWT_ISSUER") {
-            self.auth.jwt_issuer = v;
-        }
-        if let Some(v) = env_value("COMM_JWT_AUDIENCE") {
-            self.auth.jwt_audience = v;
-        }
-        if let Some(v) = env_value("COMM_JWT_LEEWAY_SECS") {
-            self.auth.jwt_leeway_secs = v
-                .parse()
-                .context("COMM_JWT_LEEWAY_SECS must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_DEFAULT_ORG_ID") {
-            self.auth.default_org_id = v;
-        }
-        if let Some(v) = env_value("COMM_ASSET_GRPC_URL") {
-            self.asset.grpc_url = v;
-        }
-        if let Some(v) = env_value("COMM_ASSET_BASE_URL") {
-            self.asset.base_url = v;
-        }
-        if let Some(v) = env_value("COMM_ASSET_TIMEOUT_SECS") {
-            self.asset.timeout_secs = v
-                .parse()
-                .context("COMM_ASSET_TIMEOUT_SECS must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_MEILI_URL") {
-            self.search.meili_url = v;
-        }
-        if let Some(v) = env_value("COMM_MEILI_KEY") {
-            self.search.meili_key = v;
-        }
-        if let Some(v) = env_value("COMM_MEILI_INDEX") {
-            self.search.meili_index = v;
-        }
-        if let Some(v) = env_value("COMM_MEILI_TIMEOUT_SECS") {
-            self.search.timeout_secs = v
-                .parse()
-                .context("COMM_MEILI_TIMEOUT_SECS must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_SEARCH_PAGE_DEFAULT") {
-            self.search.page_default = v
-                .parse()
-                .context("COMM_SEARCH_PAGE_DEFAULT must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_SEARCH_PAGE_MAX") {
-            self.search.page_max = v
-                .parse()
-                .context("COMM_SEARCH_PAGE_MAX must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_MAX_TEXT_LEN") {
-            self.chat.max_text_len = v.parse().context("COMM_MAX_TEXT_LEN must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_MAX_ATTACHMENTS") {
-            self.chat.max_attachments = v
-                .parse()
-                .context("COMM_MAX_ATTACHMENTS must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_MAX_ATTACHMENT_BYTES") {
-            self.chat.max_attachment_bytes = v
-                .parse()
-                .context("COMM_MAX_ATTACHMENT_BYTES must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_MAX_MEMBERS") {
-            self.chat.max_members = v.parse().context("COMM_MAX_MEMBERS must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_MAX_ROOMS") {
-            self.chat.max_rooms = v.parse().context("COMM_MAX_ROOMS must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_MAX_NAME_LEN") {
-            self.chat.max_name_len = v.parse().context("COMM_MAX_NAME_LEN must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_PAGE_DEFAULT") {
-            self.chat.page_default = v.parse().context("COMM_PAGE_DEFAULT must be an integer")?;
-        }
-        if let Some(v) = env_value("COMM_PAGE_MAX") {
-            self.chat.page_max = v.parse().context("COMM_PAGE_MAX must be an integer")?;
-        }
+        set_string(&mut self.server.http_addr, "COMM_HTTP_ADDR");
+        set_string(&mut self.mongo.uri, "COMM_MONGO_URI");
+        set_string(&mut self.mongo.db, "COMM_MONGO_DB");
+        set_parse(&mut self.mongo.max_pool_size, "COMM_MONGO_MAX_POOL_SIZE")?;
+
+        set_string(&mut self.auth.jwt_secret, "COMM_JWT_SECRET");
+        set_string(&mut self.auth.jwt_issuer, "COMM_JWT_ISSUER");
+        set_string(&mut self.auth.jwt_audience, "COMM_JWT_AUDIENCE");
+        set_parse(&mut self.auth.jwt_leeway_secs, "COMM_JWT_LEEWAY_SECS")?;
+        set_string(&mut self.auth.default_org_id, "COMM_DEFAULT_ORG_ID");
+        set_string(
+            &mut self.auth.auth_introspection_url,
+            "COMM_AUTH_INTROSPECTION_URL",
+        );
+        set_string(
+            &mut self.auth.auth_introspection_client_id,
+            "COMM_AUTH_INTROSPECTION_CLIENT_ID",
+        );
+        set_string(
+            &mut self.auth.auth_introspection_client_secret,
+            "COMM_AUTH_INTROSPECTION_CLIENT_SECRET",
+        );
+        set_parse(
+            &mut self.auth.auth_introspection_timeout_secs,
+            "COMM_AUTH_INTROSPECTION_TIMEOUT_SECS",
+        )?;
+
+        set_string(&mut self.asset.grpc_url, "COMM_ASSET_GRPC_URL");
+        set_string(&mut self.asset.base_url, "COMM_ASSET_BASE_URL");
+        set_parse(&mut self.asset.timeout_secs, "COMM_ASSET_TIMEOUT_SECS")?;
+
+        set_string(&mut self.search.meili_url, "COMM_MEILI_URL");
+        set_string(&mut self.search.meili_key, "COMM_MEILI_KEY");
+        set_string(&mut self.search.meili_index, "COMM_MEILI_INDEX");
+        set_parse(&mut self.search.timeout_secs, "COMM_MEILI_TIMEOUT_SECS")?;
+        set_parse(&mut self.search.page_default, "COMM_SEARCH_PAGE_DEFAULT")?;
+        set_parse(&mut self.search.page_max, "COMM_SEARCH_PAGE_MAX")?;
+
+        set_parse(&mut self.chat.max_text_len, "COMM_MAX_TEXT_LEN")?;
+        set_parse(&mut self.chat.max_attachments, "COMM_MAX_ATTACHMENTS")?;
+        set_parse(
+            &mut self.chat.max_attachment_bytes,
+            "COMM_MAX_ATTACHMENT_BYTES",
+        )?;
+        set_parse(&mut self.chat.max_members, "COMM_MAX_MEMBERS")?;
+        set_parse(&mut self.chat.max_rooms, "COMM_MAX_ROOMS")?;
+        set_parse(&mut self.chat.max_name_len, "COMM_MAX_NAME_LEN")?;
+        set_parse(&mut self.chat.page_default, "COMM_PAGE_DEFAULT")?;
+        set_parse(&mut self.chat.page_max, "COMM_PAGE_MAX")?;
         Ok(())
     }
 
@@ -250,6 +214,13 @@ impl Config {
         }
         if uuid::Uuid::parse_str(self.auth.default_org_id.trim()).is_err() {
             bail!("auth.default_org_id must be a UUID");
+        }
+        let intro = self.auth.auth_introspection_url.trim();
+        if !intro.is_empty() && !(intro.starts_with("http://") || intro.starts_with("https://")) {
+            bail!("auth.auth_introspection_url must start with http:// or https://");
+        }
+        if self.auth.auth_introspection_timeout_secs == 0 {
+            bail!("auth.auth_introspection_timeout_secs must be positive");
         }
         let asset_url = self.asset.grpc_url.trim();
         if !asset_url.is_empty()
@@ -324,6 +295,25 @@ fn env_value(key: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+fn set_string(target: &mut String, key: &str) {
+    if let Some(value) = env_value(key) {
+        *target = value;
+    }
+}
+
+fn set_parse<T>(target: &mut T, key: &str) -> Result<()>
+where
+    T: std::str::FromStr,
+    T::Err: std::fmt::Display,
+{
+    if let Some(value) = env_value(key) {
+        *target = value
+            .parse()
+            .map_err(|e| anyhow::anyhow!("{key} must be valid: {e}"))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,6 +355,20 @@ mod tests {
         assert!(cfg.validate().is_err());
         let mut cfg = Config::default();
         cfg.auth.jwt_leeway_secs = -1;
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_auth_introspection_config() {
+        let mut cfg = Config::default();
+        cfg.auth.auth_introspection_url = "ftp://auth/introspect".into();
+        assert!(cfg
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("auth_introspection_url"));
+        let mut cfg = Config::default();
+        cfg.auth.auth_introspection_timeout_secs = 0;
         assert!(cfg.validate().is_err());
     }
 

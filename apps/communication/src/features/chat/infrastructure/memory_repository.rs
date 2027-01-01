@@ -96,6 +96,61 @@ impl ChatRepository for MemoryChatRepository {
         Ok(rows)
     }
 
+    async fn list_rooms_with_unread(
+        &self,
+        org: &str,
+        user_id: &str,
+        limit: usize,
+    ) -> Result<Vec<(Room, i64)>, RepositoryError> {
+        let guard = self.state.read().unwrap();
+        let mut rows: Vec<Room> = guard
+            .rooms
+            .values()
+            .filter(|r| r.org == org && r.has_member(user_id))
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| b.upd.cmp(&a.upd).then_with(|| a.id.cmp(&b.id)));
+        rows.truncate(limit);
+        let out = rows
+            .into_iter()
+            .map(|room| {
+                let read_at = guard
+                    .reads
+                    .get(&ReadState::key(&room.id, user_id))
+                    .filter(|r| r.org == org)
+                    .map(|r| r.at);
+                let unread = guard
+                    .messages
+                    .values()
+                    .filter(|m| {
+                        m.org == org
+                            && m.room == room.id
+                            && m.del.is_none()
+                            && m.by != user_id
+                            && read_at.map(|a| m.at > a).unwrap_or(true)
+                    })
+                    .count() as i64;
+                (room, unread)
+            })
+            .collect();
+        Ok(out)
+    }
+
+    async fn find_rooms(
+        &self,
+        org: &str,
+        ids: &[String],
+    ) -> Result<HashMap<String, Room>, RepositoryError> {
+        let guard = self.state.read().unwrap();
+        let mut out = HashMap::new();
+        for id in ids {
+            if let Some(room) = guard.rooms.get(id).filter(|r| r.org == org) {
+                out.insert(id.clone(), room.clone());
+            }
+        }
+        Ok(out)
+    }
+
     async fn update_room(&self, room: &Room) -> Result<(), RepositoryError> {
         let mut guard = self.state.write().unwrap();
         match guard.rooms.get(&room.id) {
@@ -130,6 +185,21 @@ impl ChatRepository for MemoryChatRepository {
     async fn find_message(&self, org: &str, id: &str) -> Result<Option<Message>, RepositoryError> {
         let guard = self.state.read().unwrap();
         Ok(guard.messages.get(id).filter(|m| m.org == org).cloned())
+    }
+
+    async fn find_messages(
+        &self,
+        org: &str,
+        ids: &[String],
+    ) -> Result<HashMap<String, Message>, RepositoryError> {
+        let guard = self.state.read().unwrap();
+        let mut out = HashMap::new();
+        for id in ids {
+            if let Some(message) = guard.messages.get(id).filter(|m| m.org == org) {
+                out.insert(id.clone(), message.clone());
+            }
+        }
+        Ok(out)
     }
 
     async fn list_messages(

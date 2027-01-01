@@ -15,6 +15,12 @@ auth:
   jwt_leeway_secs: 0
   # Fallback organization when a token omits org/org_id/organization_id.
   default_org_id: "00000000-0000-0000-0000-000000000001"
+  # Normalized auth introspection endpoint (POST /api/v1/auth/introspect).
+  # Empty disables introspection (legacy HS256 only).
+  auth_introspection_url: ""
+  auth_introspection_client_id: ""
+  auth_introspection_client_secret: ""
+  auth_introspection_timeout_secs: 3
 
 asset:
   # Asset service gRPC endpoint (protobuf contract in api/proto/asset/v1).

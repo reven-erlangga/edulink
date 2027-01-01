@@ -2,6 +2,8 @@
 //! adapter is used in production/E2E and the in-memory adapter in unit and
 //! feature tests.
 
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 
@@ -31,11 +33,30 @@ pub trait ChatRepository: Send + Sync {
         user_id: &str,
         limit: usize,
     ) -> Result<Vec<Room>, RepositoryError>;
+    /// List rooms with unread counts, resolved in batch (no per-room queries).
+    async fn list_rooms_with_unread(
+        &self,
+        org: &str,
+        user_id: &str,
+        limit: usize,
+    ) -> Result<Vec<(Room, i64)>, RepositoryError>;
+    /// Fetch multiple rooms by id in one query (search verification).
+    async fn find_rooms(
+        &self,
+        org: &str,
+        ids: &[String],
+    ) -> Result<HashMap<String, Room>, RepositoryError>;
     async fn update_room(&self, room: &Room) -> Result<(), RepositoryError>;
     async fn delete_room(&self, org: &str, id: &str) -> Result<(), RepositoryError>;
 
     async fn insert_message(&self, msg: &Message) -> Result<(), RepositoryError>;
     async fn find_message(&self, org: &str, id: &str) -> Result<Option<Message>, RepositoryError>;
+    /// Fetch multiple messages by id in one query (search verification).
+    async fn find_messages(
+        &self,
+        org: &str,
+        ids: &[String],
+    ) -> Result<HashMap<String, Message>, RepositoryError>;
     /// Newest-first page of non-deleted messages, optionally older than `before`.
     async fn list_messages(
         &self,

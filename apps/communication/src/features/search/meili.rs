@@ -254,19 +254,23 @@ impl SearchGateway for MeiliSearchGateway {
             escape_filter(org),
             escape_filter(room_id)
         );
-        let hits = self.search_docs(&filter, "", 1000).await?;
-        if hits.is_empty() {
-            return Ok(());
+        // Delete in batches until the room has no indexed documents left
+        // (rooms can exceed the Meilisearch max result window of 1000 docs).
+        loop {
+            let hits = self.search_docs(&filter, "", 1000).await?;
+            if hits.is_empty() {
+                return Ok(());
+            }
+            let ids: Vec<String> = hits.into_iter().map(|h| h.id).collect();
+            let (_, task) = self
+                .send_json(
+                    Method::POST,
+                    &format!("/indexes/{}/documents/delete-batch", self.index),
+                    Some(json!(ids)),
+                )
+                .await?;
+            self.wait_task(&task).await?;
         }
-        let ids: Vec<String> = hits.into_iter().map(|h| h.id).collect();
-        let (_, task) = self
-            .send_json(
-                Method::POST,
-                &format!("/indexes/{}/documents/delete-batch", self.index),
-                Some(json!(ids)),
-            )
-            .await?;
-        self.wait_task(&task).await
     }
 
     async fn search(

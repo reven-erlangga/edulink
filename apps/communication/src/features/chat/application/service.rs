@@ -2,6 +2,7 @@
 //! markers, and validation through the `ChatRepository` port. All limits come
 //! from `ChatPolicy` (config/env), never from hardcoded constants here.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration, Utc};
@@ -49,7 +50,10 @@ impl Clock {
     }
 
     pub fn next(&self) -> DateTime<Utc> {
-        let mut guard = self.state.lock().expect("clock lock poisoned");
+        let mut guard = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let candidate = if guard.fixed {
             guard.last + Duration::milliseconds(1)
         } else {
@@ -242,26 +246,7 @@ impl ChatService {
         }
         let now = self.clock.next();
         let mut mem = vec![member_from_auth(auth, now)];
-        let mut seen = std::collections::HashSet::from([auth.user_id.clone()]);
-        for input in members {
-            let id = validate_uuid(&input.id, "member_ids")?;
-            if !seen.insert(id.clone()) {
-                continue;
-            }
-            let display = input
-                .name
-                .as_deref()
-                .map(|n| clean_name(n, self.policy.max_name_len))
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| "Pengguna".to_string());
-            mem.push(Member {
-                id,
-                name: display,
-                role: "user".to_string(),
-                pic: None,
-                at: now,
-            });
-        }
+        self.append_members(&mut mem, members, now)?;
         if mem.len() < 2 {
             return Err(AppError::validation(
                 "grup membutuhkan minimal satu anggota lain",
@@ -297,15 +282,14 @@ impl ChatService {
         limit: Option<usize>,
     ) -> Result<Vec<RoomView>, AppError> {
         let limit = self.resolve_limit(limit, self.policy.max_rooms);
-        let rooms = self
+        let rows = self
             .repo
-            .list_rooms(&auth.org_id, &auth.user_id, limit)
+            .list_rooms_with_unread(&auth.org_id, &auth.user_id, limit)
             .await?;
-        let mut out = Vec::with_capacity(rooms.len());
-        for room in rooms {
-            out.push(self.room_view(room, &auth.user_id).await?);
-        }
-        Ok(out)
+        Ok(rows
+            .into_iter()
+            .map(|(room, unread)| RoomView { room, unread })
+            .collect())
     }
 
     pub async fn get_room(&self, auth: &AuthUser, room_id: &str) -> Result<RoomView, AppError> {
@@ -332,36 +316,15 @@ impl ChatService {
             ));
         }
         let now = self.clock.next();
-        let mut changed = false;
-        let mut existing: std::collections::HashSet<String> =
-            room.mem.iter().map(|m| m.id.clone()).collect();
-        for input in members {
-            let id = validate_uuid(&input.id, "member_ids")?;
-            if !existing.insert(id.clone()) {
-                continue;
-            }
-            let display = input
-                .name
-                .as_deref()
-                .map(|n| clean_name(n, self.policy.max_name_len))
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| "Pengguna".to_string());
-            room.mem.push(Member {
-                id,
-                name: display,
-                role: "user".to_string(),
-                pic: None,
-                at: now,
-            });
-            changed = true;
-        }
+        let before = room.mem.len();
+        self.append_members(&mut room.mem, members, now)?;
         if room.mem.len() > self.policy.max_members {
             return Err(AppError::validation(format!(
                 "anggota grup maksimal {} orang",
                 self.policy.max_members
             )));
         }
-        if !changed {
+        if room.mem.len() == before {
             return self.room_view(room, &auth.user_id).await;
         }
         room.upd = now;
@@ -623,15 +586,33 @@ impl ChatService {
             .search(&auth.org_id, &auth.user_id, query, limit)
             .await
             .map_err(map_search_error)?;
+        let mut room_ids: Vec<String> = Vec::new();
+        let mut message_ids: Vec<String> = Vec::new();
+        let mut seen_rooms: HashSet<String> = HashSet::new();
+        let mut seen_messages: HashSet<String> = HashSet::new();
+        for hit in &hits {
+            if hit.kind != "room" && hit.kind != "message" {
+                continue;
+            }
+            if seen_rooms.insert(hit.room.clone()) {
+                room_ids.push(hit.room.clone());
+            }
+            if hit.kind == "message" && seen_messages.insert(hit.id.clone()) {
+                message_ids.push(hit.id.clone());
+            }
+        }
+        let rooms = self.repo.find_rooms(&auth.org_id, &room_ids).await?;
+        let messages = self.repo.find_messages(&auth.org_id, &message_ids).await?;
+
         let mut out = Vec::with_capacity(hits.len());
         for mut hit in hits {
+            let Some(room) = rooms.get(&hit.room) else {
+                continue;
+            };
+            if !room.has_member(&auth.user_id) {
+                continue;
+            }
             if hit.kind == "room" {
-                let Some(room) = self.repo.find_room(&auth.org_id, &hit.room).await? else {
-                    continue;
-                };
-                if !room.has_member(&auth.user_id) {
-                    continue;
-                }
                 hit.title = if room.room_type == RoomType::Group {
                     room.name.clone()
                 } else {
@@ -640,15 +621,9 @@ impl ChatService {
                         .filter(|n| !n.trim().is_empty())
                         .unwrap_or_else(|| "Chat".to_string())
                 };
-                hit.body = room_preview(&room);
+                hit.body = room_preview(room);
             } else if hit.kind == "message" {
-                let Some(room) = self.repo.find_room(&auth.org_id, &hit.room).await? else {
-                    continue;
-                };
-                if !room.has_member(&auth.user_id) {
-                    continue;
-                }
-                let Some(message) = self.repo.find_message(&auth.org_id, &hit.id).await? else {
+                let Some(message) = messages.get(&hit.id) else {
                     continue;
                 };
                 if message.del.is_some() || message.room != hit.room {
@@ -707,6 +682,35 @@ impl ChatService {
         if let Err(err) = self.search.delete_room(org, room_id).await {
             tracing::warn!(error = %err, room_id = %room_id, "failed to remove room from search index");
         }
+    }
+
+    fn append_members(
+        &self,
+        mem: &mut Vec<Member>,
+        members: &[MemberInput],
+        now: DateTime<Utc>,
+    ) -> Result<(), AppError> {
+        let mut existing: HashSet<String> = mem.iter().map(|m| m.id.clone()).collect();
+        for input in members {
+            let id = validate_uuid(&input.id, "member_ids")?;
+            if !existing.insert(id.clone()) {
+                continue;
+            }
+            let display = input
+                .name
+                .as_deref()
+                .map(|n| clean_name(n, self.policy.max_name_len))
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "Pengguna".to_string());
+            mem.push(Member {
+                id,
+                name: display,
+                role: "user".to_string(),
+                pic: None,
+                at: now,
+            });
+        }
+        Ok(())
     }
 
     async fn room_for_member(&self, auth: &AuthUser, room_id: &str) -> Result<Room, AppError> {

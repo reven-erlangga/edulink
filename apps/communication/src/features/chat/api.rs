@@ -97,10 +97,8 @@ impl MembersRequest {
 #[derive(Debug, Deserialize)]
 pub struct GroupRoomRequest {
     pub name: String,
-    #[serde(default)]
-    pub member_ids: Vec<String>,
-    #[serde(default)]
-    pub members: Vec<MemberRequest>,
+    #[serde(flatten)]
+    pub members: MembersRequest,
 }
 
 #[derive(Debug, Deserialize)]
@@ -353,15 +351,7 @@ pub async fn create_group_room(
 ) -> Result<(Status, Json<RoomResponse>), AppError> {
     let user = auth.user()?;
     let input = body.into_inner();
-    let mut members = input
-        .member_ids
-        .into_iter()
-        .map(|id| MemberInput { id, name: None })
-        .collect::<Vec<_>>();
-    members.extend(input.members.into_iter().map(|m| MemberInput {
-        id: m.user_id,
-        name: m.name,
-    }));
+    let members = input.members.into_inputs();
     let view = state
         .service
         .create_group_room(&user, &input.name, &members)

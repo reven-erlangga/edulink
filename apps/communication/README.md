@@ -20,7 +20,7 @@ remain owned by the asset service.
 | Web framework | Rocket 0.5 (JSON API) |
 | Database | MongoDB 7 via `mongodb` driver (NoSQL documents) |
 | Search | Meilisearch (`COMM_MEILI_URL`, `COMM_MEILI_KEY`, `COMM_MEILI_INDEX`) |
-| Auth | Shared HS256 JWT (`sub`, `org_id`, `name`, `role`/`roles`, `picture`) |
+| Auth | Shared HS256 JWT (`sub`, `org_id`, `name`, `role`/`roles`, `picture`) or normalized introspection via `apps/auth` (`/api/v1/auth/introspect`) |
 | Asset integration | gRPC/protobuf client generated from `api/proto/asset/v1/asset.proto` (tonic) |
 | Secrets | DopBase (`communication/development`) |
 | Tests | Unit (inline modules), feature (Rocket local client + memory repo + gRPC asset stub), E2E (Rocket + real MongoDB + protobuf asset stub) |
@@ -79,7 +79,9 @@ Content-Type: application/json
 ```
 
 JWT verification uses `COMM_JWT_SECRET`, `COMM_JWT_ISSUER`, optional
-`COMM_JWT_AUDIENCE`, `COMM_JWT_LEEWAY_SECS`; `sub` and `org_id` (fallback
+`COMM_JWT_AUDIENCE`, `COMM_JWT_LEEWAY_SECS`; Hydra opaque tokens are verified
+through `POST COMM_AUTH_INTROSPECTION_URL` (`/api/v1/auth/introspect`, cached up
+to 30s). `sub` and `org_id` (fallback
 `COMM_DEFAULT_ORG_ID`) must be UUIDs. `typ` must be empty or `access`.
 
 | Method | Path | Description |
@@ -164,8 +166,8 @@ and one-syllable fields** (all limits/counts/sizes are one syllable, e.g.
 
 Indexes are created idempotently on startup:
 - `room`: unique partial `{org,key}` where `key` is a string (direct rooms), plus `{org,"mem.id",upd}`
-- `msg`: `{org,room,at}`, `{org,by}`
-- `read`: unique `{org,room,by}`
+- `msg`: `{org,room,at}`, `{org,by}`, `{org,room,by,at}` (unread counts)
+- `read`: unique `{org,room,by}`, plus `{org,by,room}`
 
 ## Configuration
 
@@ -184,6 +186,10 @@ them (prefix `COMM_`):
 | `COMM_JWT_AUDIENCE` | empty | Optional JWT `aud` check |
 | `COMM_JWT_LEEWAY_SECS` | `0` | Clock-skew allowance |
 | `COMM_DEFAULT_ORG_ID` | demo UUID | Fallback org if token omits org claim |
+| `COMM_AUTH_INTROSPECTION_URL` | empty | Auth service introspection URL (`http://auth:8102/api/v1/auth/introspect`); empty disables opaque-token verification |
+| `COMM_AUTH_INTROSPECTION_CLIENT_ID` | empty | Optional basic-auth client id for introspection |
+| `COMM_AUTH_INTROSPECTION_CLIENT_SECRET` | empty | Optional basic-auth client secret (store in DopBase) |
+| `COMM_AUTH_INTROSPECTION_TIMEOUT_SECS` | `3` | Introspection HTTP timeout |
 | `COMM_ASSET_GRPC_URL` | `http://127.0.0.1:9103` | Asset gRPC endpoint; compose uses `http://asset:9103`, empty disables asset calls |
 | `COMM_ASSET_BASE_URL` | `http://localhost:8103` | Public asset base URL used to build attachment download URLs |
 | `COMM_ASSET_TIMEOUT_SECS` | `5` | Asset gRPC request timeout |

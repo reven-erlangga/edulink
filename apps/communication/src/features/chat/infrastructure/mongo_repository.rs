@@ -5,10 +5,12 @@
 //! - `msg`:  `_id`, `org`, `room`, `by`, `name`, `role`, `pic`, `text`, `att`, `at`, `del`
 //! - `read`: `_id`, `org`, `room`, `by`, `at`
 
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
-use mongodb::bson::doc;
+use mongodb::bson::{doc, Bson};
 use mongodb::error::{Error as MongoError, ErrorKind, WriteFailure};
 use mongodb::options::{ClientOptions, IndexOptions};
 use mongodb::{Client, Collection, Database, IndexModel};
@@ -318,19 +320,37 @@ impl MongoChatRepository {
                             .build(),
                     )
                     .build(),
+                IndexModel::builder()
+                    .keys(doc! { "org": 1, "room": 1, "by": 1, "at": -1 })
+                    .options(
+                        IndexOptions::builder()
+                            .name(Some("msg_unread".to_string()))
+                            .build(),
+                    )
+                    .build(),
             ])
             .await
             .map_err(backend)?;
         self.reads
-            .create_indexes(vec![IndexModel::builder()
-                .keys(doc! { "org": 1, "room": 1, "by": 1 })
-                .options(
-                    IndexOptions::builder()
-                        .name(Some("uniq_read".to_string()))
-                        .unique(true)
-                        .build(),
-                )
-                .build()])
+            .create_indexes(vec![
+                IndexModel::builder()
+                    .keys(doc! { "org": 1, "room": 1, "by": 1 })
+                    .options(
+                        IndexOptions::builder()
+                            .name(Some("uniq_read".to_string()))
+                            .unique(true)
+                            .build(),
+                    )
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "org": 1, "by": 1, "room": 1 })
+                    .options(
+                        IndexOptions::builder()
+                            .name(Some("read_user".to_string()))
+                            .build(),
+                    )
+                    .build(),
+            ])
             .await
             .map_err(backend)?;
         Ok(())
@@ -400,6 +420,101 @@ impl ChatRepository for MongoChatRepository {
         docs.into_iter().map(room_from_doc).collect()
     }
 
+    async fn list_rooms_with_unread(
+        &self,
+        org: &str,
+        user_id: &str,
+        limit: usize,
+    ) -> Result<Vec<(Room, i64)>, RepositoryError> {
+        let rooms = self.list_rooms(org, user_id, limit).await?;
+        if rooms.is_empty() {
+            return Ok(Vec::new());
+        }
+        let room_ids: Vec<Bson> = rooms
+            .iter()
+            .map(|room| Bson::String(room.id.clone()))
+            .collect();
+        let read_cursor = self
+            .reads
+            .find(doc! {
+                "org": org,
+                "by": user_id,
+                "room": { "$in": Bson::Array(room_ids.clone()) },
+            })
+            .await
+            .map_err(backend)?;
+        let reads: Vec<ReadDoc> = read_cursor.try_collect().await.map_err(backend)?;
+        let mut read_map: HashMap<String, DateTime<Utc>> = HashMap::new();
+        for read in reads {
+            read_map.insert(read.room, from_bson_dt(read.at));
+        }
+
+        let mut conditions: Vec<Bson> = Vec::with_capacity(rooms.len());
+        for room in &rooms {
+            let condition = match read_map.get(&room.id) {
+                Some(at) => doc! { "room": &room.id, "at": { "$gt": to_bson_dt(*at) } },
+                None => doc! { "room": &room.id },
+            };
+            conditions.push(Bson::Document(condition));
+        }
+        let pipeline = vec![
+            doc! {
+                "$match": {
+                    "org": org,
+                    "del": null,
+                    "by": { "$ne": user_id },
+                    "$or": Bson::Array(conditions),
+                },
+            },
+            doc! { "$group": { "_id": "$room", "count": { "$sum": 1 } } },
+        ];
+        let mut cursor = self.msgs.aggregate(pipeline).await.map_err(backend)?;
+        let mut counts: HashMap<String, i64> = HashMap::new();
+        while let Some(doc) = cursor.try_next().await.map_err(backend)? {
+            let room = doc.get_str("_id").unwrap_or_default().to_string();
+            if room.is_empty() {
+                continue;
+            }
+            let count = match doc.get("count") {
+                Some(Bson::Int32(v)) => i64::from(*v),
+                Some(Bson::Int64(v)) => *v,
+                Some(Bson::Double(v)) => *v as i64,
+                _ => 0,
+            };
+            counts.insert(room, count);
+        }
+        Ok(rooms
+            .into_iter()
+            .map(|room| {
+                let unread = counts.get(&room.id).copied().unwrap_or(0);
+                (room, unread)
+            })
+            .collect())
+    }
+
+    async fn find_rooms(
+        &self,
+        org: &str,
+        ids: &[String],
+    ) -> Result<HashMap<String, Room>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let id_values: Vec<Bson> = ids.iter().map(|id| Bson::String(id.clone())).collect();
+        let cursor = self
+            .rooms
+            .find(doc! { "org": org, "_id": { "$in": Bson::Array(id_values) } })
+            .await
+            .map_err(backend)?;
+        let docs: Vec<RoomDoc> = cursor.try_collect().await.map_err(backend)?;
+        let mut out = HashMap::with_capacity(docs.len());
+        for doc in docs {
+            let room = room_from_doc(doc)?;
+            out.insert(room.id.clone(), room);
+        }
+        Ok(out)
+    }
+
     async fn update_room(&self, room: &Room) -> Result<(), RepositoryError> {
         let result = self
             .rooms
@@ -448,6 +563,29 @@ impl ChatRepository for MongoChatRepository {
             .await
             .map_err(backend)?;
         Ok(doc.map(message_from_doc))
+    }
+
+    async fn find_messages(
+        &self,
+        org: &str,
+        ids: &[String],
+    ) -> Result<HashMap<String, Message>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let id_values: Vec<Bson> = ids.iter().map(|id| Bson::String(id.clone())).collect();
+        let cursor = self
+            .msgs
+            .find(doc! { "org": org, "_id": { "$in": Bson::Array(id_values) } })
+            .await
+            .map_err(backend)?;
+        let docs: Vec<MessageDoc> = cursor.try_collect().await.map_err(backend)?;
+        let mut out = HashMap::with_capacity(docs.len());
+        for doc in docs {
+            let message = message_from_doc(doc);
+            out.insert(message.id.clone(), message);
+        }
+        Ok(out)
     }
 
     async fn list_messages(
