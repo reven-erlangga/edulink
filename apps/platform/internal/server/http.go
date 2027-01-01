@@ -1,0 +1,66 @@
+// Package server wires Kratos HTTP and gRPC servers, auth enforcement, and
+// health endpoints.
+package server
+
+import (
+	"net/http"
+
+	"github.com/go-kratos/kratos/v2/log"
+	"github.com/go-kratos/kratos/v2/middleware/logging"
+	"github.com/go-kratos/kratos/v2/middleware/recovery"
+	khttp "github.com/go-kratos/kratos/v2/transport/http"
+
+	"github.com/edulink/platform/internal/conf"
+	"github.com/edulink/platform/internal/shared/authctx"
+	"github.com/edulink/platform/internal/shared/httpx"
+)
+
+// AuthFilter enforces a valid Bearer JWT and injects the identity into the
+// request context for protected HTTP routes.
+func AuthFilter(verifier *authctx.Verifier, logger log.Logger) khttp.FilterFunc {
+	if logger == nil {
+		logger = log.DefaultLogger
+	}
+	helper := log.NewHelper(logger)
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			token, err := authctx.ParseBearer(r.Header.Get("Authorization"))
+			var identity authctx.Identity
+			if err == nil {
+				identity, err = verifier.Verify(token)
+			}
+			if err != nil {
+				khttp.DefaultErrorEncoder(w, r, httpx.ToKratosError(helper, err))
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(authctx.WithIdentity(r.Context(), identity)))
+		})
+	}
+}
+
+// NewHTTPServer builds the Kratos HTTP server. /healthz is public; every route
+// registered under /api/v1 requires a valid Bearer JWT.
+func NewHTTPServer(cfg *conf.Config, verifier *authctx.Verifier, logger log.Logger, register func(r *khttp.Router), opts ...khttp.ServerOption) *khttp.Server {
+	if logger == nil {
+		logger = log.DefaultLogger
+	}
+	base := []khttp.ServerOption{
+		khttp.Address(cfg.Server.HTTPAddr),
+		khttp.Timeout(cfg.Server.Timeout.Duration),
+		khttp.Middleware(
+			recovery.Recovery(),
+			logging.Server(logger),
+		),
+	}
+	base = append(base, opts...)
+	srv := khttp.NewServer(base...)
+	root := srv.Route("/")
+	root.GET("/healthz", health)
+	api := srv.Route("/api/v1", AuthFilter(verifier, logger))
+	register(api)
+	return srv
+}
+
+func health(ctx khttp.Context) error {
+	return ctx.JSON(http.StatusOK, map[string]string{"status": "ok"})
+}

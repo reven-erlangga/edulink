@@ -1,0 +1,161 @@
+package main
+
+import (
+	"context"
+	"os"
+	"time"
+
+	"github.com/go-kratos/kratos/v2"
+	"github.com/go-kratos/kratos/v2/log"
+	kgrpc "github.com/go-kratos/kratos/v2/transport/grpc"
+	khttp "github.com/go-kratos/kratos/v2/transport/http"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/edulink/platform/internal/conf"
+	parentsbiz "github.com/edulink/platform/internal/feature/parents/biz"
+	parentsdata "github.com/edulink/platform/internal/feature/parents/data"
+	parentsservice "github.com/edulink/platform/internal/feature/parents/service"
+	profilebiz "github.com/edulink/platform/internal/feature/profile/biz"
+	profileservice "github.com/edulink/platform/internal/feature/profile/service"
+	settingsbiz "github.com/edulink/platform/internal/feature/settings/biz"
+	settingsdata "github.com/edulink/platform/internal/feature/settings/data"
+	settingsservice "github.com/edulink/platform/internal/feature/settings/service"
+	staffbiz "github.com/edulink/platform/internal/feature/staff/biz"
+	staffdata "github.com/edulink/platform/internal/feature/staff/data"
+	staffservice "github.com/edulink/platform/internal/feature/staff/service"
+	studentsbiz "github.com/edulink/platform/internal/feature/students/biz"
+	studentsdata "github.com/edulink/platform/internal/feature/students/data"
+	studentsservice "github.com/edulink/platform/internal/feature/students/service"
+	ticketsbiz "github.com/edulink/platform/internal/feature/tickets/biz"
+	ticketsdata "github.com/edulink/platform/internal/feature/tickets/data"
+	ticketsservice "github.com/edulink/platform/internal/feature/tickets/service"
+	usersbiz "github.com/edulink/platform/internal/feature/users/biz"
+	usersdata "github.com/edulink/platform/internal/feature/users/data"
+	usersservice "github.com/edulink/platform/internal/feature/users/service"
+	"github.com/edulink/platform/internal/server"
+	"github.com/edulink/platform/internal/shared/authctx"
+)
+
+var (
+	name    = "edulink-platform"
+	version = "1.0.0"
+)
+
+func main() {
+	configPath := os.Getenv("PLATFORM_CONFIG_PATH")
+	if configPath == "" {
+		configPath = "configs/config.yaml"
+	}
+	cfg, err := conf.Load(configPath)
+	if err != nil {
+		log.Fatalf("load config: %v", err)
+	}
+
+	logger := log.With(log.NewStdLogger(os.Stdout),
+		"ts", log.DefaultTimestamp,
+		"caller", log.DefaultCaller,
+		"service.id", name,
+		"service.name", name,
+		"service.version", version,
+	)
+
+	verifier, err := authctx.NewVerifier(authctx.Config{
+		Secret:   cfg.Auth.JWTSecret,
+		Issuer:   cfg.Auth.JWTIssuer,
+		Audience: cfg.Auth.JWTAudience,
+		Leeway:   cfg.Auth.JWTLeeway.Duration,
+	})
+	if err != nil {
+		log.Fatalf("init auth verifier: %v", err)
+	}
+
+	var (
+		usersRepo    usersbiz.Repository
+		staffRepo    staffbiz.Repository
+		studentsRepo studentsbiz.Repository
+		parentsRepo  parentsbiz.Repository
+		ticketsRepo  ticketsbiz.Repository
+		settingsRepo settingsbiz.Repository
+		closeRepo    func()
+	)
+	initCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	switch cfg.Database.Store {
+	case "postgres":
+		pool, err := pgxpool.New(initCtx, cfg.Database.URL)
+		if err != nil {
+			log.Fatalf("init postgres pool: %v", err)
+		}
+		if err := pool.Ping(initCtx); err != nil {
+			pool.Close()
+			log.Fatalf("ping postgres: %v", err)
+		}
+		usersRepo = usersdata.NewPostgresRepository(pool)
+		staffRepo = staffdata.NewPostgresRepository(pool)
+		studentsRepo = studentsdata.NewPostgresRepository(pool)
+		parentsRepo = parentsdata.NewPostgresRepository(pool)
+		ticketsRepo = ticketsdata.NewPostgresRepository(pool)
+		settingsRepo = settingsdata.NewPostgresRepository(pool)
+		closeRepo = pool.Close
+	default:
+		usersRepo = usersdata.NewMemoryRepository()
+		staffRepo = staffdata.NewMemoryRepository()
+		studentsRepo = studentsdata.NewMemoryRepository()
+		parentsRepo = parentsdata.NewMemoryRepository()
+		ticketsRepo = ticketsdata.NewMemoryRepository()
+		settingsRepo = settingsdata.NewMemoryRepository()
+		closeRepo = func() {}
+		log.Warn("PLATFORM_DB_STORE=memory: using in-memory repositories; do not use in production")
+	}
+	defer closeRepo()
+
+	usersUC := usersbiz.NewUsecase(usersRepo)
+	staffUC := staffbiz.NewUsecase(staffRepo, usersUC)
+	studentsUC := studentsbiz.NewUsecase(studentsRepo, usersUC)
+	parentsUC := parentsbiz.NewUsecase(parentsRepo, usersUC)
+	ticketsUC := ticketsbiz.NewUsecase(ticketsRepo, usersUC)
+	settingsUC := settingsbiz.NewUsecase(settingsRepo)
+	profileUC := profilebiz.NewUsecase(usersUC, staffUC, studentsUC, parentsUC)
+
+	usersSvc := usersservice.New(usersUC, logger)
+	staffSvc := staffservice.New(staffUC, logger)
+	studentsSvc := studentsservice.New(studentsUC, logger)
+	parentsSvc := parentsservice.New(parentsUC, logger)
+	ticketsSvc := ticketsservice.New(ticketsUC, logger)
+	settingsSvc := settingsservice.New(settingsUC, logger)
+	profileSvc := profileservice.New(profileUC, logger)
+
+	registerHTTP := func(r *khttp.Router) {
+		usersSvc.RegisterHTTP(r)
+		staffSvc.RegisterHTTP(r)
+		studentsSvc.RegisterHTTP(r)
+		parentsSvc.RegisterHTTP(r)
+		ticketsSvc.RegisterHTTP(r)
+		settingsSvc.RegisterHTTP(r)
+		profileSvc.RegisterHTTP(r)
+	}
+	registerGRPC := func(s *kgrpc.Server) {
+		usersSvc.RegisterGRPC(s)
+		staffSvc.RegisterGRPC(s)
+		studentsSvc.RegisterGRPC(s)
+		parentsSvc.RegisterGRPC(s)
+		ticketsSvc.RegisterGRPC(s)
+		settingsSvc.RegisterGRPC(s)
+		profileSvc.RegisterGRPC(s)
+	}
+
+	httpSrv := server.NewHTTPServer(cfg, verifier, logger, registerHTTP)
+	grpcSrv := server.NewGRPCServer(cfg, verifier, logger, registerGRPC)
+
+	app := kratos.New(
+		kratos.ID(name),
+		kratos.Name(name),
+		kratos.Version(version),
+		kratos.Metadata(map[string]string{"service": "platform"}),
+		kratos.Logger(logger),
+		kratos.Server(httpSrv, grpcSrv),
+	)
+	if err := app.Run(); err != nil {
+		log.Fatalf("run platform service: %v", err)
+	}
+}
