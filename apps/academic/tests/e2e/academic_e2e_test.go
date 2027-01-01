@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -40,6 +41,9 @@ import (
 	assignmentsbiz "github.com/edulink/academic/internal/feature/assignments/biz"
 	assignmentsdata "github.com/edulink/academic/internal/feature/assignments/data"
 	assignmentsservice "github.com/edulink/academic/internal/feature/assignments/service"
+	attendancebiz "github.com/edulink/academic/internal/feature/attendance/biz"
+	attendancedata "github.com/edulink/academic/internal/feature/attendance/data"
+	attendanceservice "github.com/edulink/academic/internal/feature/attendance/service"
 	"github.com/edulink/academic/internal/integration"
 	"github.com/edulink/academic/internal/server"
 	"github.com/edulink/academic/internal/shared/authctx"
@@ -59,12 +63,24 @@ func migrationSQL(t *testing.T) string {
 	if !ok {
 		t.Fatal("resolve test file path")
 	}
-	path := filepath.Join(filepath.Dir(file), "..", "..", "migrations", "0001_init.sql")
-	raw, err := os.ReadFile(path)
+	dir := filepath.Join(filepath.Dir(file), "..", "..", "migrations")
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		t.Fatalf("read migration %s: %v", path, err)
+		t.Fatalf("read migrations dir %s: %v", dir, err)
 	}
-	return string(raw)
+	var combined strings.Builder
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			t.Fatalf("read migration %s: %v", entry.Name(), err)
+		}
+		combined.Write(raw)
+		combined.WriteString("\n")
+	}
+	return combined.String()
 }
 
 type e2eStack struct {
@@ -75,6 +91,7 @@ type e2eStack struct {
 	conn      *grpc.ClientConn
 	client    *http.Client
 	storage   integration.Storage
+	platform  *testutil.FakePlatform
 }
 
 func newE2EStack(t *testing.T) *e2eStack {
@@ -100,7 +117,7 @@ func newE2EStack(t *testing.T) *e2eStack {
 		t.Fatalf("apply migration: %v", err)
 	}
 	conn.Release()
-	if _, err := pool.Exec(ctx, `TRUNCATE curr, year, term, subj, cls, teach, slot, exam, grade, card, task, work, mat, file, vid CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE sync, ahist, afile, chk, att, ses, roll, curr, year, term, subj, cls, teach, slot, exam, grade, card, task, work, mat, file, vid CASCADE`); err != nil {
 		pool.Close()
 		t.Fatalf("truncate tables: %v", err)
 	}
@@ -130,6 +147,7 @@ func newE2EStack(t *testing.T) *e2eStack {
 	acadRepo := academicsdata.NewPostgresRepository(pool)
 	asmRepo := assessmentsdata.NewPostgresRepository(pool)
 	asgRepo := assignmentsdata.NewPostgresRepository(pool)
+	attRepo := attendancedata.NewPostgresRepository(pool)
 	platform := testutil.NewFakePlatform()
 	storage := integration.NewMemoryStorage()
 	thresholds := integration.NewResolver(cfg.Academic, platform)
@@ -149,15 +167,21 @@ func newE2EStack(t *testing.T) *e2eStack {
 		FrontendURL:   cfg.Integration.FrontendURL,
 		Subdomain:     cfg.Integration.Subdomain,
 	}, platform, thresholds, storage)
+	attUC := attendancebiz.NewUsecase(attRepo, cfg.Academic, attendancebiz.Settings{
+		PublicBaseURL: cfg.Integration.PublicBaseURL,
+		Timezone:      cfg.Integration.Timezone,
+	}, platform, storage)
 
 	acadSvc := academicsservice.New(acadUC, logger)
 	asmSvc := assessmentsservice.New(asmUC, logger)
 	asgSvc := assignmentsservice.New(asgUC, logger)
+	attSvc := attendanceservice.New(attUC, logger)
 
 	registerHTTP := func(r *khttp.Router) {
 		acadSvc.RegisterHTTP(r)
 		asmSvc.RegisterHTTP(r)
 		asgSvc.RegisterHTTP(r)
+		attSvc.RegisterHTTP(r)
 	}
 	registerGRPC := func(s *kgrpc.Server) {
 		acadSvc.RegisterGRPC(s)
@@ -207,6 +231,7 @@ func newE2EStack(t *testing.T) *e2eStack {
 		conn:      grpcConn,
 		client:    &http.Client{Timeout: 10 * time.Second},
 		storage:   storage,
+		platform:  platform,
 	}
 
 	t.Cleanup(func() {
@@ -948,4 +973,237 @@ func TestAcademicsCrudRoutesE2E(t *testing.T) {
 		t.Fatalf("materials = %+v", mats.GetItems())
 	}
 	_ = sub
+}
+
+func TestAttendanceE2EPostgres(t *testing.T) {
+	s := newE2EStack(t)
+	ctx := context.Background()
+	teacher := testutil.TeacherToken()
+	student := testutil.StudentToken()
+
+	const (
+		yearID    = "66666666-6666-4666-8666-666666666661"
+		classID   = "66666666-6666-4666-8666-666666666662"
+		subjectID = "66666666-6666-4666-8666-666666666663"
+		teachID   = "66666666-6666-4666-8666-666666666664"
+	)
+	if _, err := s.pool.Exec(ctx, `INSERT INTO subj (id, org_id, code, name) VALUES ($1::uuid,$2::uuid,'MTK','Matematika')`, subjectID, testutil.OrgID); err != nil {
+		t.Fatalf("insert subj: %v", err)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO year (id, org_id, school_id, name, is_active, start_date, end_date)
+		VALUES ($1::uuid,$2::uuid,$3::uuid,'2026/2027',TRUE,'2026-07-01','2027-06-30')`, yearID, testutil.OrgID, testutil.SchoolID); err != nil {
+		t.Fatalf("insert year: %v", err)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO cls (id, org_id, school_id, year_id, name, capacity, homeroom_teacher_id)
+		VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,'X E2E',32,$5::uuid)`, classID, testutil.OrgID, testutil.SchoolID, yearID, testutil.TeacherID); err != nil {
+		t.Fatalf("insert class: %v", err)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO teach (id, org_id, school_id, class_id, subject_id, teacher_id, weekly_hours, passing_grade)
+		VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,4,70)`, teachID, testutil.OrgID, testutil.SchoolID, classID, subjectID, testutil.TeacherID); err != nil {
+		t.Fatalf("insert teach: %v", err)
+	}
+	s.platform.Settings["attendance.checkin_enabled"] = true
+
+	// Roster persisted in roll.
+	s.requireStatus(s.do(http.MethodPut, "/attendance/classes/"+classID+"/roster", teacher, map[string]any{
+		"students": []map[string]any{
+			{"student_id": testutil.StudentID, "nis": "12345", "full_name": "Budi Santoso", "user_id": testutil.StudentUserID},
+			{"student_id": testutil.OtherStudentID, "nis": "12346", "full_name": "Ani Lestari"},
+		},
+	}), http.StatusOK)
+	if got := s.count(`SELECT count(*) FROM roll WHERE org_id=$1::uuid AND class_id=$2::uuid`, testutil.OrgID, classID); got != 2 {
+		t.Fatalf("roll rows = %d", got)
+	}
+
+	// Class geofence persisted on cls.
+	s.requireStatus(s.do(http.MethodPut, "/attendance/classes/"+classID+"/geofence", teacher, map[string]any{
+		"room_name": "Lab", "latitude": -6.21, "longitude": 106.81, "radius_m": 100,
+	}), http.StatusOK)
+	if got := s.count(`SELECT count(*) FROM cls WHERE id=$1::uuid AND room_name='Lab' AND geofence_radius_m=100`, classID); got != 1 {
+		t.Fatal("class geofence not persisted")
+	}
+
+	// Session creation persisted, start check-in stores QR secret.
+	createResp := s.do(http.MethodPost, "/attendance/sessions", teacher, map[string]any{
+		"class_id": classID, "session_date": "2026-12-31", "subject_id": subjectID,
+	})
+	s.requireStatus(createResp, http.StatusCreated)
+	var session map[string]any
+	if err := json.Unmarshal(createResp.body, &session); err != nil {
+		t.Fatalf("decode session: %v", err)
+	}
+	sessionID := session["id"].(string)
+	if session["status"] != "draft" || session["subject_name"] != "Matematika" || session["class_name"] != "X E2E" {
+		t.Fatalf("session = %v", session)
+	}
+	if got := s.count(`SELECT count(*) FROM ses WHERE id=$1::uuid AND org_id=$2::uuid AND status='draft'`, sessionID, testutil.OrgID); got != 1 {
+		t.Fatal("session not persisted")
+	}
+	startResp := s.do(http.MethodPost, "/attendance/sessions/"+sessionID+"/start-checkin", teacher, map[string]any{"mode": "qr"})
+	s.requireStatus(startResp, http.StatusOK)
+	if got := s.count(`SELECT count(*) FROM ses WHERE id=$1::uuid AND checkin_enabled = TRUE AND qr_secret IS NOT NULL AND geo_radius_m=100 AND checkin_mode='qr'`, sessionID); got != 1 {
+		t.Fatal("checkin window not persisted")
+	}
+
+	var qr map[string]any
+	if err := json.Unmarshal(s.do(http.MethodGet, "/attendance/sessions/"+sessionID+"/qr-token", teacher, nil).body, &qr); err != nil {
+		t.Fatalf("decode qr: %v", err)
+	}
+	token, _ := qr["token"].(string)
+	if token == "" {
+		t.Fatal("empty qr token")
+	}
+	checkinResp := s.do(http.MethodPost, "/attendance/sessions/"+sessionID+"/checkin", student, map[string]any{
+		"method": "qr", "token": token, "latitude": -6.21, "longitude": 106.81, "accuracy_m": 10,
+	})
+	s.requireStatus(checkinResp, http.StatusOK)
+	var checkin map[string]any
+	_ = json.Unmarshal(checkinResp.body, &checkin)
+	if checkin["status"] != "hadir" || checkin["already_checked_in"] != false {
+		t.Fatalf("checkin = %v", checkin)
+	}
+	if got := s.count(`SELECT count(*) FROM chk WHERE session_id=$1::uuid AND student_id=$2::uuid AND method='qr' AND status='hadir'`, sessionID, testutil.StudentID); got != 1 {
+		t.Fatal("checkin not persisted")
+	}
+	if got := s.count(`SELECT count(*) FROM att WHERE session_id=$1::uuid AND student_id=$2::uuid AND source='qr' AND status='hadir'`, sessionID, testutil.StudentID); got != 1 {
+		t.Fatal("checkin record not persisted")
+	}
+	// Repeat check-in idempotent, no second row.
+	repeat := s.do(http.MethodPost, "/attendance/sessions/"+sessionID+"/checkin", student, map[string]any{
+		"method": "qr", "token": token, "latitude": -6.21, "longitude": 106.81, "accuracy_m": 10,
+	})
+	s.requireStatus(repeat, http.StatusOK)
+	var repeatOut map[string]any
+	_ = json.Unmarshal(repeat.body, &repeatOut)
+	if repeatOut["already_checked_in"] != true {
+		t.Fatalf("repeat checkin = %v", repeatOut)
+	}
+	if got := s.count(`SELECT count(*) FROM chk WHERE session_id=$1::uuid`, sessionID); got != 1 {
+		t.Fatal("duplicate checkin row persisted")
+	}
+
+	// Live monitoring reads persisted rows.
+	var live map[string]any
+	if err := json.Unmarshal(s.do(http.MethodGet, "/attendance/sessions/"+sessionID+"/live", teacher, nil).body, &live); err != nil {
+		t.Fatalf("decode live: %v", err)
+	}
+	if live["checkin_count"].(float64) != 1 || len(live["students"].([]any)) != 2 {
+		t.Fatalf("live = %v", live)
+	}
+
+	// Submit + edit requires reason, persisted histories.
+	s.requireStatus(s.do(http.MethodPost, "/attendance/sessions/"+sessionID+"/submit", teacher, map[string]any{
+		"items":  []map[string]any{{"student_id": testutil.OtherStudentID, "status": "izin", "note": "Surat"}},
+		"source": "manual",
+	}), http.StatusOK)
+	if got := s.count(`SELECT count(*) FROM ses WHERE id=$1::uuid AND status='submitted' AND submitted_at IS NOT NULL`, sessionID); got != 1 {
+		t.Fatal("session not submitted")
+	}
+	if got := s.count(`SELECT count(*) FROM att WHERE session_id=$1::uuid AND student_id=$2::uuid AND status='izin'`, sessionID, testutil.OtherStudentID); got != 1 {
+		t.Fatal("submit record not persisted")
+	}
+	s.requireError(s.do(http.MethodPost, "/attendance/sessions/"+sessionID+"/records", teacher, map[string]any{
+		"student_id": testutil.OtherStudentID, "status": "sakit", "note": "Demam",
+	}), http.StatusBadRequest, "REASON_REQUIRED")
+	s.requireStatus(s.do(http.MethodPost, "/attendance/sessions/"+sessionID+"/records", teacher, map[string]any{
+		"student_id": testutil.OtherStudentID, "status": "sakit", "note": "Demam", "reason": "Koreksi",
+	}), http.StatusOK)
+	if got := s.count(`SELECT count(*) FROM ahist WHERE org_id=$1::uuid AND model_type='attendance_record' AND meta->>'reason'='Koreksi'`, testutil.OrgID); got < 1 {
+		t.Fatal("edit history reason not persisted")
+	}
+
+	// Attachment upload + attach persisted in afile.
+	var mp bytes.Buffer
+	writer := multipart.NewWriter(&mp)
+	part, _ := writer.CreateFormFile("file", "surat.pdf")
+	_, _ = io.WriteString(part, "bukti surat")
+	_ = writer.Close()
+	req, _ := http.NewRequest(http.MethodPost, s.apiURL+"/attendance/uploads", &mp)
+	req.Header.Set("Authorization", "Bearer "+teacher)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	upResp, err := s.client.Do(req)
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	upRaw, _ := io.ReadAll(upResp.Body)
+	upResp.Body.Close()
+	if upResp.StatusCode != http.StatusCreated {
+		t.Fatalf("upload status=%d body=%s", upResp.StatusCode, upRaw)
+	}
+	var uploaded map[string]any
+	_ = json.Unmarshal(upRaw, &uploaded)
+	storageKey := uploaded["storage_key"].(string)
+	var recordID string
+	if err := s.pool.QueryRow(ctx, `SELECT id::text FROM att WHERE session_id=$1::uuid AND student_id=$2::uuid`,
+		sessionID, testutil.OtherStudentID).Scan(&recordID); err != nil {
+		t.Fatalf("query record id: %v", err)
+	}
+	respAtt := s.do(http.MethodPost, "/attendance/records/"+recordID+"/attachments", teacher, map[string]any{
+		"storage_key": storageKey, "file_name": "surat.pdf", "mime_type": "application/pdf",
+		"size_bytes": 11, "reason": "Bukti surat",
+	})
+	s.requireStatus(respAtt, http.StatusCreated)
+	if got := s.count(`SELECT count(*) FROM afile WHERE org_id=$1::uuid AND record_id=$2::uuid AND storage_key=$3 AND deleted_at IS NULL`, testutil.OrgID, recordID, storageKey); got != 1 {
+		t.Fatal("attachment not persisted")
+	}
+
+	// Student/parent view + recap from persisted rows.
+	var studentList map[string]any
+	if err := json.Unmarshal(s.do(http.MethodGet, "/attendance/students/"+testutil.StudentID, student, nil).body, &studentList); err != nil {
+		t.Fatalf("decode student attendance: %v", err)
+	}
+	if len(studentList["items"].([]any)) != 1 {
+		t.Fatalf("student attendance = %v", studentList)
+	}
+	var recap map[string]any
+	if err := json.Unmarshal(s.do(http.MethodGet, "/attendance/recap?class_id="+classID+"&year=2026&month=12", teacher, nil).body, &recap); err != nil {
+		t.Fatalf("decode recap: %v", err)
+	}
+	if len(recap["items"].([]any)) < 2 {
+		t.Fatalf("recap = %v", recap)
+	}
+
+	// Offline sync persisted + idempotent.
+	create2 := s.do(http.MethodPost, "/attendance/sessions", teacher, map[string]any{
+		"class_id": classID, "session_date": "2026-12-30",
+	})
+	s.requireStatus(create2, http.StatusCreated)
+	var session2 map[string]any
+	_ = json.Unmarshal(create2.body, &session2)
+	session2ID := session2["id"].(string)
+	syncResp := s.do(http.MethodPost, "/attendance/sync", teacher, map[string]any{
+		"school_id": testutil.SchoolID, "session_id": session2ID, "idempotency_key": "e2e-offline",
+		"items": []map[string]any{{
+			"student_id": testutil.StudentID, "status": "hadir",
+			"recorded_at": time.Now().UTC().Format(time.RFC3339), "notes": "offline",
+		}},
+	})
+	s.requireStatus(syncResp, http.StatusOK)
+	var syncOut map[string]any
+	_ = json.Unmarshal(syncResp.body, &syncOut)
+	if syncOut["status"] != "applied" || syncOut["synced_count"].(float64) != 1 {
+		t.Fatalf("sync = %v", syncOut)
+	}
+	if got := s.count(`SELECT count(*) FROM sync WHERE idempotency_key='e2e-offline' AND org_id=$1::uuid`, testutil.OrgID); got != 1 {
+		t.Fatal("sync log not persisted")
+	}
+	dupSync := s.do(http.MethodPost, "/attendance/sync", teacher, map[string]any{
+		"school_id": testutil.SchoolID, "session_id": session2ID, "idempotency_key": "e2e-offline",
+		"items": []map[string]any{{
+			"student_id": testutil.StudentID, "status": "hadir",
+			"recorded_at": time.Now().UTC().Format(time.RFC3339),
+		}},
+	})
+	s.requireStatus(dupSync, http.StatusOK)
+	var dupOut map[string]any
+	_ = json.Unmarshal(dupSync.body, &dupOut)
+	if dupOut["status"] != "duplicate_ignored" {
+		t.Fatalf("dup sync = %v", dupOut)
+	}
+
+	// Cross-school token denied.
+	s.requireError(s.do(http.MethodGet, "/attendance/sessions/"+sessionID,
+		testutil.Token(testutil.TeacherID, map[string]any{
+			"roles": []string{"teacher"}, "schools": []string{testutil.OtherSchoolID},
+		}), nil), http.StatusNotFound, "NOT_FOUND")
 }

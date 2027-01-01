@@ -21,6 +21,9 @@ import (
 	assignmentsbiz "github.com/edulink/academic/internal/feature/assignments/biz"
 	assignmentsdata "github.com/edulink/academic/internal/feature/assignments/data"
 	assignmentsservice "github.com/edulink/academic/internal/feature/assignments/service"
+	attendancebiz "github.com/edulink/academic/internal/feature/attendance/biz"
+	attendancedata "github.com/edulink/academic/internal/feature/attendance/data"
+	attendanceservice "github.com/edulink/academic/internal/feature/attendance/service"
 	"github.com/edulink/academic/internal/integration"
 	"github.com/edulink/academic/internal/server"
 	"github.com/edulink/academic/internal/shared/authctx"
@@ -71,6 +74,7 @@ func main() {
 		academicsRepo   academicsbiz.Repository
 		assessmentsRepo assessmentsbiz.Repository
 		assignmentsRepo assignmentsbiz.Repository
+		attendanceRepo  attendancebiz.Repository
 		closeRepo       func()
 	)
 	initCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -88,12 +92,14 @@ func main() {
 		academicsRepo = academicsdata.NewPostgresRepository(pool)
 		assessmentsRepo = assessmentsdata.NewPostgresRepository(pool)
 		assignmentsRepo = assignmentsdata.NewPostgresRepository(pool)
+		attendanceRepo = attendancedata.NewPostgresRepository(pool)
 		closeRepo = pool.Close
 	default:
 		store := memdb.NewStore()
 		academicsRepo = academicsdata.NewMemoryRepositoryWithStore(store)
 		assessmentsRepo = assessmentsdata.NewMemoryRepositoryWithStore(store)
 		assignmentsRepo = assignmentsdata.NewMemoryRepositoryWithStore(store)
+		attendanceRepo = attendancedata.NewMemoryRepositoryWithStore(store)
 		closeRepo = func() {}
 		log.Warn("ACADEMIC_DB_STORE=memory: using in-memory repositories; do not use in production")
 	}
@@ -118,11 +124,17 @@ func main() {
 	academicsSvc := academicsservice.New(academicsUC, logger)
 	assessmentsSvc := assessmentsservice.New(assessmentsUC, logger)
 	assignmentsSvc := assignmentsservice.New(assignmentsUC, logger)
+	attendanceUC := attendancebiz.NewUsecase(attendanceRepo, cfg.Academic, attendancebiz.Settings{
+		PublicBaseURL: cfg.Integration.PublicBaseURL,
+		Timezone:      cfg.Integration.Timezone,
+	}, platform, storage)
+	attendanceSvc := attendanceservice.New(attendanceUC, logger)
 
 	registerHTTP := func(r *khttp.Router) {
 		academicsSvc.RegisterHTTP(r)
 		assessmentsSvc.RegisterHTTP(r)
 		assignmentsSvc.RegisterHTTP(r)
+		attendanceSvc.RegisterHTTP(r)
 	}
 	registerGRPC := func(s *kgrpc.Server) {
 		academicsSvc.RegisterGRPC(s)

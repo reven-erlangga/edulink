@@ -55,3 +55,16 @@ academic:
   max_remedial_per_subject: 2
   material_max_upload_mb: 25
   video_segment_seconds: 6
+  attendance_checkin_enabled: false
+  attendance_push_checkin_enabled: false
+  attendance_qr_rotation_seconds: 20
+  attendance_qr_ttl_grace_buckets: 1
+  attendance_checkin_window_minutes: 30
+  attendance_checkin_before_minutes: 10
+  attendance_late_after_minutes: 10
+  attendance_geofence_enabled: true
+  attendance_geofence_radius_m: 100
+  attendance_geofence_required_for_checkin: true
+  attendance_geofence_max_accuracy_m: 100
+  attendance_allow_empty_submit: true
+  attendance_max_upload_mb: 5

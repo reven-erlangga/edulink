@@ -2,14 +2,17 @@
 
 Go **Kratos** academic microservice (feature-driven) that owns curriculum
 catalogs, academic periods, classes, teaching assignments, assessments,
-grades, report cards, assignments, learning materials, and learning-video
-metadata.
+grades, report cards, assignments, learning materials, learning-video
+metadata, and **attendance** (sessions, records, QR/geofence check-in, live
+monitoring, recap, offline sync, attachments/history, student/parent views).
 
 The service owns its own PostgreSQL database (`edulink_academic`), communicates
-internally over gRPC, and exposes the same protobuf contract over HTTP/JSON
-(`/api/v1`) and gRPC (`:9105`). It intentionally has **no enrollment** domain:
-student, guardian, and enrollment ownership remains with backend/platform
-services.
+internally over gRPC, and exposes the existing protobuf contract over HTTP/JSON
+(`/api/v1`) and gRPC (`:9105`). Attendance is exposed over HTTP/JSON. It
+intentionally has **no enrollment** domain: student, guardian, and enrollment
+ownership remains with backend/platform services; attendance uses a minimal
+class roster read-model (`roll`) synced from SIS/platform plus platform student/
+guardian lookups.
 
 ## Features
 
@@ -18,6 +21,7 @@ services.
 | `academics` | `curr`, `year`, `term`, `subj`, `cls`, `teach`, `slot` | curriculum catalog, academic-year period wizard (60–400 days), semesters, subjects, classes, class-subject upsert, timetable slots with overlap conflict detection |
 | `assessments` | `exam`, `grade`, `card` | assessments (`daily`/`midterm`/`final`/`remedial`), batch grade upsert (max 500 rows), remedial limit per subject, report cards with weighted final score and completeness gate, publish, PDF, student analytics, school export |
 | `assignments` | `task`, `work`, `mat`, `file`, `vid` | assignments, student submissions (late detection), grading, class materials with attachment validation/cleanup, learning-video metadata and playback URLs (HLS/MP4/embed) |
+| `attendance` | `ses`, `att`, `chk`, `afile`, `ahist`, `sync`, `roll` | schedule-aware sessions (slot/lesson bounds, phase), bulk/single submit with edit reasons + history, dynamic HMAC QR tokens (`v1|session|bucket|sig`), server-side geofence (class override, platform school geofence fallback), late detection, live monitoring, monthly recap, offline last-write-wins sync with conflicts, evidence attachments via storage, student/parent views, check-in without enrollment via class roster read-model |
 
 All timestamps are UTC in storage; local date/time fields follow the configured
 timezone. All user-facing messages are in Indonesian.
@@ -33,8 +37,8 @@ timezone. All user-facing messages are in Indonesian.
 
 **Out of scope**
 
-- Enrollment (explicitly excluded)
-- Attendance and CBT/proctoring
+- Enrollment (explicitly excluded; attendance uses the `roll` class roster read-model)
+- CBT/proctoring (owned by `apps/cbt`)
 - Student, guardian, teacher, and user master data (owned by platform)
 - Notification/push delivery
 - Binary media transcoding and long-term media storage
@@ -53,13 +57,15 @@ apps/academic/
 │   ├── feature/
 │   │   ├── academics/                     # biz / data (memory + postgres) / service
 │   │   ├── assessments/
-│   │   └── assignments/
+│   │   ├── assignments/
+│   │   └── attendance/                    # biz (QR/geo/rules/usecase) / data / service
 │   ├── integration/                       # platform HTTP client, thresholds, storage, PDF
 │   ├── server/                            # Kratos HTTP/gRPC servers + auth filter/interceptor
 │   └── shared/                            # apperr, authctx, grpcx, httpx, memdb,
 │                                          # pagination, pgxerr, protoconv, rbac, repoerr,
 │                                          # scope, validate
 ├── migrations/0001_init.sql               # 15 one-syllable tables, cascades, indexes, checks
+├── migrations/0002_attendance.sql         # attendance tables + roster + class geofence cols
 ├── scripts/seed_dev.sql                   # dev-only fixtures
 ├── tests/
 │   ├── testutil/                          # JWT signing, contexts, configurable fake platform
@@ -95,6 +101,15 @@ and enums use protobuf enum names. Unknown JSON fields are rejected.
 | Academics | `/academic/context`, `POST/GET /curricula`, `POST/GET /academic-years`, `POST /academic-years/period`, `PUT /academic-years/{id}/period`, `POST /academic-years/{id}/activate`, `POST/GET /semesters`, `POST/GET /subjects`, `PUT /subjects/{id}`, `POST/GET /classes`, `GET/PUT/DELETE /classes/{id}`, `POST /classes/copy`, `POST /classes/{class_id}/subjects`, `PUT/DELETE /classes/{class_id}/subjects/{subject_id}`, `POST/GET /timetable-slots`, `DELETE /timetable-slots/{id}` | `edulink.academic.v1.AcademicsService` |
 | Assessments | `POST/GET /assessments`, `POST /assessments/{assessment_id}/remedial`, `POST/GET /assessments/{assessment_id}/grades`, `PUT /assessments/{assessment_id}/grades/{student_id}`, `GET /report-cards`, `POST /report-cards/generate`, `POST /report-cards/{report_card_id}/publish`, `POST /report-cards/{report_card_id}/pdf`, `GET /students/{student_id}/analytics`, `GET /schools/{school_id}/export` | `edulink.academic.v1.AssessmentsService` |
 | Assignments | `POST/GET /assignments`, `GET /students/{student_id}/assignments`, `GET /assignments/{assignment_id}/submissions`, `GET /my-submissions`, `POST /assignments/{assignment_id}/submit`, `PUT /submissions/{submission_id}/grade`, `POST/GET /materials`, `DELETE /materials/{material_id}`, `POST/GET /learning-videos`, `GET/PUT/DELETE /learning-videos/{id}` | `edulink.academic.v1.AssignmentsService` |
+| Attendance | `PUT/GET /attendance/classes/{class_id}/roster`, `PUT /attendance/classes/{class_id}/geofence`, `GET/POST /attendance/sessions`, `GET /attendance/sessions/{id}`, `POST /attendance/sessions/{id}/start-checkin`, `GET /attendance/sessions/{id}/qr-token`, `GET /attendance/sessions/{id}/records`, `POST /attendance/sessions/{id}/records`, `POST /attendance/sessions/{id}/submit`, `GET /attendance/sessions/{id}/live`, `POST /attendance/sessions/{id}/checkin`, `GET /attendance/sessions/{id}/checkin-info`, `GET /attendance/recap`, `POST /attendance/sync`, `GET /attendance/records/{id}/history`, `POST /attendance/uploads`, `POST /attendance/records/{id}/attachments`, `DELETE /attendance/attachments/{id}`, `GET /attendance/students/{student_id}`, `GET /attendance/students/{student_id}/sessions/{session_id}` | HTTP/JSON |
+
+Attendance endpoints return JSON (not protojson) with snake_case fields. QR
+check-in uses the dynamic token returned by the teacher endpoint; check-in
+verifies token bucket/expiry and optional geofence on the server. Error codes
+include `SESSION_CLOSED`, `CHECKIN_NOT_ACTIVE`, `QR_INVALID`, `QR_EXPIRED`,
+`REASON_REQUIRED`, `LOCATION_REQUIRED`, `LOCATION_INACCURATE`,
+`OUTSIDE_GEOFENCE`. The roster read-model endpoint (`PUT .../roster`) is the
+sync hook used because this service does not own enrollment.
 
 gRPC clients call `/<package>.<Service>/<Method>`, for example
 `/edulink.academic.v1.AcademicsService/AcademicContext`, with the same
@@ -150,13 +165,20 @@ capacity, weekly hours, passing-grade and weekday bounds, teacher load warning,
 period length, auto-year count, max grades per batch, report-card weights, video
 segment expectation). They are never hardcoded in usecases.
 `internal/integration/thresholds.go` merges platform settings (when available)
-with the config values as fallback.
+with the config values as fallback. Attendance resolves `attendance.*` settings
+from platform (`attendance.checkin_enabled`, `attendance.qr_rotation_seconds`,
+`attendance.qr_ttl_grace_buckets`, `attendance.checkin_window_minutes`,
+`attendance.late_after_minutes`, `attendance.geofence_*`,
+`attendance.allow_empty_submit`) with config fallback and reads school/class
+geofence from platform `GET /api/v1/school-settings/geofence/{school_id}` when
+class override is empty.
 
 ## Integrations
 
 - **Platform (`ACADEMIC_PLATFORM_URL`)** — optional HTTP client forwarding the
   caller's Bearer token. Resolves user/student names, validates teacher roles,
-  reads platform settings, and lists guardian children when exposed. When the
+  reads platform settings + school geofence, and lists guardian children when
+  exposed. When the
   URL is empty or the platform is unreachable, calls return unavailable and
   academic features use config fallbacks (student name `"Siswa"`, no teacher
   role enforcement, configured thresholds).
@@ -193,18 +215,26 @@ PostgreSQL database `edulink_academic` with one-syllable tables:
 | `mat` | class materials |
 | `file` | material attachments |
 | `vid` | learning-video metadata |
+| `ses` | attendance sessions (status, check-in window/mode/QR secret, geofence snapshot, schedule/period bounds) |
+| `att` | attendance records (status, note, source, arrived_at, editor/timestamps) |
+| `chk` | student QR/push check-ins (method, status, geo_ok, distance/accuracy) |
+| `afile` | attendance evidence attachments (soft delete) |
+| `ahist` | attendance change history (`changes`/`meta` JSONB incl. edit reason) |
+| `sync` | offline attendance sync logs (unique idempotency key, counts) |
+| `roll` | class roster read-model (student/name/NIS/user) for attendance |
 
 Foreign keys cascade on class/subject/assignment deletion so removing a class
 removes its teaching, timetable, assessment, grade, assignment, material, and
 video rows. Apply the schema:
 
 ```bash
-# Compose mounts migrations/0001_init.sql into academic-postgres on a fresh volume
+# Compose mounts migrations/0001_init.sql + 0002_attendance.sql into academic-postgres on a fresh volume
 COMPOSE_PROFILES=academic docker compose up -d academic-postgres academic
 
 # Or apply manually to an existing database
 psql "postgres://academic:academic@127.0.0.1:5439/edulink_academic?sslmode=disable" \
-  -f apps/academic/migrations/0001_init.sql
+  -f apps/academic/migrations/0001_init.sql \
+  -f apps/academic/migrations/0002_attendance.sql
 ```
 
 ## Running
@@ -254,5 +284,6 @@ Makefile equivalents: `make test`, `make test-unit`, `make test-feature`,
 
 E2E tests are tagged `//go:build e2e` and read `ACADEMIC_E2E_DATABASE_URL`
 (default `postgres://academic:academic@127.0.0.1:5439/edulink_academic?sslmode=disable`).
-They truncate all 15 tables before each test and verify HTTP + gRPC flows,
-storage cleanup, DB persistence, and cascade deletes.
+They truncate all academic + attendance tables before each test and verify HTTP +
+gRPC flows, attendance QR/check-in/live/recap/sync/attachments, storage cleanup,
+DB persistence, and cascade deletes.

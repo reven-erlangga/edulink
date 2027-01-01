@@ -101,6 +101,21 @@ type AcademicConfig struct {
 	MaxRemedialPerSubject  int     `yaml:"max_remedial_per_subject"`
 	MaterialMaxUploadMB    int64   `yaml:"material_max_upload_mb"`
 	VideoSegmentSeconds    int     `yaml:"video_segment_seconds"`
+
+	// Attendance automation thresholds (backend/scripts/seed_config.py).
+	AttendanceCheckinEnabled          bool  `yaml:"attendance_checkin_enabled"`
+	AttendancePushCheckinEnabled      bool  `yaml:"attendance_push_checkin_enabled"`
+	AttendanceQRRotationSeconds       int   `yaml:"attendance_qr_rotation_seconds"`
+	AttendanceQRTTLGraceBuckets       int   `yaml:"attendance_qr_ttl_grace_buckets"`
+	AttendanceCheckinWindowMinutes    int   `yaml:"attendance_checkin_window_minutes"`
+	AttendanceCheckinBeforeMinutes    int   `yaml:"attendance_checkin_before_minutes"`
+	AttendanceLateAfterMinutes        int   `yaml:"attendance_late_after_minutes"`
+	AttendanceGeofenceEnabled         bool  `yaml:"attendance_geofence_enabled"`
+	AttendanceGeofenceRadiusM         int   `yaml:"attendance_geofence_radius_m"`
+	AttendanceGeofenceRequiredCheckin bool  `yaml:"attendance_geofence_required_for_checkin"`
+	AttendanceGeofenceMaxAccuracyM    int   `yaml:"attendance_geofence_max_accuracy_m"`
+	AttendanceAllowEmptySubmit        bool  `yaml:"attendance_allow_empty_submit"`
+	AttendanceMaxUploadMB             int64 `yaml:"attendance_max_upload_mb"`
 }
 
 // Load reads YAML from path and applies environment overrides.
@@ -148,30 +163,43 @@ func Default() *Config {
 			StorageDriver:     "memory",
 		},
 		Academic: AcademicConfig{
-			ClassCapacityMin:       1,
-			ClassCapacityMax:       200,
-			ClassDefaultCapacity:   32,
-			WeeklyHoursMin:         1,
-			WeeklyHoursMax:         40,
-			WeeklyHoursDefault:     2,
-			PassingGradeMin:        0,
-			PassingGradeMax:        100,
-			TimetableDayMin:        0,
-			TimetableDayMax:        6,
-			TeacherWeeklyJPWarning: 24,
-			PeriodMinDays:          60,
-			PeriodMaxDays:          400,
-			AutoYearsMin:           1,
-			AutoYearsMax:           10,
-			MaxGradesPerBatch:      500,
-			DefaultPassingGrade:    70,
-			WeightDaily:            0.4,
-			WeightMidterm:          0.3,
-			WeightFinal:            0.3,
-			CompletenessMin:        0.5,
-			MaxRemedialPerSubject:  2,
-			MaterialMaxUploadMB:    25,
-			VideoSegmentSeconds:    6,
+			ClassCapacityMin:                  1,
+			ClassCapacityMax:                  200,
+			ClassDefaultCapacity:              32,
+			WeeklyHoursMin:                    1,
+			WeeklyHoursMax:                    40,
+			WeeklyHoursDefault:                2,
+			PassingGradeMin:                   0,
+			PassingGradeMax:                   100,
+			TimetableDayMin:                   0,
+			TimetableDayMax:                   6,
+			TeacherWeeklyJPWarning:            24,
+			PeriodMinDays:                     60,
+			PeriodMaxDays:                     400,
+			AutoYearsMin:                      1,
+			AutoYearsMax:                      10,
+			MaxGradesPerBatch:                 500,
+			DefaultPassingGrade:               70,
+			WeightDaily:                       0.4,
+			WeightMidterm:                     0.3,
+			WeightFinal:                       0.3,
+			CompletenessMin:                   0.5,
+			MaxRemedialPerSubject:             2,
+			MaterialMaxUploadMB:               25,
+			VideoSegmentSeconds:               6,
+			AttendanceCheckinEnabled:          false,
+			AttendancePushCheckinEnabled:      false,
+			AttendanceQRRotationSeconds:       20,
+			AttendanceQRTTLGraceBuckets:       1,
+			AttendanceCheckinWindowMinutes:    30,
+			AttendanceCheckinBeforeMinutes:    10,
+			AttendanceLateAfterMinutes:        10,
+			AttendanceGeofenceEnabled:         true,
+			AttendanceGeofenceRadiusM:         100,
+			AttendanceGeofenceRequiredCheckin: true,
+			AttendanceGeofenceMaxAccuracyM:    100,
+			AttendanceAllowEmptySubmit:        true,
+			AttendanceMaxUploadMB:             5,
 		},
 	}
 }
@@ -324,6 +352,14 @@ func (c *Config) Validate() error {
 	}
 	if a.VideoSegmentSeconds < 1 {
 		return fmt.Errorf("academic.video_segment_seconds must be positive")
+	}
+	if a.AttendanceQRRotationSeconds <= 0 || a.AttendanceQRTTLGraceBuckets < 0 {
+		return fmt.Errorf("invalid attendance QR configuration")
+	}
+	if a.AttendanceCheckinWindowMinutes <= 0 || a.AttendanceLateAfterMinutes < 0 ||
+		a.AttendanceCheckinBeforeMinutes < 0 || a.AttendanceGeofenceRadiusM <= 0 ||
+		a.AttendanceGeofenceMaxAccuracyM <= 0 || a.AttendanceMaxUploadMB <= 0 {
+		return fmt.Errorf("invalid attendance configuration")
 	}
 	return nil
 }

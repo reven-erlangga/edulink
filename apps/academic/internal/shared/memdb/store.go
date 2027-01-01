@@ -8,6 +8,7 @@ import (
 	academicsbiz "github.com/edulink/academic/internal/feature/academics/biz"
 	assessmentsbiz "github.com/edulink/academic/internal/feature/assessments/biz"
 	assignmentsbiz "github.com/edulink/academic/internal/feature/assignments/biz"
+	attendancebiz "github.com/edulink/academic/internal/feature/attendance/biz"
 )
 
 // Store holds all tables shared across academic feature repositories.
@@ -31,6 +32,15 @@ type Store struct {
 	Materials   map[string]*assignmentsbiz.Material
 	Attachments map[string]*assignmentsbiz.MaterialAttachment
 	Videos      map[string]*assignmentsbiz.LearningVideo
+
+	AttendanceSessions    map[string]*attendancebiz.Session
+	AttendanceRecords     map[string]*attendancebiz.Record
+	AttendanceCheckins    map[string]*attendancebiz.Checkin
+	AttendanceAttachments map[string]*attendancebiz.Attachment
+	AttendanceHistories   map[string]*attendancebiz.History
+	AttendanceSync        map[string]*attendancebiz.SyncLog
+	Roster                map[string]*attendancebiz.RosterStudent
+	ClassGeo              map[string]*attendancebiz.ClassGeo
 }
 
 // NewStore creates a new empty shared store.
@@ -51,5 +61,14 @@ func NewStore() *Store {
 		Materials:     map[string]*assignmentsbiz.Material{},
 		Attachments:   map[string]*assignmentsbiz.MaterialAttachment{},
 		Videos:        map[string]*assignmentsbiz.LearningVideo{},
+
+		AttendanceSessions:    map[string]*attendancebiz.Session{},
+		AttendanceRecords:     map[string]*attendancebiz.Record{},
+		AttendanceCheckins:    map[string]*attendancebiz.Checkin{},
+		AttendanceAttachments: map[string]*attendancebiz.Attachment{},
+		AttendanceHistories:   map[string]*attendancebiz.History{},
+		AttendanceSync:        map[string]*attendancebiz.SyncLog{},
+		Roster:                map[string]*attendancebiz.RosterStudent{},
+		ClassGeo:              map[string]*attendancebiz.ClassGeo{},
 	}
 }

@@ -86,11 +86,12 @@ func ParentToken() string {
 
 // FakePlatform is a configurable in-memory platform integration client.
 type FakePlatform struct {
-	Users    map[string]*integration.User
-	Students map[string]*integration.Student
-	ByUser   map[string]string
-	Children map[string][]string
-	Settings map[string]any
+	Users     map[string]*integration.User
+	Students  map[string]*integration.Student
+	ByUser    map[string]string
+	Children  map[string][]string
+	Settings  map[string]any
+	Geofences map[string]*integration.SchoolGeofence
 }
 
 // NewFakePlatform returns a fake platform preloaded with a teacher, a student
@@ -104,9 +105,10 @@ func NewFakePlatform() *FakePlatform {
 		Students: map[string]*integration.Student{
 			StudentID: {ID: StudentID, UserID: StudentUserID, NIS: "12345", IsActive: true},
 		},
-		ByUser:   map[string]string{StudentUserID: StudentID},
-		Children: map[string][]string{ParentID: {StudentID}},
-		Settings: map[string]any{},
+		ByUser:    map[string]string{StudentUserID: StudentID},
+		Children:  map[string][]string{ParentID: {StudentID}},
+		Settings:  map[string]any{},
+		Geofences: map[string]*integration.SchoolGeofence{},
 	}
 }
 
@@ -143,6 +145,16 @@ func (f *FakePlatform) GetSetting(_ context.Context, key string) (any, bool, err
 	}
 	v, ok := f.Settings[key]
 	return v, ok, nil
+}
+
+// GetSchoolGeofence returns a configured geofence or ErrNotFound.
+func (f *FakePlatform) GetSchoolGeofence(_ context.Context, schoolID string) (*integration.SchoolGeofence, error) {
+	if f.Geofences != nil {
+		if geo, ok := f.Geofences[schoolID]; ok {
+			return geo, nil
+		}
+	}
+	return nil, integration.ErrNotFound
 }
 
 // ListChildren returns linked student ids for a guardian user.

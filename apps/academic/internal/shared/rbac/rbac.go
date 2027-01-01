@@ -11,17 +11,20 @@ import (
 
 // Permission identifiers matching backend/app/core/permissions.py.
 const (
-	ClassRead         = "class.read"
-	ClassManage       = "class.manage"
-	SubjectRead       = "subject.read"
-	SubjectManage     = "subject.manage"
-	AssessmentRead    = "assessment.read"
-	AssessmentWrite   = "assessment.write"
-	GradeRead         = "grade.read"
-	GradeWrite        = "grade.write"
-	ReportCardRead    = "report_card.read"
-	ReportCardPublish = "report_card.publish"
-	SchoolRead        = "school.read"
+	ClassRead          = "class.read"
+	ClassManage        = "class.manage"
+	SubjectRead        = "subject.read"
+	SubjectManage      = "subject.manage"
+	AssessmentRead     = "assessment.read"
+	AssessmentWrite    = "assessment.write"
+	GradeRead          = "grade.read"
+	GradeWrite         = "grade.write"
+	ReportCardRead     = "report_card.read"
+	ReportCardPublish  = "report_card.publish"
+	AttendanceRead     = "attendance.read"
+	AttendanceWrite    = "attendance.write"
+	AttendanceOverride = "attendance.override"
+	SchoolRead         = "school.read"
 )
 
 func set(items ...string) map[string]struct{} {
@@ -38,36 +41,37 @@ var rolePermissions = map[string]map[string]struct{}{
 	"owner": set(
 		ClassRead, ClassManage, SubjectRead, SubjectManage,
 		AssessmentRead, AssessmentWrite, GradeRead, GradeWrite,
-		ReportCardPublish, SchoolRead,
+		ReportCardPublish, SchoolRead, AttendanceRead, AttendanceWrite, AttendanceOverride,
 	),
 	"admin": set(
 		ClassRead, ClassManage, SubjectRead, SubjectManage,
 		AssessmentWrite, GradeRead, GradeWrite,
-		ReportCardPublish, SchoolRead,
+		ReportCardPublish, SchoolRead, AttendanceRead, AttendanceWrite,
 	),
 	// Superadmin is treated as admin for staff-level academic operations.
 	"superadmin": set(
 		ClassRead, ClassManage, SubjectRead, SubjectManage,
 		AssessmentWrite, GradeRead, GradeWrite,
-		ReportCardPublish, SchoolRead,
+		ReportCardPublish, SchoolRead, AttendanceRead, AttendanceWrite,
 	),
-	"treasurer": set(ClassRead, SubjectRead, GradeRead, SchoolRead),
+	"treasurer": set(ClassRead, SubjectRead, GradeRead, SchoolRead, AttendanceRead),
 	"principal": set(
 		ClassRead, ClassManage, SubjectRead, SubjectManage,
 		AssessmentRead, GradeRead, ReportCardRead, ReportCardPublish, SchoolRead,
+		AttendanceRead, AttendanceOverride,
 	),
 	"teacher": set(
 		ClassRead, ClassManage, SubjectRead, SubjectManage,
 		AssessmentRead, AssessmentWrite, GradeRead, GradeWrite,
-		ReportCardRead, SchoolRead,
+		ReportCardRead, SchoolRead, AttendanceRead, AttendanceWrite,
 	),
 	"student": set(
-		ClassRead, SubjectRead, AssessmentRead, GradeRead, ReportCardRead,
+		ClassRead, SubjectRead, AssessmentRead, GradeRead, ReportCardRead, AttendanceRead,
 	),
-	"parent":    set(ClassRead, GradeRead, ReportCardRead),
-	"finance":   set(ClassRead, SubjectRead, GradeRead),
-	"librarian": set(ClassRead, SubjectRead, GradeRead),
-	"staff":     set(ClassRead, SubjectRead, GradeRead),
+	"parent":    set(ClassRead, GradeRead, ReportCardRead, AttendanceRead),
+	"finance":   set(ClassRead, SubjectRead, GradeRead, AttendanceRead),
+	"librarian": set(ClassRead, SubjectRead, GradeRead, AttendanceRead),
+	"staff":     set(ClassRead, SubjectRead, GradeRead, AttendanceRead),
 	"it":        set(),
 }
 

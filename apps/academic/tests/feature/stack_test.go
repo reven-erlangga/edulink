@@ -32,6 +32,9 @@ import (
 	assignmentsbiz "github.com/edulink/academic/internal/feature/assignments/biz"
 	assignmentsdata "github.com/edulink/academic/internal/feature/assignments/data"
 	assignmentsservice "github.com/edulink/academic/internal/feature/assignments/service"
+	attendancebiz "github.com/edulink/academic/internal/feature/attendance/biz"
+	attendancedata "github.com/edulink/academic/internal/feature/attendance/data"
+	attendanceservice "github.com/edulink/academic/internal/feature/attendance/service"
 	"github.com/edulink/academic/internal/integration"
 	"github.com/edulink/academic/internal/server"
 	"github.com/edulink/academic/internal/shared/authctx"
@@ -67,6 +70,7 @@ func newStack(t *testing.T) *stack {
 	acadRepo := academicsdata.NewMemoryRepositoryWithStore(store)
 	asmRepo := assessmentsdata.NewMemoryRepositoryWithStore(store)
 	asgRepo := assignmentsdata.NewMemoryRepositoryWithStore(store)
+	attRepo := attendancedata.NewMemoryRepositoryWithStore(store)
 	platform := testutil.NewFakePlatform()
 	storage := integration.NewMemoryStorage()
 	thresholds := integration.NewResolver(cfg.Academic, platform)
@@ -86,11 +90,16 @@ func newStack(t *testing.T) *stack {
 		FrontendURL:   cfg.Integration.FrontendURL,
 		Subdomain:     cfg.Integration.Subdomain,
 	}, platform, thresholds, storage)
+	attUC := attendancebiz.NewUsecase(attRepo, cfg.Academic, attendancebiz.Settings{
+		PublicBaseURL: cfg.Integration.PublicBaseURL,
+		Timezone:      cfg.Integration.Timezone,
+	}, platform, storage)
 
 	logger := log.NewStdLogger(io.Discard)
 	acadSvc := academicsservice.New(acadUC, logger)
 	asmSvc := assessmentsservice.New(asmUC, logger)
 	asgSvc := assignmentsservice.New(asgUC, logger)
+	attSvc := attendanceservice.New(attUC, logger)
 
 	verifier, err := authctx.NewVerifier(authctx.Config{
 		Secret: testutil.Secret,
@@ -105,6 +114,7 @@ func newStack(t *testing.T) *stack {
 		acadSvc.RegisterHTTP(r)
 		asmSvc.RegisterHTTP(r)
 		asgSvc.RegisterHTTP(r)
+		attSvc.RegisterHTTP(r)
 	}
 	registerGRPC := func(s *kgrpc.Server) {
 		acadSvc.RegisterGRPC(s)

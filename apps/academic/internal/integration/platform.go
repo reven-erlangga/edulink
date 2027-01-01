@@ -39,12 +39,33 @@ type Student struct {
 	IsActive bool   `json:"is_active"`
 }
 
+// GeofenceClass is a class geofence entry from platform school settings.
+type GeofenceClass struct {
+	ClassID   string   `json:"class_id"`
+	ClassName string   `json:"class_name"`
+	RoomName  string   `json:"room_name"`
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+	RadiusM   *int     `json:"radius_m"`
+}
+
+// SchoolGeofence is the school attendance geofence with class overrides.
+type SchoolGeofence struct {
+	SchoolID   string          `json:"school_id"`
+	SchoolName string          `json:"school_name"`
+	Latitude   *float64        `json:"latitude"`
+	Longitude  *float64        `json:"longitude"`
+	RadiusM    *int            `json:"radius_m"`
+	Classes    []GeofenceClass `json:"classes"`
+}
+
 // PlatformClient is the interface-backed client for the platform service.
 type PlatformClient interface {
 	GetUser(ctx context.Context, id string) (*User, error)
 	GetStudent(ctx context.Context, id string) (*Student, error)
 	GetStudentByUser(ctx context.Context, userID string) (*Student, error)
 	GetSetting(ctx context.Context, key string) (any, bool, error)
+	GetSchoolGeofence(ctx context.Context, schoolID string) (*SchoolGeofence, error)
 	// ListChildren returns student ids linked to a parent user. The current
 	// platform contract does not expose guardian links, so adapters may return
 	// ErrUnavailable; callers then deny access.
@@ -164,6 +185,15 @@ func (c *HTTPPlatformClient) GetSetting(ctx context.Context, key string) (any, b
 	return resp.Setting.Value, true, nil
 }
 
+// GetSchoolGeofence fetches the platform school/class attendance geofence.
+func (c *HTTPPlatformClient) GetSchoolGeofence(ctx context.Context, schoolID string) (*SchoolGeofence, error) {
+	var out SchoolGeofence
+	if err := c.do(ctx, "/api/v1/school-settings/geofence/"+url.PathEscape(schoolID), &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListChildren is not exposed by the current platform API.
 func (c *HTTPPlatformClient) ListChildren(ctx context.Context, parentUserID string) ([]string, error) {
 	return nil, ErrUnavailable
@@ -182,6 +212,9 @@ func (unavailablePlatform) GetStudentByUser(context.Context, string) (*Student, 
 }
 func (unavailablePlatform) GetSetting(context.Context, string) (any, bool, error) {
 	return nil, false, ErrUnavailable
+}
+func (unavailablePlatform) GetSchoolGeofence(context.Context, string) (*SchoolGeofence, error) {
+	return nil, ErrUnavailable
 }
 func (unavailablePlatform) ListChildren(context.Context, string) ([]string, error) {
 	return nil, ErrUnavailable
