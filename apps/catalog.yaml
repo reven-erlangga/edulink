@@ -117,7 +117,6 @@ services:
       - identity.config
       - school_admin.student_lookup
       - academic.class_lookup
-      - communication_media.notification_command
     depends_on: [S1, S2, S4, S5]
 
   - id: S4
@@ -159,46 +158,29 @@ services:
       - identity.permission_check
       - identity.config
       - academic.class_lookup
-      - communication_media.notification_command
     depends_on: [S1, S2, S5]
 
   - id: S5
-    name: communication_media
-    display_name: Communication & Media
+    name: communication
+    display_name: Communication
     type: domain
+    implementation:
+      language: Rust
+      framework: Rocket
+      database: MongoDB
     responsibilities:
-      - notifications and announcements
-      - class chat and WebSocket delivery
-      - push subscriptions
-      - uploads and object storage
-      - media streaming and video processing
-      - speech and PDF generation workers
+      - direct user chat (1:1)
+      - group chat rooms and membership
+      - chat messages, attachments metadata, and read state
     owns_data:
-      - notifications
-      - announcements
-      - chat_rooms
-      - chat_messages
-      - chat_attachments
-      - chat_read_state
-      - push_subscriptions
-      - object storage buckets and keys
-      - media processing state
+      - room
+      - msg
+      - read
     source_modules:
-      - backend/app/features/communications
-      - backend/app/services/chat_broker.py
-      - backend/app/services/push.py
-      - backend/app/services/storage.py
-      - backend/app/services/video_processing.py
-      - backend/app/services/speech.py
-      - backend/app/services/report_pdf.py
-      - backend/app/api/media.py
-      - upload, speech, chat websocket, telemetry endpoints in backend/app/main.py
+      - apps/communication
     consumes:
       - identity.permission_check
-      - identity.config
-      - school_admin.student_lookup
-      - academic.class_lookup
-    depends_on: [S1, S2, S4]
+    depends_on: [S1]
 
   - id: S5A
     name: asset

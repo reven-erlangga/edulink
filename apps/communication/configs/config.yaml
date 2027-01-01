@@ -1,0 +1,27 @@
+server:
+  http_addr: "0.0.0.0:8106"
+
+mongo:
+  # Overridden by COMM_MONGO_URI injected from DopBase.
+  uri: "mongodb://comm:comm@127.0.0.1:27019/?authSource=admin"
+  db: "edulink_communication"
+  max_pool_size: 10
+
+auth:
+  # Same shared HS256 secret as the platform/auth services.
+  jwt_secret: "dev-only-communication-jwt-secret-change-me"
+  jwt_issuer: "edulink"
+  jwt_audience: ""
+  jwt_leeway_secs: 0
+  # Fallback organization when a token omits org/org_id/organization_id.
+  default_org_id: "00000000-0000-0000-0000-000000000001"
+
+chat:
+  max_text_len: 2000
+  max_attachments: 5
+  max_attachment_bytes: 5242880
+  max_members: 100
+  max_rooms: 200
+  max_name_len: 100
+  page_default: 50
+  page_max: 100

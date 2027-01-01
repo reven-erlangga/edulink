@@ -15,7 +15,7 @@ apps/
 ├── academic/               # S2 Academic — Go Kratos + PostgreSQL (no enrollment)
 ├── attendance_cbt/         # S3 Attendance & CBT
 ├── school_admin/           # S4 School Admin
-├── communication_media/    # S5 Communication & Media
+├── communication/          # S5 Communication — Rust + Rocket + MongoDB chat
 ├── asset/                  # Media asset service (Rust + Rocket) — storage, lookup by code, compression
 └── platform/               # S6 Platform
 ```
@@ -39,7 +39,7 @@ duplicate implementations in both locations.
 | S2 | Academic | Academic periods, classes, subjects, teaching loads, timetable, assessments, grades, report cards, assignments, learning content metadata (no enrollment) | Credentials, attendance records, exam attempts, enrollment |
 | S3 | Attendance & CBT | Attendance sessions/records/check-ins, exams, attempts, answers, proctoring | Student master data, grades, media storage |
 | S4 | School Admin | Students, guardians, teachers, activation codes, PPDB, staff operations, finance, bills, payments | Auth/session tables, academic grading, chat/notifications |
-| S5 | Communication & Media | Notifications, announcements, chat, push, uploads, storage, media processing, speech, PDF | User/student master data, billing, exam answers |
+| S5 | Communication | Direct and group chat rooms, messages, attachment metadata, read state | User/student master data, auth, billing, exam answers, media binary storage |
 | S6 | Platform | Platform admin auth, `/admin/graphql`, tenant catalog, provisioning, billing gates, platform audit | Tenant business tables except through contracts |
 | G0 | GraphQL Gateway | Public GraphQL composition, auth/tenant forwarding, rate limits, tracing | Business data |
 
@@ -63,8 +63,8 @@ duplicate implementations in both locations.
 | Student, guardian, teacher lookup | S4 | S2, S3, S5 |
 | Class lookup | S2 | S3, S4, S5 |
 | Audit event ingestion | S1 | S2-S6 |
-| Notification dispatch | S5 | S2, S3, S4, S6 |
-| Object storage and media processing | S5 | S2, S4 |
+| Chat delivery (future hooks) | S5 | S2, S3, S4 |
+| Object storage and media processing | S5A Asset | S2, S4 |
 
 ## Extraction Order
 
@@ -76,7 +76,7 @@ duplicate implementations in both locations.
 6. S4 School Admin (People first, then Finance/Operations)
 7. S2 Academic
 8. S3 Attendance & CBT
-9. S5 Communication & Media
+9. S5 Communication
 10. S6 Platform
 11. Cutover, cleanup, decommission monolith
 

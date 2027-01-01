@@ -1,0 +1,1029 @@
+//! Chat application service: orchestrates rooms, membership, messages, read
+//! markers, and validation through the `ChatRepository` port. All limits come
+//! from `ChatPolicy` (config/env), never from hardcoded constants here.
+
+use std::sync::{Arc, Mutex};
+
+use chrono::{DateTime, Duration, Utc};
+use uuid::Uuid;
+
+use crate::auth::AuthUser;
+use crate::config::ChatConfig;
+use crate::error::AppError;
+use crate::features::chat::domain::entity::{
+    direct_key, Attachment, Member, Message, ReadState, Room, RoomType,
+};
+use crate::features::chat::domain::repository::ChatRepository;
+
+/// Monotonic millisecond clock. MongoDB timestamps store milliseconds, so
+/// advancing on equal timestamps keeps message ordering and cursors stable.
+#[derive(Clone)]
+pub struct Clock {
+    state: Arc<Mutex<ClockState>>,
+}
+
+struct ClockState {
+    last: DateTime<Utc>,
+    fixed: bool,
+}
+
+impl Clock {
+    pub fn system() -> Self {
+        Self {
+            state: Arc::new(Mutex::new(ClockState {
+                last: Utc::now() - Duration::milliseconds(1),
+                fixed: false,
+            })),
+        }
+    }
+
+    pub fn fixed(start: DateTime<Utc>) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(ClockState {
+                last: start - Duration::milliseconds(1),
+                fixed: true,
+            })),
+        }
+    }
+
+    pub fn next(&self) -> DateTime<Utc> {
+        let mut guard = self.state.lock().expect("clock lock poisoned");
+        let candidate = if guard.fixed {
+            guard.last + Duration::milliseconds(1)
+        } else {
+            let now = Utc::now();
+            if now <= guard.last {
+                guard.last + Duration::milliseconds(1)
+            } else {
+                now
+            }
+        };
+        guard.last = candidate;
+        candidate
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatPolicy {
+    pub max_text_len: usize,
+    pub max_attachments: usize,
+    pub max_attachment_bytes: i64,
+    pub max_members: usize,
+    pub max_rooms: usize,
+    pub max_name_len: usize,
+    pub page_default: usize,
+    pub page_max: usize,
+}
+
+impl From<&ChatConfig> for ChatPolicy {
+    fn from(cfg: &ChatConfig) -> Self {
+        Self {
+            max_text_len: cfg.max_text_len,
+            max_attachments: cfg.max_attachments,
+            max_attachment_bytes: cfg.max_attachment_bytes,
+            max_members: cfg.max_members,
+            max_rooms: cfg.max_rooms,
+            max_name_len: cfg.max_name_len,
+            page_default: cfg.page_default,
+            page_max: cfg.page_max,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RoomView {
+    pub room: Room,
+    pub unread: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct MessagePage {
+    pub items: Vec<Message>,
+    pub next_before: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AttachmentInput {
+    pub url: String,
+    pub name: String,
+    pub mime: String,
+    pub size: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct MemberInput {
+    pub id: String,
+    pub name: Option<String>,
+}
+
+pub struct ChatService {
+    repo: Arc<dyn ChatRepository>,
+    policy: ChatPolicy,
+    clock: Clock,
+}
+
+impl ChatService {
+    pub fn new(repo: Arc<dyn ChatRepository>, cfg: &ChatConfig) -> Self {
+        Self {
+            repo,
+            policy: ChatPolicy::from(cfg),
+            clock: Clock::system(),
+        }
+    }
+
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    pub fn policy(&self) -> &ChatPolicy {
+        &self.policy
+    }
+
+    pub async fn health(&self) -> Result<(), AppError> {
+        self.repo.ping().await.map_err(AppError::from)
+    }
+
+    /// Create or return the existing 1:1 direct room for two users.
+    pub async fn create_direct_room(
+        &self,
+        auth: &AuthUser,
+        other_id: &str,
+        other_name: Option<&str>,
+    ) -> Result<(RoomView, bool), AppError> {
+        let other_id = validate_uuid(other_id, "user_id")?;
+        if other_id == auth.user_id {
+            return Err(AppError::validation(
+                "tidak dapat membuat ruang dengan diri sendiri",
+            ));
+        }
+        let key = direct_key(&auth.user_id, &other_id);
+        if let Some(existing) = self.repo.find_direct_room(&auth.org_id, &key).await? {
+            return Ok((self.room_view(existing, &auth.user_id).await?, false));
+        }
+        self.ensure_room_quota(&auth.org_id, &auth.user_id).await?;
+        let now = self.clock.next();
+        let other = Member {
+            id: other_id.clone(),
+            name: clean_name(other_name.unwrap_or("Pengguna"), self.policy.max_name_len),
+            role: "user".to_string(),
+            pic: None,
+            at: now,
+        };
+        let room = Room {
+            id: Uuid::new_v4().to_string(),
+            org: auth.org_id.clone(),
+            room_type: RoomType::Direct,
+            name: String::new(),
+            key: Some(key.clone()),
+            mem: vec![member_from_auth(auth, now), other],
+            by: auth.user_id.clone(),
+            at: now,
+            upd: now,
+            last: None,
+        };
+        match self.repo.insert_room(&room).await {
+            Ok(()) => Ok((self.room_view(room, &auth.user_id).await?, true)),
+            Err(crate::features::chat::domain::repository::RepositoryError::Conflict) => {
+                // Concurrent create: another request inserted the direct room.
+                let existing = self
+                    .repo
+                    .find_direct_room(&auth.org_id, &key)
+                    .await?
+                    .ok_or_else(|| AppError::Internal("direct room conflict".into()))?;
+                Ok((self.room_view(existing, &auth.user_id).await?, false))
+            }
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    pub async fn create_group_room(
+        &self,
+        auth: &AuthUser,
+        name: &str,
+        members: &[MemberInput],
+    ) -> Result<RoomView, AppError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(AppError::validation("nama grup wajib diisi"));
+        }
+        if name.chars().count() > self.policy.max_name_len {
+            return Err(AppError::validation(format!(
+                "nama grup maksimal {} karakter",
+                self.policy.max_name_len
+            )));
+        }
+        if members.is_empty() {
+            return Err(AppError::validation(
+                "grup membutuhkan minimal satu anggota lain",
+            ));
+        }
+        let now = self.clock.next();
+        let mut mem = vec![member_from_auth(auth, now)];
+        let mut seen = std::collections::HashSet::from([auth.user_id.clone()]);
+        for input in members {
+            let id = validate_uuid(&input.id, "member_ids")?;
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let display = input
+                .name
+                .as_deref()
+                .map(|n| clean_name(n, self.policy.max_name_len))
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "Pengguna".to_string());
+            mem.push(Member {
+                id,
+                name: display,
+                role: "user".to_string(),
+                pic: None,
+                at: now,
+            });
+        }
+        if mem.len() < 2 {
+            return Err(AppError::validation(
+                "grup membutuhkan minimal satu anggota lain",
+            ));
+        }
+        if mem.len() > self.policy.max_members {
+            return Err(AppError::validation(format!(
+                "anggota grup maksimal {} orang",
+                self.policy.max_members
+            )));
+        }
+        self.ensure_room_quota(&auth.org_id, &auth.user_id).await?;
+        let room = Room {
+            id: Uuid::new_v4().to_string(),
+            org: auth.org_id.clone(),
+            room_type: RoomType::Group,
+            name: name.to_string(),
+            key: None,
+            mem,
+            by: auth.user_id.clone(),
+            at: now,
+            upd: now,
+            last: None,
+        };
+        self.repo.insert_room(&room).await?;
+        self.room_view(room, &auth.user_id).await
+    }
+
+    pub async fn list_rooms(
+        &self,
+        auth: &AuthUser,
+        limit: Option<usize>,
+    ) -> Result<Vec<RoomView>, AppError> {
+        let limit = self.resolve_limit(limit, self.policy.max_rooms);
+        let rooms = self
+            .repo
+            .list_rooms(&auth.org_id, &auth.user_id, limit)
+            .await?;
+        let mut out = Vec::with_capacity(rooms.len());
+        for room in rooms {
+            out.push(self.room_view(room, &auth.user_id).await?);
+        }
+        Ok(out)
+    }
+
+    pub async fn get_room(&self, auth: &AuthUser, room_id: &str) -> Result<RoomView, AppError> {
+        let room = self.room_for_member(auth, room_id).await?;
+        self.room_view(room, &auth.user_id).await
+    }
+
+    pub async fn add_members(
+        &self,
+        auth: &AuthUser,
+        room_id: &str,
+        members: &[MemberInput],
+    ) -> Result<RoomView, AppError> {
+        let room_id = validate_uuid(room_id, "room_id")?;
+        let mut room = self.room_for_member(auth, &room_id).await?;
+        if room.room_type != RoomType::Group {
+            return Err(AppError::validation(
+                "anggota hanya dapat ditambahkan ke ruang grup",
+            ));
+        }
+        if !room.is_owner(&auth.user_id) {
+            return Err(AppError::forbidden(
+                "hanya pembuat grup yang dapat menambah anggota",
+            ));
+        }
+        let now = self.clock.next();
+        let mut changed = false;
+        let mut existing: std::collections::HashSet<String> =
+            room.mem.iter().map(|m| m.id.clone()).collect();
+        for input in members {
+            let id = validate_uuid(&input.id, "member_ids")?;
+            if !existing.insert(id.clone()) {
+                continue;
+            }
+            let display = input
+                .name
+                .as_deref()
+                .map(|n| clean_name(n, self.policy.max_name_len))
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "Pengguna".to_string());
+            room.mem.push(Member {
+                id,
+                name: display,
+                role: "user".to_string(),
+                pic: None,
+                at: now,
+            });
+            changed = true;
+        }
+        if room.mem.len() > self.policy.max_members {
+            return Err(AppError::validation(format!(
+                "anggota grup maksimal {} orang",
+                self.policy.max_members
+            )));
+        }
+        if !changed {
+            return self.room_view(room, &auth.user_id).await;
+        }
+        room.upd = now;
+        self.repo.update_room(&room).await?;
+        self.room_view(room, &auth.user_id).await
+    }
+
+    /// Remove a member or leave a group. The room is deleted when its last
+    /// member leaves; group ownership transfers to the next member.
+    pub async fn remove_member(
+        &self,
+        auth: &AuthUser,
+        room_id: &str,
+        target_id: &str,
+    ) -> Result<(), AppError> {
+        let room_id = validate_uuid(room_id, "room_id")?;
+        let target_id = validate_uuid(target_id, "user_id")?;
+        let mut room = self.room_for_member(auth, &room_id).await?;
+        if room.room_type != RoomType::Group {
+            return Err(AppError::validation(
+                "anggota ruang langsung tidak dapat diubah",
+            ));
+        }
+        if target_id != auth.user_id && !room.is_owner(&auth.user_id) {
+            return Err(AppError::forbidden(
+                "hanya pembuat grup yang dapat mengeluarkan anggota",
+            ));
+        }
+        let before = room.mem.len();
+        room.mem.retain(|m| m.id != target_id);
+        if room.mem.len() == before {
+            return Err(AppError::not_found("anggota tidak ditemukan"));
+        }
+        if room.mem.is_empty() {
+            self.repo.delete_room(&auth.org_id, &room.id).await?;
+            self.repo.purge_room_data(&auth.org_id, &room.id).await?;
+            return Ok(());
+        }
+        if room.by == target_id {
+            room.by = room.mem[0].id.clone();
+        }
+        room.upd = self.clock.next();
+        self.repo.update_room(&room).await?;
+        Ok(())
+    }
+
+    pub async fn list_messages(
+        &self,
+        auth: &AuthUser,
+        room_id: &str,
+        before: Option<DateTime<Utc>>,
+        limit: Option<usize>,
+    ) -> Result<MessagePage, AppError> {
+        let room = self.room_for_member(auth, room_id).await?;
+        let limit = self.resolve_limit(limit, self.policy.page_max);
+        let mut rows = self
+            .repo
+            .list_messages(&auth.org_id, &room.id, before, limit + 1)
+            .await?;
+        let has_more = rows.len() > limit;
+        if has_more {
+            rows.truncate(limit);
+        }
+        let next_before = if has_more {
+            rows.last().map(|m| m.at)
+        } else {
+            None
+        };
+        rows.reverse();
+        Ok(MessagePage {
+            items: rows,
+            next_before,
+        })
+    }
+
+    pub async fn send_message(
+        &self,
+        auth: &AuthUser,
+        room_id: &str,
+        text: &str,
+        attachments: Vec<AttachmentInput>,
+    ) -> Result<Message, AppError> {
+        let mut room = self.room_for_member(auth, room_id).await?;
+        let text = text.trim();
+        if text.chars().count() > self.policy.max_text_len {
+            return Err(AppError::validation(format!(
+                "pesan maksimal {} karakter",
+                self.policy.max_text_len
+            )));
+        }
+        if attachments.len() > self.policy.max_attachments {
+            return Err(AppError::validation(format!(
+                "lampiran maksimal {} berkas",
+                self.policy.max_attachments
+            )));
+        }
+        let now = self.clock.next();
+        let att = attachments
+            .into_iter()
+            .map(|input| self.validate_attachment(input, now))
+            .collect::<Result<Vec<_>, _>>()?;
+        if text.is_empty() && att.is_empty() {
+            return Err(AppError::bad_request("pesan tidak boleh kosong"));
+        }
+        let message = Message {
+            id: Uuid::new_v4().to_string(),
+            org: auth.org_id.clone(),
+            room: room.id.clone(),
+            by: auth.user_id.clone(),
+            name: auth.name.clone(),
+            role: auth.role.clone(),
+            pic: auth.photo_url.clone(),
+            text: text.to_string(),
+            att,
+            at: now,
+            del: None,
+        };
+        self.repo.insert_message(&message).await?;
+
+        // Keep the member snapshot and room preview fresh.
+        if let Some(member) = room.mem.iter_mut().find(|m| m.id == auth.user_id) {
+            member.name = auth.name.clone();
+            member.role = auth.role.clone();
+            member.pic = auth.photo_url.clone();
+        }
+        room.last = Some(message.to_last());
+        room.upd = now;
+        self.repo.update_room(&room).await?;
+        Ok(message)
+    }
+
+    pub async fn delete_message(&self, auth: &AuthUser, message_id: &str) -> Result<(), AppError> {
+        let message_id = validate_uuid(message_id, "message_id")?;
+        let msg = self
+            .repo
+            .find_message(&auth.org_id, &message_id)
+            .await?
+            .filter(|m| m.del.is_none())
+            .ok_or_else(|| AppError::not_found("pesan tidak ditemukan"))?;
+        let room = self
+            .repo
+            .find_room(&auth.org_id, &msg.room)
+            .await?
+            .ok_or_else(|| AppError::not_found("ruang tidak ditemukan"))?;
+        let can_moderate = room.room_type == RoomType::Group && room.is_owner(&auth.user_id);
+        if msg.by != auth.user_id && !can_moderate {
+            return Err(AppError::forbidden("anda tidak dapat menghapus pesan ini"));
+        }
+        let now = self.clock.next();
+        self.repo
+            .soft_delete_message(&auth.org_id, &msg.id, now)
+            .await?;
+        if room.last.as_ref().map(|l| l.id.as_str()) == Some(msg.id.as_str()) {
+            let mut room = room;
+            room.last = self
+                .repo
+                .latest_message(&auth.org_id, &room.id)
+                .await?
+                .map(|m| m.to_last());
+            room.upd = now;
+            self.repo.update_room(&room).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn mark_read(&self, auth: &AuthUser, room_id: &str) -> Result<(), AppError> {
+        let room = self.room_for_member(auth, room_id).await?;
+        let now = self.clock.next();
+        let state = ReadState {
+            id: ReadState::key(&room.id, &auth.user_id),
+            org: auth.org_id.clone(),
+            room: room.id,
+            by: auth.user_id.clone(),
+            at: now,
+        };
+        self.repo.mark_read(&state).await?;
+        Ok(())
+    }
+
+    async fn room_for_member(&self, auth: &AuthUser, room_id: &str) -> Result<Room, AppError> {
+        let room_id = validate_uuid(room_id, "room_id")?;
+        let room = self
+            .repo
+            .find_room(&auth.org_id, &room_id)
+            .await?
+            .ok_or_else(|| AppError::not_found("ruang tidak ditemukan"))?;
+        if !room.has_member(&auth.user_id) {
+            return Err(AppError::forbidden("anda bukan anggota ruang ini"));
+        }
+        Ok(room)
+    }
+
+    async fn room_view(&self, room: Room, user_id: &str) -> Result<RoomView, AppError> {
+        let last_read = self.repo.last_read(&room.org, &room.id, user_id).await?;
+        let unread = self
+            .repo
+            .count_unread(&room.org, &room.id, user_id, last_read)
+            .await?;
+        Ok(RoomView { room, unread })
+    }
+
+    async fn ensure_room_quota(&self, org: &str, user_id: &str) -> Result<(), AppError> {
+        let rooms = self
+            .repo
+            .list_rooms(org, user_id, self.policy.max_rooms)
+            .await?;
+        if rooms.len() >= self.policy.max_rooms {
+            return Err(AppError::conflict(format!(
+                "batas ruang per pengguna adalah {}",
+                self.policy.max_rooms
+            )));
+        }
+        Ok(())
+    }
+
+    fn resolve_limit(&self, raw: Option<usize>, max: usize) -> usize {
+        let cap = max.min(self.policy.page_max).max(1);
+        raw.unwrap_or(self.policy.page_default).clamp(1, cap.max(1))
+    }
+
+    fn validate_attachment(
+        &self,
+        input: AttachmentInput,
+        _now: DateTime<Utc>,
+    ) -> Result<Attachment, AppError> {
+        let url = input.url.trim();
+        if url.is_empty() || url.chars().count() > 2048 {
+            return Err(AppError::validation("url lampiran tidak valid"));
+        }
+        if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err(AppError::validation("url lampiran tidak valid"));
+        }
+        if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with('/')) {
+            return Err(AppError::validation(
+                "url lampiran harus berupa URL http(s) atau path absolut",
+            ));
+        }
+        let name = clean_name(
+            if input.name.trim().is_empty() {
+                "lampiran"
+            } else {
+                input.name.trim()
+            },
+            180,
+        );
+        let mime = {
+            let raw = if input.mime.trim().is_empty() {
+                "application/octet-stream"
+            } else {
+                input.mime.trim()
+            };
+            let lower = raw.to_lowercase();
+            lower.chars().take(120).collect::<String>()
+        };
+        let size = input.size.clamp(0, self.policy.max_attachment_bytes);
+        Ok(Attachment {
+            id: Uuid::new_v4().to_string(),
+            url: url.to_string(),
+            name,
+            mime,
+            size,
+        })
+    }
+}
+
+fn member_from_auth(auth: &AuthUser, at: DateTime<Utc>) -> Member {
+    Member {
+        id: auth.user_id.clone(),
+        name: auth.name.clone(),
+        role: auth.role.clone(),
+        pic: auth.photo_url.clone(),
+        at,
+    }
+}
+
+fn validate_uuid(raw: &str, field: &str) -> Result<String, AppError> {
+    let trimmed = raw.trim();
+    let parsed = Uuid::parse_str(trimmed)
+        .map_err(|_| AppError::validation(format!("{field} tidak valid")))?;
+    Ok(parsed.to_string())
+}
+
+fn clean_name(raw: &str, max_chars: usize) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(max_chars)
+        .collect();
+    cleaned
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::features::chat::infrastructure::memory_repository::MemoryChatRepository;
+    use chrono::TimeZone;
+
+    fn user(id: &str, name: &str, org: &str) -> AuthUser {
+        AuthUser {
+            user_id: id.to_string(),
+            org_id: org.to_string(),
+            name: name.to_string(),
+            role: "teacher".to_string(),
+            photo_url: None,
+        }
+    }
+
+    fn harness() -> (ChatService, Arc<MemoryChatRepository>) {
+        let cfg = Config::default();
+        let repo = Arc::new(MemoryChatRepository::new());
+        let clock = Clock::fixed(Utc.with_ymd_and_hms(2027, 1, 1, 8, 0, 0).unwrap());
+        let service = ChatService::new(repo.clone(), &cfg.chat).with_clock(clock);
+        (service, repo)
+    }
+
+    fn ids() -> (String, String, String, String) {
+        (
+            "11111111-1111-4111-8111-111111111111".into(),
+            "22222222-2222-4222-8222-222222222222".into(),
+            "33333333-3333-4333-8333-333333333333".into(),
+            "44444444-4444-4444-8444-444444444444".into(),
+        )
+    }
+
+    #[tokio::test]
+    async fn direct_room_is_idempotent_and_scoped_to_org() {
+        let (svc, _) = harness();
+        let (alice, bob, carol, _) = ids();
+        let a = user(&alice, "Alice", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+        let b = user(&bob, "Bob", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+        let c = user(&carol, "Carol", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+
+        let (room1, created) = svc.create_direct_room(&a, &bob, Some("Bob")).await.unwrap();
+        assert!(created);
+        assert_eq!(room1.room.room_type, RoomType::Direct);
+        assert_eq!(room1.room.mem.len(), 2);
+        let (room2, created2) = svc.create_direct_room(&b, &alice, None).await.unwrap();
+        assert!(!created2);
+        assert_eq!(room1.room.id, room2.room.id);
+
+        let (room3, created3) = svc.create_direct_room(&c, &bob, None).await.unwrap();
+        assert!(created3);
+        assert_ne!(room3.room.id, room1.room.id);
+
+        let err = svc.create_direct_room(&a, &alice, None).await.unwrap_err();
+        assert_eq!(err.code(), "VALIDATION_FAILED");
+        assert_eq!(err.status(), rocket::http::Status::BadRequest);
+
+        let err = svc
+            .create_direct_room(&a, "not-a-uuid", None)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "VALIDATION_FAILED");
+    }
+
+    #[tokio::test]
+    async fn group_validation_membership_and_owner_transfer() {
+        let (svc, _) = harness();
+        let (alice, bob, carol, dave) = ids();
+        let org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string();
+        let a = user(&alice, "Alice", &org);
+        let b = user(&bob, "Bob", &org);
+
+        assert!(svc.create_group_room(&a, "  ", &[]).await.is_err());
+        assert!(svc.create_group_room(&a, "Kelas", &[]).await.is_err());
+        assert!(svc
+            .create_group_room(
+                &a,
+                "Kelas",
+                &[MemberInput {
+                    id: alice.clone(),
+                    name: None
+                }]
+            )
+            .await
+            .is_err());
+
+        let room = svc
+            .create_group_room(
+                &a,
+                "  Kelas X  ",
+                &[
+                    MemberInput {
+                        id: bob.clone(),
+                        name: Some("  Bob  ".into()),
+                    },
+                    MemberInput {
+                        id: bob.clone(),
+                        name: None,
+                    },
+                ],
+            )
+            .await
+            .unwrap();
+        assert_eq!(room.room.name, "Kelas X");
+        assert_eq!(room.room.mem.len(), 2);
+        assert_eq!(room.room.room_type, RoomType::Group);
+
+        // Non-owner cannot add/remove.
+        let err = svc
+            .add_members(
+                &b,
+                &room.room.id,
+                &[MemberInput {
+                    id: carol.clone(),
+                    name: None,
+                }],
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "FORBIDDEN");
+
+        let updated = svc
+            .add_members(
+                &a,
+                &room.room.id,
+                &[MemberInput {
+                    id: carol.clone(),
+                    name: Some("Carol".into()),
+                }],
+            )
+            .await
+            .unwrap();
+        assert_eq!(updated.room.mem.len(), 3);
+
+        // Direct rooms reject membership changes.
+        let (direct, _) = svc.create_direct_room(&a, &bob, None).await.unwrap();
+        assert!(svc
+            .add_members(
+                &a,
+                &direct.room.id,
+                &[MemberInput {
+                    id: carol.clone(),
+                    name: None
+                }]
+            )
+            .await
+            .is_err());
+        assert!(svc.remove_member(&a, &direct.room.id, &bob).await.is_err());
+
+        // Owner leaves -> ownership transfers to the next member.
+        svc.remove_member(&a, &room.room.id, &alice).await.unwrap();
+        let stored = svc.get_room(&b, &room.room.id).await.unwrap();
+        assert_eq!(stored.room.by, bob);
+        assert!(!stored.room.has_member(&alice));
+
+        // Removing missing member is not found; owner can remove others.
+        let err = svc
+            .remove_member(&b, &room.room.id, &dave)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "NOT_FOUND");
+        svc.remove_member(&b, &room.room.id, &carol).await.unwrap();
+
+        // Last member leaving deletes the room and its data.
+        svc.remove_member(&b, &room.room.id, &bob).await.unwrap();
+        let err = svc.get_room(&b, &room.room.id).await.unwrap_err();
+        assert_eq!(err.code(), "NOT_FOUND");
+    }
+
+    #[tokio::test]
+    async fn send_message_validates_and_updates_room_preview_and_snapshot() {
+        let (svc, repo) = harness();
+        let (alice, bob, _, _) = ids();
+        let org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string();
+        let mut a = user(&alice, "Alice", &org);
+        let b = user(&bob, "Bob", &org);
+
+        let (room, _) = svc.create_direct_room(&a, &bob, Some("Bob")).await.unwrap();
+        let room_id = room.room.id.clone();
+
+        let empty_err = svc
+            .send_message(&a, &room_id, "   ", vec![])
+            .await
+            .unwrap_err();
+        assert_eq!(empty_err.code(), "BAD_REQUEST");
+
+        let long = "x".repeat(svc.policy().max_text_len + 1);
+        assert_eq!(
+            svc.send_message(&a, &room_id, &long, vec![])
+                .await
+                .unwrap_err()
+                .code(),
+            "VALIDATION_FAILED"
+        );
+
+        let bad_att = AttachmentInput {
+            url: "javascript:alert(1)".into(),
+            name: "x".into(),
+            mime: "text/html".into(),
+            size: 10,
+        };
+        assert_eq!(
+            svc.send_message(&a, &room_id, "hi", vec![bad_att])
+                .await
+                .unwrap_err()
+                .code(),
+            "VALIDATION_FAILED"
+        );
+
+        let att = AttachmentInput {
+            url: " https://cdn.test/uploads/chat/file.pdf ".into(),
+            name: "  modul.pdf ".into(),
+            mime: " APPLICATION/PDF ".into(),
+            size: 9_999_999_999,
+        };
+        let msg = svc
+            .send_message(&a, &room_id, "  halo  ", vec![att])
+            .await
+            .unwrap();
+        assert_eq!(msg.text, "halo");
+        assert_eq!(msg.name, "Alice");
+        assert_eq!(msg.att.len(), 1);
+        assert_eq!(msg.att[0].url, "https://cdn.test/uploads/chat/file.pdf");
+        assert_eq!(msg.att[0].name, "modul.pdf");
+        assert_eq!(msg.att[0].mime, "application/pdf");
+        assert_eq!(msg.att[0].size, svc.policy().max_attachment_bytes);
+
+        // Sender snapshot refresh when profile changes.
+        a.name = "Alice Baru".into();
+        let msg2 = svc
+            .send_message(&a, &room_id, "kedua", vec![])
+            .await
+            .unwrap();
+        let view = svc.get_room(&b, &room_id).await.unwrap();
+        assert_eq!(view.room.last.as_ref().unwrap().text, "kedua");
+        assert_eq!(view.room.member(&alice).unwrap().name, "Alice Baru");
+        assert_eq!(view.unread, 2);
+        assert_eq!(repo.message_count(), 2);
+
+        let page1 = svc
+            .list_messages(&b, &room_id, None, Some(1))
+            .await
+            .unwrap();
+        assert_eq!(page1.items.len(), 1);
+        assert_eq!(page1.items[0].id, msg2.id);
+        assert!(page1.next_before.is_some());
+
+        let page2 = svc
+            .list_messages(&b, &room_id, page1.next_before, Some(1))
+            .await
+            .unwrap();
+        assert_eq!(page2.items.len(), 1);
+        assert_eq!(page2.items[0].id, msg.id);
+        assert!(page2.next_before.is_none());
+    }
+
+    #[tokio::test]
+    async fn attachment_count_limit_and_member_access() {
+        let (svc, _) = harness();
+        let (alice, bob, carol, _) = ids();
+        let org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string();
+        let a = user(&alice, "Alice", &org);
+        let c = user(&carol, "Carol", &org);
+        let (room, _) = svc.create_direct_room(&a, &bob, Some("Bob")).await.unwrap();
+        let room_id = room.room.id;
+
+        // Non-member cannot read/send/mark.
+        assert_eq!(
+            svc.get_room(&c, &room_id).await.unwrap_err().code(),
+            "FORBIDDEN"
+        );
+        assert_eq!(
+            svc.list_messages(&c, &room_id, None, None)
+                .await
+                .unwrap_err()
+                .code(),
+            "FORBIDDEN"
+        );
+        assert_eq!(
+            svc.send_message(&c, &room_id, "hi", vec![])
+                .await
+                .unwrap_err()
+                .code(),
+            "FORBIDDEN"
+        );
+
+        let too_many = (0..=svc.policy().max_attachments)
+            .map(|i| AttachmentInput {
+                url: format!("/uploads/chat/{i}.png"),
+                name: "a.png".into(),
+                mime: "image/png".into(),
+                size: 1,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            svc.send_message(&a, &room_id, "", too_many)
+                .await
+                .unwrap_err()
+                .code(),
+            "VALIDATION_FAILED"
+        );
+
+        // Relative URL and attachment-only message are accepted.
+        let ok = svc
+            .send_message(
+                &a,
+                &room_id,
+                "",
+                vec![AttachmentInput {
+                    url: "/uploads/chat/a.png".into(),
+                    name: "".into(),
+                    mime: "".into(),
+                    size: -5,
+                }],
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok.att[0].name, "lampiran");
+        assert_eq!(ok.att[0].mime, "application/octet-stream");
+        assert_eq!(ok.att[0].size, 0);
+    }
+
+    #[tokio::test]
+    async fn read_markers_delete_and_preview_recompute() {
+        let (svc, _) = harness();
+        let (alice, bob, _, _) = ids();
+        let org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string();
+        let a = user(&alice, "Alice", &org);
+        let b = user(&bob, "Bob", &org);
+        let (room, _) = svc.create_direct_room(&a, &bob, Some("Bob")).await.unwrap();
+        let room_id = room.room.id;
+
+        let m1 = svc
+            .send_message(&a, &room_id, "satu", vec![])
+            .await
+            .unwrap();
+        let m2 = svc.send_message(&b, &room_id, "dua", vec![]).await.unwrap();
+        let view = svc.get_room(&a, &room_id).await.unwrap();
+        assert_eq!(view.unread, 1);
+
+        svc.mark_read(&a, &room_id).await.unwrap();
+        assert_eq!(svc.get_room(&a, &room_id).await.unwrap().unread, 0);
+        assert_eq!(svc.get_room(&b, &room_id).await.unwrap().unread, 1);
+
+        // Bob's message is owned by Bob: Alice cannot delete it.
+        assert_eq!(
+            svc.delete_message(&a, &m2.id).await.unwrap_err().code(),
+            "FORBIDDEN"
+        );
+        // Bob deletes his latest message -> room preview falls back to m1.
+        svc.delete_message(&b, &m2.id).await.unwrap();
+        let view = svc.get_room(&a, &room_id).await.unwrap();
+        assert_eq!(view.room.last.as_ref().unwrap().id, m1.id);
+        // Already-deleted is not found.
+        assert_eq!(
+            svc.delete_message(&b, &m2.id).await.unwrap_err().code(),
+            "NOT_FOUND"
+        );
+        // Alice created the direct room so she is owner and may moderate.
+        svc.delete_message(&a, &m1.id).await.unwrap();
+        assert!(svc
+            .get_room(&a, &room_id)
+            .await
+            .unwrap()
+            .room
+            .last
+            .is_none());
+        assert_eq!(
+            svc.delete_message(&a, "not-uuid").await.unwrap_err().code(),
+            "VALIDATION_FAILED"
+        );
+    }
+
+    #[tokio::test]
+    async fn room_quota_and_list_limit_are_policy_driven() {
+        let cfg = Config::default();
+        let mut chat = cfg.chat.clone();
+        chat.max_rooms = 1;
+        chat.page_max = 5;
+        let repo = Arc::new(MemoryChatRepository::new());
+        let svc = ChatService::new(repo, &chat);
+        let (alice, bob, carol, _) = ids();
+        let org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_string();
+        let a = user(&alice, "Alice", &org);
+
+        svc.create_direct_room(&a, &bob, None).await.unwrap();
+        let err = svc.create_direct_room(&a, &carol, None).await.unwrap_err();
+        assert_eq!(err.code(), "CONFLICT");
+
+        let listed = svc.list_rooms(&a, Some(999)).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(svc.resolve_limit(None, 100), 5);
+        assert_eq!(svc.resolve_limit(Some(0), 100), 1);
+    }
+}

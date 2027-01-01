@@ -1,0 +1,5 @@
+# Rocket transport defaults for the Communication service.
+# Address/port are overridden from configs/config.yaml (and COMM_HTTP_ADDR env)
+# at startup. JSON request bodies are bounded by the configured chat policy.
+[default]
+limits = { json = "2 MiB" }
