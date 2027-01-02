@@ -10,7 +10,7 @@ import { join } from 'node:path';
  * guru upload (API + UI web) → siswa menonton via embed → guru verifikasi & cleanup.
  *
  * Prasyarat: backend :8101, web client :4321, MinIO :9500, Lightpanda CDP :9222,
- * ffmpeg di PATH, akun seed demo (guru@demo.sch.id = wali 7A Demo, siswa@demo.sch.id enroll 7A Demo).
+ * ffmpeg di PATH, akun seed demo (teacher@demo.sch.id = wali 7A Demo, student@demo.sch.id enroll 7A Demo).
  * Jalankan: pnpm exec e2e run tests/video-guru-siswa-guru.e2e.ts   (atau: pnpm test:e2e)
  */
 
@@ -67,7 +67,7 @@ const uploadedIds: string[] = [];
 /** Fase API: guru upload fixture (wait=true) → video A siap. Dipakai semua fase berikutnya. */
 function ensureApiVideo(): Promise<SharedVideo> {
   sharedPromise ??= (async () => {
-    const token = await login('guru@demo.sch.id');
+    const token = await login('teacher@demo.sch.id');
     const clsRes = await gql('query { classes { id name } }', undefined, token);
     const cls = (clsRes.data?.classes ?? []).find((c: any) => c.name === CLASS_NAME) ?? clsRes.data?.classes?.[0];
     if (!cls) throw new Error(`kelas tidak ditemukan: ${JSON.stringify(clsRes.errors)}`);
@@ -116,7 +116,7 @@ async function loginViaUi(page: any, email: string) {
 
 test('API guru: upload video → HLS tersegmentasi siap & bisa diambil', async () => {
   const video = await ensureApiVideo();
-  const token = await login('guru@demo.sch.id');
+  const token = await login('teacher@demo.sch.id');
 
   const detail = await gql(
     'query($id: ID!) { learningVideo(id: $id) { id status segmentsCount segmentSeconds durationSeconds renditions { name } hlsUrl } }',
@@ -156,7 +156,7 @@ test('API guru: upload video → HLS tersegmentasi siap & bisa diambil', async (
 
 test('page guru: daftar video menampilkan video hasil upload API', async ({ page }) => {
   const video = await ensureApiVideo();
-  await loginViaUi(page, 'guru@demo.sch.id');
+  await loginViaUi(page, 'teacher@demo.sch.id');
   await page.goto('/videos');
   const listed = await bodyIncludes(page, video.title);
   if (!listed) throw new Error(`judul "${video.title}" tidak muncul di /videos`);
@@ -166,7 +166,7 @@ test('page guru: daftar video menampilkan video hasil upload API', async ({ page
 
 test('page guru: upload lewat formulir UI sampai siap', async ({ page }) => {
   const video = await ensureApiVideo();
-  await loginViaUi(page, 'guru@demo.sch.id');
+  await loginViaUi(page, 'teacher@demo.sch.id');
   await page.goto('/videos');
 
   const uiTitle = `Video UI E2E ${MARK}`;
@@ -191,7 +191,7 @@ test('page guru: upload lewat formulir UI sampai siap', async ({ page }) => {
   if (!ready) throw new Error('video hasil upload UI tidak mencapai status Siap dalam 60 dtk');
 
   // Catat id video B untuk cleanup dari API.
-  const token = await login('guru@demo.sch.id');
+  const token = await login('teacher@demo.sch.id');
   const list = await gql('query { learningVideos { id title } }', undefined, token);
   const found = (list.data?.learningVideos ?? []).find((x: any) => x.title === uiTitle);
   if (found) uploadedIds.push(found.id);
@@ -199,7 +199,7 @@ test('page guru: upload lewat formulir UI sampai siap', async ({ page }) => {
 
 test('page siswa: embed memuat pemutar HLS video guru', async ({ page }) => {
   const video = await ensureApiVideo();
-  await loginViaUi(page, 'siswa@demo.sch.id');
+  await loginViaUi(page, 'student@demo.sch.id');
 
   // Mulai tunggu respons master.m3u8 sebelum navigasi, lalu buka embed publik.
   const masterResponse = page
@@ -235,7 +235,7 @@ test('page siswa: embed memuat pemutar HLS video guru', async ({ page }) => {
 
 test('guru verifikasi akhir lalu cleanup video uji', async () => {
   const video = await ensureApiVideo();
-  const token = await login('guru@demo.sch.id');
+  const token = await login('teacher@demo.sch.id');
 
   const detail = await gql('query($id: ID!) { learningVideo(id: $id) { status segmentsCount } }', { id: video.id }, token);
   if (detail.data?.learningVideo?.status !== 'ready') {

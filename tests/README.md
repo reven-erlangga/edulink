@@ -7,7 +7,7 @@ Three layers, split by responsibility:
 | `tests/backend/` | Backend API | Playwright Test (`backend-api` project) | GraphQL contract + API workflows against `:8100` |
 | `tests/frontend/` | Frontend unit | Node test runner (`node --test`) | Pure TS/Svelte logic + structural guards (no browser) |
 | `tests/app/` | App E2E | Playwright Test (`app-e2e` project) | Browser flows for admin (`:4321`), teacher (`:4323`), education (`:4324`) |
-| `tests/support/` | Shared helpers | — | URLs, demo accounts, `EdulinkApi` GraphQL client |
+| `tests/support/` | Shared helpers | — | URLs (`EDULINK_AUTH_URL`, client/teacher/education), demo accounts (`teacher@`, `student@`, `parent@`), `EdulinkApi` (auth REST sessions + legacy GraphQL helper) |
 
 Python backend unit/integration tests remain colocated in `backend/tests/` and run with pytest:
 
@@ -38,7 +38,10 @@ tests/app/
   `adminConfigPage`, `adminSidebarPage`, `usersPage`, `educationAttendancePage`,
   `educationAttendanceDetailPage`, `teacherAttendancePage`, and `api`.
 - App specs authenticate by seeding the app session token via `seedAppSession(page, token)`
-  (hydrated from `api.login(...)`) or by UI login through `LoginPage`.
+  (hydrated from `api.login(...)`, which now calls apps/auth REST `/api/v1/auth/login`)
+  or by UI login through `LoginPage`.
+- `tests/app/specs/session-lifecycle.spec.ts` covers Hydra source mapping, revoke-one /
+  revoke-all cache invalidation, RP-initiated logout SSO, and the devices page source label.
 
 ## Test Pyramid Structure
 
