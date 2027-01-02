@@ -21,6 +21,9 @@ export const CLIENT_URL: string = deriveClientUrl();
 
 export const CONFIG: ApiConfig = {
   apiUrl: import.meta.env.VITE_API_URL ?? 'http://localhost:3002/graphql',
+  // Login/refresh/logout terpusat di BFF client (docs/auth-bff-spa-unification.md).
+  bffUrl: CLIENT_URL,
+  surface: 'teacher',
   issuer: import.meta.env.VITE_HYDRA_ISSUER ?? 'http://localhost:4444',
   clientId: 'edulink-teacher',
   tenant: tenantSlugFromHost(window.location.hostname, import.meta.env.VITE_TENANT_SLUG ?? 'demo'),

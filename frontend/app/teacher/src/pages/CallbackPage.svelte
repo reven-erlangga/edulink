@@ -10,8 +10,8 @@
 
   onMount(async () => {
     try {
-      await handleCallback(CONFIG);
-      window.location.replace('/');
+      const tokens = await handleCallback(CONFIG);
+      window.location.replace(tokens.next ?? '/');
     } catch {
       error = t('auth.failed');
     }

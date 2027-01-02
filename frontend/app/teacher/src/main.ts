@@ -26,7 +26,14 @@ async function boot(): Promise<void> {
   const publicPath =
     window.location.pathname === '/auth/callback' || window.location.pathname === '/forgot-password';
   if (!publicPath && !(await ensureSession(CONFIG))) {
-    startLogin(CONFIG);
+    // Simpan tujuan internal (mis. deep link push) sebagai returnTo alur
+    // login BFF — setelah handoff SPA kembali ke halaman yang sama.
+    const next = `${window.location.pathname}${window.location.search}`;
+    const returnTo =
+      next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/auth/') && next !== '/'
+        ? next
+        : undefined;
+    startLogin(CONFIG, returnTo);
     return;
   }
   Framework7.use(Framework7Svelte);

@@ -10,16 +10,8 @@
 
   onMount(async () => {
     try {
-      await handleCallback(CONFIG);
-      let next = '/';
-      try {
-        const saved = sessionStorage.getItem('edulink_login_next');
-        sessionStorage.removeItem('edulink_login_next');
-        if (saved && saved.startsWith('/') && !saved.startsWith('//') && !saved.startsWith('/auth/')) next = saved;
-      } catch {
-        /* abaikan */
-      }
-      window.location.replace(next);
+      const tokens = await handleCallback(CONFIG);
+      window.location.replace(tokens.next ?? '/');
     } catch {
       error = t('auth.failed');
     }
