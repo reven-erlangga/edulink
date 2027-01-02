@@ -7,6 +7,7 @@ import { ForgotPasswordPage } from '../pages/ForgotPasswordPage';
 import { AuthHardeningPage } from '../pages/AuthHardeningPage';
 import { AuthAuditPage } from '../pages/AuthAuditPage';
 import { AppSessionPage } from '../pages/AppSessionPage';
+import { TenantRoutingPage } from '../pages/TenantRoutingPage';
 import {
   educationForgotPassword,
   teacherForgotPassword,
@@ -26,6 +27,7 @@ type BloodFixtures = {
   authHardeningPage: AuthHardeningPage;
   authAuditPage: AuthAuditPage;
   appSessionPage: AppSessionPage;
+  tenantRoutingPage: TenantRoutingPage;
   teacherForgotPasswordPage: MobileForgotPasswordPage;
   educationForgotPasswordPage: MobileForgotPasswordPage;
 };
@@ -60,6 +62,9 @@ export const test = base.extend<BloodFixtures>({
   },
   appSessionPage: async ({ bloodPage }, use) => {
     await use(new AppSessionPage(bloodPage));
+  },
+  tenantRoutingPage: async ({ bloodPage }, use) => {
+    await use(new TenantRoutingPage(bloodPage));
   },
   teacherForgotPasswordPage: async ({ bloodPage }, use) => {
     await use(teacherForgotPassword(bloodPage));

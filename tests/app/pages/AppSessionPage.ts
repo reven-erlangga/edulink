@@ -22,12 +22,23 @@ export class AppSessionPage extends BasePage {
 
   /** True bila token sesi lama masih tertinggal di localStorage (harus selalu false). */
   async hasLegacyStoredToken(): Promise<boolean> {
-    return this.page.evaluate(() => {
+    // Redirect chain login (BFF → surface) bisa masih berjalan saat evaluate
+    // pertama: tunggu konteks stabil beberapa kali sebelum menyerah.
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
       try {
-        return localStorage.getItem('edulink_tokens') !== null;
-      } catch {
-        return false;
+        return await this.page.evaluate(() => {
+          try {
+            return localStorage.getItem('edulink_tokens') !== null;
+          } catch {
+            return false;
+          }
+        });
+      } catch (err) {
+        lastError = err;
+        await this.page.waitForTimeout(500);
       }
-    });
+    }
+    throw lastError;
   }
 }

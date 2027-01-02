@@ -155,13 +155,15 @@ func (s *HTTPService) Login(ctx khttp.Context) error {
 		identifier = req.Email
 	}
 	out, err := s.uc.Login(ctx.Request().Context(), biz.LoginInput{
-		Tenant:     req.Tenant,
-		Identifier: identifier,
-		Password:   req.Password,
-		Role:       req.Role,
-		IP:         clientIP(ctx.Request()),
-		UserAgent:  userAgent(ctx.Request()),
-		Device:     req.Device,
+		Tenant:        req.Tenant,
+		Host:          ctx.Request().Host,
+		ForwardedHost: forwardedHost(ctx.Request()),
+		Identifier:    identifier,
+		Password:      req.Password,
+		Role:          req.Role,
+		IP:            clientIP(ctx.Request()),
+		UserAgent:     userAgent(ctx.Request()),
+		Device:        req.Device,
 	})
 	if err != nil {
 		return s.handleError(err)
@@ -264,10 +266,11 @@ type forgotPasswordResponse struct {
 }
 
 // ForgotPassword starts the password reset flow with an enumeration-safe
-// response. Tenant is taken from the explicit body field (server-to-server BFF
-// call) or derived from the server-validated Host header. Validation errors
-// keep their status; rate limits return 429 RATE_LIMITED; lookup/token/email
-// failures are logged and masked as the generic success.
+// response. Tenant is resolved from the server-validated Host (or trusted
+// X-Forwarded-Host set by the BFF); the body tenant/subdomain fields are
+// deprecated cross-checks only and a conflicting value is rejected.
+// Validation errors keep their status; rate limits return 429 RATE_LIMITED;
+// lookup/token/email failures are logged and masked as generic success.
 func (s *HTTPService) ForgotPassword(ctx khttp.Context) error {
 	var req forgotPasswordRequest
 	if err := ctx.Bind(&req); err != nil {
@@ -279,9 +282,6 @@ func (s *HTTPService) ForgotPassword(ctx khttp.Context) error {
 	}
 	r := ctx.Request()
 	tenant := firstNonEmptyString(req.Tenant, req.Subdomain)
-	if tenant == "" {
-		tenant = biz.TenantFromHost(r.Host)
-	}
 	scheme := "http"
 	if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
 		scheme = proto
@@ -289,12 +289,13 @@ func (s *HTTPService) ForgotPassword(ctx khttp.Context) error {
 		scheme = "https"
 	}
 	err := s.uc.ForgotPassword(ctx.Request().Context(), biz.ForgotPasswordInput{
-		Tenant:    tenant,
-		Email:     email,
-		IP:        clientIP(r),
-		UserAgent: userAgent(r),
-		Host:      r.Host,
-		Scheme:    scheme,
+		Tenant:        tenant,
+		Email:         email,
+		IP:            clientIP(r),
+		UserAgent:     userAgent(r),
+		Host:          r.Host,
+		ForwardedHost: forwardedHost(r),
+		Scheme:        scheme,
 	})
 	if err != nil {
 		var appErr *apperr.Error
@@ -739,13 +740,15 @@ func (s *HTTPService) AcceptActivation(ctx khttp.Context) error {
 		tenant = req.Subdomain
 	}
 	user, code, err := s.uc.AcceptActivation(ctx.Request().Context(), biz.AcceptActivationInput{
-		Code:      req.Code,
-		Password:  password,
-		Email:     req.Email,
-		FullName:  req.FullName,
-		Tenant:    tenant,
-		IP:        clientIP(ctx.Request()),
-		UserAgent: userAgent(ctx.Request()),
+		Code:          req.Code,
+		Password:      password,
+		Email:         req.Email,
+		FullName:      req.FullName,
+		Tenant:        tenant,
+		Host:          ctx.Request().Host,
+		ForwardedHost: forwardedHost(ctx.Request()),
+		IP:            clientIP(ctx.Request()),
+		UserAgent:     userAgent(ctx.Request()),
 	})
 	if err != nil {
 		return s.handleError(err)
@@ -1048,6 +1051,17 @@ func clientIP(r *stdhttp.Request) string {
 
 func userAgent(r *stdhttp.Request) string {
 	return strings.TrimSpace(r.Header.Get("User-Agent"))
+}
+
+// forwardedHost returns the X-Forwarded-Host set by the BFF/gateway from its
+// own server-validated host. Only the first entry is used. The custom
+// X-Tenant-Host header is deliberately never consulted for tenant routing.
+func forwardedHost(r *stdhttp.Request) string {
+	v := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	if i := strings.Index(v, ","); i >= 0 {
+		v = strings.TrimSpace(v[:i])
+	}
+	return v
 }
 
 func timeDurationDays(days int) time.Duration {

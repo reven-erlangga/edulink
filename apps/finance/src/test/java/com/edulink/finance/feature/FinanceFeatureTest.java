@@ -354,6 +354,21 @@ class FinanceFeatureTest {
     }
 
     @Test
+    void gatewaySettingsIgnoreSpoofedTenantHostHeaderByDefault() throws Exception {
+        // Default context: finance.tenant-host-header-enabled=false, so a
+        // spoofed X-Tenant-Host must never leak into the webhook path.
+        String owner = TestTokens.owner(org());
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(owner);
+        headers.set("X-Tenant-Host", "eviltenant");
+        ResponseEntity<String> res = rest.exchange("/api/v1/finance/gateway/settings",
+                HttpMethod.GET, new HttpEntity<>(headers), String.class);
+        assertEquals(HttpStatus.OK, res.getStatusCode(), res.getBody());
+        JsonNode body = mapper.readTree(res.getBody());
+        assertFalse(body.path("webhook_path").asText().contains("eviltenant"), body.path("webhook_path").asText());
+    }
+
+    @Test
     void paymentGatewaySettingsConnectionAndLink() {
         String org = org();
         seedStudent(org, TestTokens.STUDENT_ID, "NIS1", "Budi", TestTokens.STUDENT_USER, LocalDate.of(2027, 2, 1), TestTokens.PARENT_USER);

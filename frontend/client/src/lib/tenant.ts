@@ -35,6 +35,9 @@ export function surfaceFromHost(hostname: string): HostSurface | null {
   return null;
 }
 
+/** Label host yang bukan tenant (infrastruktur/shared). */
+const RESERVED_HOST_LABELS = new Set(['www', 'admin', 'login', 'auth']);
+
 /** subdomain → tenant slug. Root domain & bare localhost return null. */
 export function extractTenantSlug(hostname: string): string | null {
   const host = hostname.split(':')[0] ?? '';
@@ -45,21 +48,24 @@ export function extractTenantSlug(hostname: string): string | null {
 
   // Surface host (guru./belajar.): tenant adalah label berikutnya
   // (guru.demo.localhost → demo, guru.yadika.edulink.com → yadika).
-  if (surfaceFromHost(host) && parts.length >= 2) {
+  // guru.<domain> tanpa label tenant (guru.edulink.id) → null.
+  if (surfaceFromHost(host)) {
+    const hasTenantLabel = parts.length >= 4 || (parts.length === 3 && host.endsWith('.localhost'));
+    if (!hasTenantLabel) return null;
     const slug = parts[1] ?? '';
-    return slug && slug !== 'www' && slug !== 'admin' ? slug : null;
+    return slug && !RESERVED_HOST_LABELS.has(slug) ? slug : null;
   }
 
   // dev multi-tenant: <slug>.localhost
   if (host.endsWith('.localhost')) {
     const slug = host.slice(0, -'.localhost'.length);
-    return slug && slug !== 'www' && slug !== 'admin' ? slug : null;
+    return slug && !RESERVED_HOST_LABELS.has(slug) ? slug : null;
   }
 
   if (parts.length < 3) return null; // e.g. edulink.id (not a tenant)
 
   const slug = parts[0];
-  return slug && slug !== 'www' && slug !== 'admin' ? slug : null;
+  return slug && !RESERVED_HOST_LABELS.has(slug) ? slug : null;
 }
 
 /**
@@ -70,8 +76,8 @@ export function tenantSlugForHost(hostname: string): string | null {
   const host = hostname.split(':')[0] ?? '';
 
   if (LOCAL_HOSTS.includes(host)) {
-    const localDevBypass =
-      import.meta.env.TENANT_DEV_BYPASS === 'true' && import.meta.env.PROD === false;
+    const metaEnv = (import.meta as { env?: Record<string, unknown> }).env;
+    const localDevBypass = metaEnv?.TENANT_DEV_BYPASS === 'true' && metaEnv?.PROD === false;
     return localDevBypass ? DEMO_TENANT_SLUG : null;
   }
 
