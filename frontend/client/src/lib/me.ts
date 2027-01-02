@@ -1,9 +1,9 @@
 /**
  * Server-only helper profil pengguna login — dipakai halaman settings agar
  * shell (nav per peran + kartu user) selalu dari data asli, bukan mock.
- * Jangan import dari komponen Svelte client.
+ * Mengambil `/api/v1/auth/me` dari apps/auth (bukan GraphQL monolith).
  */
-import { gql } from './gql/server';
+import { fetchMeFromAuth } from './auth-service';
 import { navForRole } from './nav';
 
 export interface MeInfo {
@@ -16,18 +16,25 @@ export interface MeInfo {
   permissions: string[];
 }
 
-const ME_Q = `
-  query MeLite {
-    me {
-      userId fullName email phone photoUrl roles { role schoolId } permissions
-    }
-  }
-`;
-
 export async function fetchMe(accessToken?: string | undefined): Promise<MeInfo | null> {
   if (!accessToken) return null;
-  const res = await gql<{ me: MeInfo | null }>(ME_Q, undefined, accessToken);
-  return res.data?.me ?? null;
+  const res = await fetchMeFromAuth(accessToken);
+  const me = res.data;
+  if (!res.ok || !me) return null;
+  const roles = (me.roles ?? []).map((r) =>
+    typeof r === 'string'
+      ? { role: r, schoolId: null }
+      : { role: r.role, schoolId: r.schoolId ?? null },
+  );
+  return {
+    userId: me.user_id ?? me.id ?? '',
+    fullName: me.full_name ?? me.name ?? '',
+    email: me.email ?? '',
+    phone: me.phone ?? null,
+    photoUrl: me.photo_url ?? null,
+    roles,
+    permissions: me.permissions ?? [],
+  };
 }
 
 /** Kunci nav dari daftar peran — sama dengan dashboard/profil. */

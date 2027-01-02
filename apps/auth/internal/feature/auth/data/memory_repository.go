@@ -383,6 +383,9 @@ func (r *MemoryUserRepository) CreateSession(_ context.Context, session *biz.Ses
 		r.sessions = map[string]*biz.Session{}
 	}
 	clone := *session
+	if strings.TrimSpace(clone.Source) == "" {
+		clone.Source = biz.SessionSourceLegacy
+	}
 	r.sessions[session.ID] = &clone
 	return nil
 }

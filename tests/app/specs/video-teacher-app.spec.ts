@@ -50,7 +50,7 @@ async function gql(query: string, variables?: any, token?: string) {
 
 async function guruToken(): Promise<string> {
   const r = await gql('mutation($a: LoginArgs!) { authLogin(args: $a) { accessToken } }', {
-    a: { subdomain: 'demo', email: 'guru@demo.sch.id', password: PWD },
+    a: { subdomain: 'demo', email: 'teacher@demo.sch.id', password: PWD },
   });
   if (!r.data?.authLogin?.accessToken) throw new Error(`login guru gagal: ${JSON.stringify(r.errors)}`);
   return r.data.authLogin.accessToken;

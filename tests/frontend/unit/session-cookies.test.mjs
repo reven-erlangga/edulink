@@ -10,12 +10,13 @@ import {
   AUTH_SRC_COOKIE,
   AUTH_SURFACE_COOKIE,
   HYDRA_EXP_COOKIE,
+  IDT_COOKIE,
   clearSessionCookies,
   applyNoStore,
 } from '../../../frontend/client/src/lib/session-cookies.ts';
 
 test('daftar cookie sesi mencakup legacy + Hydra + PKCE semua surface', () => {
-  for (const name of [AT_COOKIE, RT_COOKIE, SD_COOKIE, AUTH_SRC_COOKIE, AUTH_SURFACE_COOKIE, HYDRA_EXP_COOKIE]) {
+  for (const name of [AT_COOKIE, RT_COOKIE, SD_COOKIE, AUTH_SRC_COOKIE, AUTH_SURFACE_COOKIE, HYDRA_EXP_COOKIE, IDT_COOKIE]) {
     assert.ok(ALL_SESSION_COOKIES.includes(name), `${name} harus masuk daftar bersih logout`);
   }
   // Cookie PKCE/state/returnTo yang tertinggal dari alur SSO lama tidak boleh bertahan.

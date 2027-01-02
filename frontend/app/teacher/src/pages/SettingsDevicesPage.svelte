@@ -1,33 +1,31 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Page } from 'framework7-svelte';
-  import { fmtDateTime, gql } from '@edulink/mobile-core';
+  import { fmtDateTime } from '@edulink/mobile-core';
+  import {
+    listAuthSessions,
+    revokeAuthSession,
+    revokeAllAuthSessions,
+    type AuthSession,
+  } from '@edulink/mobile-core';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import EmptyState from '@edulink/mobile-core/ui/atoms/EmptyState.svelte';
   import { t } from '../lib/i18n.svelte';
-  import { CONFIG } from '../lib/config';
+  import { CLIENT_URL, CONFIG } from '../lib/config';
 
-  interface SessionItem {
-    id: string;
-    device: string | null;
-    ip: string | null;
-    userAgent: string | null;
-    expiresAt: string;
-    createdAt: string;
-  }
-
-  let sessions = $state<SessionItem[]>([]);
+  let sessions = $state<AuthSession[]>([]);
   let loaded = $state(false);
   let busyId = $state('');
   let msg = $state('');
   let msgKind = $state<'ok' | 'err'>('ok');
 
   async function load(): Promise<void> {
-    const res = await gql<{ sessions: SessionItem[] }>(
-      CONFIG as never,
-      `query { sessions { id device ip userAgent expiresAt createdAt } }`,
-    );
-    sessions = res.sessions ?? [];
+    try {
+      sessions = await listAuthSessions(CONFIG, CLIENT_URL);
+    } catch {
+      msg = t('settings.err_revoke');
+      msgKind = 'err';
+    }
     loaded = true;
   }
 
@@ -35,7 +33,7 @@
     busyId = id;
     msg = '';
     try {
-      await gql(CONFIG as never, `mutation($id: ID!) { revokeSession(sessionId: $id) }`, { id });
+      await revokeAuthSession(CONFIG, CLIENT_URL, id);
       msg = t('settings.session_revoked');
       msgKind = 'ok';
     } catch (e) {
@@ -50,7 +48,7 @@
     busyId = 'all';
     msg = '';
     try {
-      await gql(CONFIG as never, `mutation { revokeAllSessions }`);
+      await revokeAllAuthSessions(CONFIG, CLIENT_URL, false);
       msg = t('settings.all_revoked');
       msgKind = 'ok';
     } catch (e) {
@@ -91,9 +89,12 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>
               </span>
               <span style="min-width:0;flex:1">
-                <span class="device-name">{s.device || 'Perangkat'}</span>
-                <span class="device-meta">{s.ip || 'IP tidak diketahui'} · berlaku s/d {fmtDateTime(s.expiresAt)}</span>
-                <span class="device-meta">Masuk {fmtDateTime(s.createdAt)}</span>
+                <span class="device-name">
+                  {s.device || 'Perangkat'}
+                  <span class="device-source">{s.source === 'hydra' ? t('settings.source_hydra') : t('settings.source_legacy')}</span>
+                </span>
+                <span class="device-meta">{s.ip || 'IP tidak diketahui'} · berlaku s/d {fmtDateTime(s.expires_at)}</span>
+                <span class="device-meta">Masuk {fmtDateTime(s.created_at)}</span>
               </span>
               <button type="button" class="edu-btn-outline" disabled={busyId === s.id} onclick={() => void revoke(s.id)}>
                 {busyId === s.id ? t('common.saving') : t('settings.revoke')}
@@ -112,3 +113,16 @@
     </div>
   </div>
 </Page>
+
+<style>
+  .device-source {
+    margin-left: 8px;
+    display: inline-flex;
+    border-radius: 999px;
+    background: var(--edu-surface-muted, #f3f4f6);
+    padding: 1px 8px;
+    font-size: 10px;
+    font-weight: 600;
+    opacity: 0.8;
+  }
+</style>

@@ -44,20 +44,25 @@ tables with other services. Platform profile/school relations stay in
   Hydra-issued tokens.
 - `POST /api/v1/auth/refresh` — rotate tokens via Hydra `refresh_token` grant.
 - `POST /api/v1/auth/logout` — revoke access/refresh tokens at Hydra, delete
-  Hydra login/consent sessions, revoke tracked sessions, and optionally return
-  an RP-initiated logout URL.
+  Hydra login/consent sessions, revoke tracked sessions via the unified service,
+  and return the RP-initiated `logout_url` when `id_token_hint` +
+  `post_logout_redirect_uri` are supplied (frontend redirects browser to it
+  instead of only clearing cookies).
 - `POST /api/v1/auth/introspect` — **normalized token verification contract**
   `{active, sub, user_id, org, org_id, organization_id, tenant, email, name,
   role, roles, schools, accessible_schools, classes, sid, exp, scope}` with an
-  in-process cache (default 30s, capped by token expiry).
+  in-process bounded cache (default 30s TTL, `security.introspection_cache_max_entries`
+  default 2048; evicted entries are refreshed on next introspection).
 - `GET /api/v1/auth/me` — current profile + roles + permissions + accessible
   schools/classes.
 - `POST /api/v1/auth/change-password` — verify old password, store new hash,
-  revoke all other tracked sessions.
-- `GET /api/v1/auth/sessions` — list active sessions with device/IP/UA metadata.
-- `POST /api/v1/auth/sessions/{id}/revoke` — revoke one session (kick device).
+  and use the unified session service to revoke all other legacy + Hydra sessions while keeping the current one.
+- `GET /api/v1/auth/sessions` — unified session service: lists active legacy (`source=legacy`) and Hydra SSO (`source=hydra`, mapped `hydra_session_id`) sessions with device/IP/UA metadata.
+- `POST /api/v1/auth/sessions/{id}/revoke` — revoke one session (kick device);
+  Hydra sessions call Hydra admin `DELETE /admin/oauth2/auth/sessions/login?sid=<hydra_session_id>` and invalidate introspection cache immediately.
 - `POST /api/v1/auth/sessions/revoke-all` — revoke all sessions (optional
-  `keep_current: true`).
+  `keep_current: true`); legacy rows are revoked locally, Hydra sessions by sid
+  (or by subject + consent when revoking everything).
 - `POST /api/v1/auth/forgot-password` — public reset-link request by
   `identifier` (or `email`). Tenant comes from the body `tenant`/`subdomain`
   (server-to-server BFF) or the server-validated `Host` header. Enforces
@@ -156,6 +161,10 @@ Normalized introspection example:
   `ACCOUNT_LOCKED`, `RATE_LIMITED`, `ROLE_NOT_ALLOWED`, `TOKEN_INVALID`,
   `VALIDATION_FAILED`, `RESET_TOKEN_INVALID`, `PERMISSION_DENIED`, `CONFLICT`,
   `NOT_FOUND`, `INVITATION_INVALID`, `ACTIVATION_INVALID`.
+- Session lifecycle: `auth_sessions.source` (`legacy` | `hydra`) and
+  `auth_sessions.hydra_session_id` map tracked sessions to Hydra login sessions;
+  all list/revoke/revoke-all/change-password/logout paths go through one unified
+  session service. Cache entries for revoked sessions/users are purged immediately.
 - Audit log (`auth_audit_logs`) records login success/failure reasons, logout,
   password change/reset request/completion, session revoke, invitation
   create/resend/cancel/accept, activation issue/accept, admin user update/
@@ -294,6 +303,8 @@ docker compose exec -T auth-postgres psql -U auth -d edulink_auth \
   < apps/auth/migrations/0003_identity_core.sql
 docker compose exec -T auth-postgres psql -U auth -d edulink_auth \
   < apps/auth/migrations/0004_token_version.sql
+docker compose exec -T auth-postgres psql -U auth -d edulink_auth \
+  < apps/auth/migrations/0005_session_lifecycle.sql
 ```
 
 `AUTH_USER_STORE`: `postgres` (production/compose) or `memory` (dev/test only).

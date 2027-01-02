@@ -19,6 +19,8 @@ export const SD_COOKIE = 'edulink_sd';
 export const AUTH_SRC_COOKIE = 'edulink_auth_src';
 export const AUTH_SURFACE_COOKIE = 'edulink_auth_surface';
 export const HYDRA_EXP_COOKIE = 'edulink_hydra_exp';
+/** ID token Hydra (id_token_hint) untuk RP-initiated logout. */
+export const IDT_COOKIE = 'edulink_idt';
 
 export const SURFACES = ['client', 'teacher', 'education'] as const;
 export type SurfaceName = (typeof SURFACES)[number];
@@ -40,6 +42,7 @@ export const ALL_SESSION_COOKIES: readonly string[] = [
   AUTH_SRC_COOKIE,
   AUTH_SURFACE_COOKIE,
   HYDRA_EXP_COOKIE,
+  IDT_COOKIE,
   ...SURFACES.flatMap((s) => pkceCookieNames(s)),
 ];
 

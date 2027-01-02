@@ -113,8 +113,11 @@ export async function resolveTenantFromHost(slug: string): Promise<TenantSummary
       };
     }
   } catch {
-    if (slug === DEMO_TENANT_SLUG) result = DEMO_FALLBACK;
+    /* backend tidak terjangkau — fallback khusus demo di bawah */
   }
+  // Dev/demo fallback juga berlaku saat backend GraphQL sudah tidak tersedia
+  // (gateway GraphQL belum di-rewire ke microservices).
+  if (!result && slug === DEMO_TENANT_SLUG) result = DEMO_FALLBACK;
 
   resolveCache.set(slug, { at: Date.now(), value: result });
   return result;

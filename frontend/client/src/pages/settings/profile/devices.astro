@@ -4,7 +4,8 @@ import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import Button from '@edulink/ui/atoms/button/Button.svelte';
 import { fetchMe, shellDataFor } from '@/lib/me';
-import { gql, AT_COOKIE } from '@/lib/gql/server';
+import { listSessions } from '@/lib/auth-service';
+import { AT_COOKIE } from '@/lib/session-cookies';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
@@ -13,13 +14,11 @@ const STR = pageStrings(locale, 'settings-profile-devices');
 const err = Astro.url.searchParams.get('error') ?? '';
 const ok = Astro.url.searchParams.get('ok') ?? '';
 
-const res = await gql<{ sessions: Array<{ id: string; device: string | null; ip: string | null; expiresAt: string; createdAt: string }> }>(
-  `query { sessions { id device ip expiresAt createdAt } }`, undefined, accessToken ?? undefined,
-);
-if (!res.data?.sessions && res.errors?.[0]?.extensions?.code === 'UNAUTHENTICATED') {
+const res = await listSessions(accessToken ?? '');
+if (!res.ok && res.status === 401) {
   return Astro.redirect('/auth/login');
 }
-const sessions = res.data?.sessions ?? [];
+const sessions = res.data ?? [];
 const shell = shellDataFor(await fetchMe(accessToken));
 ---
 <DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath={Astro.url.pathname} navSections={shell.nav.sections} mobileNav={shell.nav.mobile} user={shell.user}>
@@ -32,8 +31,13 @@ const shell = shellDataFor(await fetchMe(accessToken));
       {sessions.map((s) => (
         <div class="flex items-center justify-between rounded-xl border border-neutral-200 bg-neutral-0 p-4">
           <div class="min-w-0">
-            <p class="text-sm font-semibold text-neutral-900">{s.device ?? STR.unknownDevice}</p>
-            <p class="text-xs text-neutral-500">IP {s.ip ?? '-'} · {STR.sinceWord} {s.createdAt} · {STR.expiresWord} {s.expiresAt}</p>
+            <p class="text-sm font-semibold text-neutral-900">
+              {s.device || STR.unknownDevice}
+              <span data-testid="session-source" class={`ml-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${s.source === 'hydra' ? 'bg-brand-50 text-brand-700' : 'bg-neutral-100 text-neutral-600'}`}>
+                {s.source === 'hydra' ? STR.sourceHydra : STR.sourceLegacy}
+              </span>
+            </p>
+            <p class="text-xs text-neutral-500">IP {s.ip ?? '-'} · {STR.sinceWord} {s.created_at} · {STR.expiresWord} {s.expires_at}</p>
           </div>
           <form method="POST" action="/api/auth/revoke-session">
             <input type="hidden" name="sessionId" value={s.id} />

@@ -106,6 +106,7 @@ type HydraClient interface {
 	RevokeToken(ctx context.Context, token, hint string) error
 	Introspect(ctx context.Context, token string) (Introspection, error)
 	DeleteLoginSessions(ctx context.Context, subject string) error
+	DeleteLoginSessionByID(ctx context.Context, sid string) error
 }
 
 // ConsentSessionDeleter is an optional Hydra capability. Fakes that only

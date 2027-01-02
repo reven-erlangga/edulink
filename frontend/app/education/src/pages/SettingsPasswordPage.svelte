@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Block, Button, Page } from 'framework7-svelte';
-  import { getTokens, gql } from '@edulink/mobile-core';
-  import { CONFIG } from '../lib/config';
+  import { changeAuthPassword } from '@edulink/mobile-core';
+  import { CLIENT_URL, CONFIG } from '../lib/config';
   import PageHeader from '@edulink/mobile-core/ui/molecules/PageHeader.svelte';
   import { t } from '../lib/i18n.svelte';
 
@@ -30,11 +30,7 @@
     if (newPassword !== confirmPassword) { msg = t('settings_password.mismatch'); msgKind = 'err'; return; }
     saving = true;
     try {
-      await gql(
-        CONFIG as never,
-        `mutation($o: String!, $n: String!, $k: String) { changePassword(oldPassword: $o, newPassword: $n, keepRefreshToken: $k) }`,
-        { o: oldPassword, n: newPassword, k: getTokens()?.refreshToken ?? null },
-      );
+      await changeAuthPassword(CONFIG, CLIENT_URL, oldPassword, newPassword);
       msg = t('settings_password.saved');
       msgKind = 'ok';
       oldPassword = '';

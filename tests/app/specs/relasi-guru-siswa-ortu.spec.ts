@@ -90,7 +90,7 @@ const videoIdsToClean: string[] = [];
 /** Guru: buat tugas + upload video untuk kelas 7A Demo (sekali per run). */
 function ensureFixture(): Promise<Fixture> {
   fixturePromise ??= (async () => {
-    const token = await login('guru@demo.sch.id');
+    const token = await login('teacher@demo.sch.id');
     const clsRes = await gql('query { classes { id name } }', undefined, token);
     const cls = (clsRes.data?.classes ?? []).find((c: any) => c.name === '7A Demo') ?? clsRes.data?.classes?.[0];
     if (!cls) throw new Error(`kelas guru tidak ditemukan: ${JSON.stringify(clsRes.errors)}`);
@@ -127,7 +127,7 @@ function ensureFixture(): Promise<Fixture> {
 
 test('siswa: melihat tugas guru dan mengumpulkan dari education app', async ({ page }) => {
   const fx = await ensureFixture();
-  const token = await login('siswa@demo.sch.id');
+  const token = await login('student@demo.sch.id');
   await injectSession(page, token);
   await page.goto(`${EDUCATION_ORIGIN}/assignments`);
   if (!(await bodyIncludes(page, fx.assignmentTitle, 30_000))) {
@@ -151,7 +151,7 @@ test('siswa: melihat tugas guru dan mengumpulkan dari education app', async ({ p
 
 test('siswa: halaman Video Pembelajaran menampilkan video guru', async ({ page }) => {
   const fx = await ensureFixture();
-  const token = await login('siswa@demo.sch.id');
+  const token = await login('student@demo.sch.id');
   await injectSession(page, token);
   await page.goto(`${EDUCATION_ORIGIN}/videos`);
   if (!(await bodyIncludes(page, fx.videoTitle, 30_000))) {
@@ -161,9 +161,9 @@ test('siswa: halaman Video Pembelajaran menampilkan video guru', async ({ page }
 
 test('orang tua: hanya melihat submission anaknya; pengumuman parent terfilter', async () => {
   const fx = await ensureFixture();
-  const guruTok = await login('guru@demo.sch.id');
-  const parentTok = await login('ortu@demo.sch.id');
-  const siswaTok = await login('siswa@demo.sch.id');
+  const guruTok = await login('teacher@demo.sch.id');
+  const parentTok = await login('parent@demo.sch.id');
+  const siswaTok = await login('student@demo.sch.id');
 
   // Submission siswa (dari test sebelumnya) terlihat oleh parent — dan hanya milik anaknya.
   const subs = await gql(
@@ -194,9 +194,9 @@ test('orang tua: hanya melihat submission anaknya; pengumuman parent terfilter',
 
 test('relasi ujian: guru buat ujian → siswa kerjakan → ortu lihat hasil anak', async ({ page }) => {
   const fx = await ensureFixture();
-  const guruTok = await login('guru@demo.sch.id');
-  const siswaTok = await login('siswa@demo.sch.id');
-  const ortuTok = await login('ortu@demo.sch.id');
+  const guruTok = await login('teacher@demo.sch.id');
+  const siswaTok = await login('student@demo.sch.id');
+  const ortuTok = await login('parent@demo.sch.id');
 
   const now = new Date();
   const startAt = new Date(now.getTime() - 60_000).toISOString();
@@ -268,7 +268,7 @@ test('relasi ujian: guru buat ujian → siswa kerjakan → ortu lihat hasil anak
 
 test('relasi materi: guru upload materi → siswa & ortu melihatnya di education app', async ({ page }) => {
   const fx = await ensureFixture();
-  const guruTok = await login('guru@demo.sch.id');
+  const guruTok = await login('teacher@demo.sch.id');
 
   // Upload file materi lewat endpoint yang sama dengan teacher app.
   const upForm = new FormData();
@@ -296,14 +296,14 @@ test('relasi materi: guru upload materi → siswa & ortu melihatnya di education
   if (!materialId) throw new Error(`createMaterial gagal: ${JSON.stringify(created.errors)}`);
 
   try {
-    const siswaTok = await login('siswa@demo.sch.id');
+    const siswaTok = await login('student@demo.sch.id');
     await injectSession(page, siswaTok);
     await page.goto(`${EDUCATION_ORIGIN}/materials`);
     if (!(await bodyIncludes(page, materialTitle, 30_000))) {
       throw new Error('materi guru tidak tampil di education app siswa');
     }
 
-    const ortuTok = await login('ortu@demo.sch.id');
+    const ortuTok = await login('parent@demo.sch.id');
     await injectSession(page, ortuTok);
     await page.goto(`${EDUCATION_ORIGIN}/materials`);
     if (!(await bodyIncludes(page, materialTitle, 30_000))) {
@@ -317,8 +317,8 @@ test('relasi materi: guru upload materi → siswa & ortu melihatnya di education
 
 test('relasi rapor: guru terbitkan rapor → siswa & ortu melihatnya', async ({ page }) => {
   const fx = await ensureFixture();
-  const guruTok = await login('guru@demo.sch.id');
-  const ortuTok = await login('ortu@demo.sch.id');
+  const guruTok = await login('teacher@demo.sch.id');
+  const ortuTok = await login('parent@demo.sch.id');
 
   const kids = await gql('query { myChildren { id } }', undefined, ortuTok);
   const childId = kids.data?.myChildren?.[0]?.id;
@@ -340,7 +340,7 @@ test('relasi rapor: guru terbitkan rapor → siswa & ortu melihatnya', async ({ 
   const pub = await gql('mutation($id: ID!) { publishReportCard(reportCardId: $id) { id status } }', { id: cardId }, guruTok);
   if (pub.errors) throw new Error(`publishReportCard gagal: ${JSON.stringify(pub.errors)}`);
 
-  const siswaTok = await login('siswa@demo.sch.id');
+  const siswaTok = await login('student@demo.sch.id');
   const siswaCards = await gql('query { reportCards { id status studentId } }', undefined, siswaTok);
   if (!(siswaCards.data?.reportCards ?? []).some((c: any) => c.id === cardId && c.status === 'published')) {
     throw new Error(`rapor terbit tidak terlihat siswa: ${JSON.stringify(siswaCards.data?.reportCards ?? siswaCards.errors)}`);
@@ -361,7 +361,7 @@ test('relasi rapor: guru terbitkan rapor → siswa & ortu melihatnya', async ({ 
 
 test('orang tua: halaman Video Pembelajaran menampilkan video guru', async ({ page }) => {
   const fx = await ensureFixture();
-  const ortuTok = await login('ortu@demo.sch.id');
+  const ortuTok = await login('parent@demo.sch.id');
   await injectSession(page, ortuTok);
   await page.goto(`${EDUCATION_ORIGIN}/videos`);
   if (!(await bodyIncludes(page, fx.videoTitle, 30_000))) {
@@ -371,7 +371,7 @@ test('orang tua: halaman Video Pembelajaran menampilkan video guru', async ({ pa
 
 test('relasi admin: izin guru disetujui owner; chat kelas parent terpantau admin; ekstrakurikuler tampil di education', async ({ page }) => {
   const fx = await ensureFixture();
-  const guruTok = await login('guru@demo.sch.id');
+  const guruTok = await login('teacher@demo.sch.id');
   const ownerTok = await login('owner@demo.sch.id');
 
   // Izin guru → disetujui owner.
@@ -412,7 +412,7 @@ test('relasi admin: izin guru disetujui owner; chat kelas parent terpantau admin
     guruTok,
   );
   if (!createdEx.data?.createExtracurricular?.id) throw new Error(`createExtracurricular gagal: ${JSON.stringify(createdEx.errors)}`);
-  const ortuTok2 = await login('ortu@demo.sch.id');
+  const ortuTok2 = await login('parent@demo.sch.id');
   await injectSession(page, ortuTok2);
   await page.goto(`${EDUCATION_ORIGIN}/extracurriculars`);
   if (!(await bodyIncludes(page, exName, 30_000))) {
@@ -422,7 +422,7 @@ test('relasi admin: izin guru disetujui owner; chat kelas parent terpantau admin
 
 test('cleanup: hapus video uji via API guru', async () => {
   await ensureFixture();
-  const token = await login('guru@demo.sch.id');
+  const token = await login('teacher@demo.sch.id');
   // Runner dapat memuat ulang modul per test; hapus berdasarkan pola judul juga.
   const list = await gql('query { learningVideos { id title } }', undefined, token);
   for (const v of list.data?.learningVideos ?? []) {
