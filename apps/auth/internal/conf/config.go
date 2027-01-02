@@ -239,7 +239,7 @@ func Default() *Config {
 			APIKey:                  "sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx",
 			TemplateID:              "11111111-1111-4111-8111-111111111111",
 			PasswordResetTemplateID: "11111111-1111-4111-8111-111111111111",
-			NotificationTemplateID:  "11111111-1111-4111-8111-111111111111",
+			NotificationTemplateID:  "33333333-3333-4333-8333-333333333333",
 			FromEmail:               "noreply@edulink.local",
 			FromName:                "EduLink",
 			Timeout:                 Duration{5 * time.Second},
