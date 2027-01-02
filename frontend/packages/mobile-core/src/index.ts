@@ -1,5 +1,6 @@
 export * from './tenant';
 export * from './auth';
+export * from './session-api';
 export * from './api';
 export * from './queue';
 export * from './theme';

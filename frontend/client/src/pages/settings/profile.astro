@@ -10,6 +10,7 @@ import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import ProfileTabs from '@edulink/ui/organisms/profile-tabs/ProfileTabs.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
 import { gql, AT_COOKIE, SD_COOKIE } from '@/lib/gql/server';
+import { fetchMe } from '@/lib/me';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const slug = Astro.cookies.get(SD_COOKIE)?.value ?? 'demo';
@@ -26,40 +27,12 @@ const ERROR_MAP: Record<string, string> = {
 };
 const errMsg = errCode ? (ERROR_MAP[errCode] ?? ERROR_MAP.FAILED) : '';
 
-const ME_Q = `
-  query Me {
-    me {
-      userId fullName email phone photoUrl roles { role schoolId } permissions accessibleSchoolIds
-    }
-  }
-`;
-
-// Fase 1: hanya `me` — schools/students diminta terpisah sesuai izin.
-// Query gabungan lama gagal total untuk peran tanpa school.read (guru):
-// error permission di satu field men-null-kan seluruh respons.
-const res = await gql<{
-  me: {
-    userId: string;
-    fullName: string;
-    email: string;
-    phone: string | null;
-    photoUrl: string | null;
-    roles: Array<{ role: string; schoolId: string | null }>;
-    permissions: string[];
-    accessibleSchoolIds: string[];
-  } | null;
-}>(ME_Q, undefined, accessToken ?? undefined);
-
-const data = res.data ?? null;
-const err = res.errors?.[0];
-
-// Not signed in / bad token → sign-in page
-if (!data?.me) {
-  const code = err?.extensions?.code ?? 'REDIRECT';
-  return Astro.redirect(`/auth/login?error=${encodeURIComponent(code)}`);
+// Profil diambil langsung dari apps/auth (/api/v1/auth/me) — bukan GraphQL monolith.
+const authMe = await fetchMe(accessToken);
+if (!authMe) {
+  return Astro.redirect('/auth/login?error=REDIRECT');
 }
-
-const me = data.me!;
+const me = { ...authMe, accessibleSchoolIds: [] as string[] };
 const myPermissions: string[] = (me.permissions as string[]) ?? [];
 const canSchool = myPermissions.includes('school.read');
 const canStudents = myPermissions.some((p) => ['student.read', 'user.read'].includes(p));

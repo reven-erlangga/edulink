@@ -1,7 +1,7 @@
 /**
- * CORS untuk endpoint BFF publik (forgot/reset password) yang dipanggil dari
- * app guru (port 4323) dan education (port 4324) pada host tenant yang sama.
- * Tanpa credentials/cookie; hanya mengizinkan origin host lokal/tenant.
+ * Server-only helper CORS untuk endpoint BFF publik/auth yang juga dipanggil
+ * dari app guru (4323) dan education (4324) pada host tenant yang sama.
+ * Tanpa credentials/cookie; Authorization Bearer dipakai untuk endpoint sesi.
  */
 export function publicAuthCors(request: Request): Record<string, string> {
   const origin = request.headers.get('origin');
@@ -19,7 +19,7 @@ export function publicAuthCors(request: Request): Record<string, string> {
     return {
       'access-control-allow-origin': origin,
       'access-control-allow-methods': 'GET,POST,OPTIONS',
-      'access-control-allow-headers': 'content-type',
+      'access-control-allow-headers': 'content-type,authorization',
       vary: 'Origin',
     };
   } catch {
