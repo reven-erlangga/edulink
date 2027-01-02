@@ -71,12 +71,22 @@ function b64url(buf: Buffer): string {
   return buf.toString('base64url');
 }
 
-function tenantOf(ctx: APIContext): string {
-  return tenantSlugForHost(ctx.url.hostname) ?? 'demo';
+/**
+ * Tenant slug dari Host server (server-validated). Tidak ada fallback:
+ * host tanpa tenant (root domain, login.*, bare localhost tanpa dev
+ * bypass) mengembalikan null dan pemanggil wajib menolak alur.
+ */
+function tenantOf(ctx: APIContext): string | null {
+  return tenantSlugForHost(ctx.url.hostname);
 }
 
 /** Mulai alur: simpan verifier+state di cookie httpOnly, redirect ke Hydra authorize. */
 export function startHydraLogin(ctx: APIContext, surface: Surface): Response {
+  const tenant = tenantOf(ctx);
+  if (!tenant) {
+    // Host tak dikenal/tanpa tenant: tolak, jangan pernah karang tenant demo.
+    return ctx.redirect('/auth/login?error=TENANT_NOT_FOUND', 302);
+  }
   const cfg = SURFACES[surface];
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash('sha256').update(verifier).digest());
@@ -99,7 +109,7 @@ export function startHydraLogin(ctx: APIContext, surface: Surface): Response {
   authorize.searchParams.set('code_challenge', challenge);
   authorize.searchParams.set('code_challenge_method', 'S256');
   authorize.searchParams.set('audience', AUDIENCE);
-  authorize.searchParams.set('tenant', tenantOf(ctx));
+  authorize.searchParams.set('tenant', tenant);
   return ctx.redirect(authorize.toString(), 302);
 }
 
@@ -165,6 +175,8 @@ export async function refreshViaHydra(
 export async function handleHydraCallback(ctx: APIContext, surface: Surface): Promise<Response> {
   const cfg = SURFACES[surface];
   const fail = () => ctx.redirect(`${cfg.home}?error=SSO_GAGAL`, 303);
+  const tenant = tenantOf(ctx);
+  if (!tenant) return fail();
   const code = ctx.url.searchParams.get('code');
   const state = ctx.url.searchParams.get('state');
   const verifier = ctx.cookies.get(`edulink_pkce_${surface}`)?.value;
@@ -189,7 +201,7 @@ export async function handleHydraCallback(ctx: APIContext, surface: Surface): Pr
   if (tokens.id_token) {
     ctx.cookies.set(IDT_COOKIE, tokens.id_token, sessionCookieOptions(REFRESH_MAX_AGE));
   }
-  ctx.cookies.set(SD_COOKIE, tenantOf(ctx), sessionCookieOptions(REFRESH_MAX_AGE));
+  ctx.cookies.set(SD_COOKIE, tenant, sessionCookieOptions(REFRESH_MAX_AGE));
   ctx.cookies.set(AUTH_SRC_COOKIE, 'hydra', sessionCookieOptions(REFRESH_MAX_AGE));
   ctx.cookies.set(AUTH_SURFACE_COOKIE, surface, sessionCookieOptions(REFRESH_MAX_AGE));
   ctx.cookies.set(

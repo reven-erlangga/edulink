@@ -9,18 +9,20 @@ import { BACKEND_ORIGIN } from '@/lib/gql/server';
 
 const id = Astro.params.id ?? '';
 const tenant = Astro.locals.tenant;
-const slug = tenant?.slug ?? 'demo';
+const slug = tenant?.slug ?? '';
 const locale = Astro.locals.locale ?? 'id';
 const STR = pageStrings(locale, 'embed-video-id');
 
 let meta: any = null;
-try {
-  const res = await fetch(
-    `${BACKEND_ORIGIN}/media/t/${encodeURIComponent(slug)}/videos/${encodeURIComponent(id)}/meta`,
-  );
-  if (res.ok) meta = await res.json();
-} catch {
-  meta = null;
+if (slug) {
+  try {
+    const res = await fetch(
+      `${BACKEND_ORIGIN}/media/t/${encodeURIComponent(slug)}/videos/${encodeURIComponent(id)}/meta`,
+    );
+    if (res.ok) meta = await res.json();
+  } catch {
+    meta = null;
+  }
 }
 
 const statusLabel: string =

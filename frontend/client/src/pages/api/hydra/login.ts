@@ -5,18 +5,18 @@ import { acceptLoginFlow, fetchTenantSummary, tenantSlugFromLoginChallenge } fro
 export const POST: APIRoute = async ({ request, redirect, session }) => {
   const form = await request.formData();
   const challenge = String(form.get('login_challenge') || '');
-  const formTenant = String(form.get('tenant') || '');
   const identifier = String(form.get('identifier') || '').trim();
   const password = String(form.get('password') || '');
 
   // Tenant otoritatif hanya dari login request Hydra (parameter tenant pada
   // authorize URL app asal, di balik login_challenge). Nilai form tenant
-  // tidak pernah dipercaya — hanya dibawa kembali pada redirect error.
+  // tidak pernah dipercaya dan tidak dibawa ke redirect error — halaman
+  // login menurunkan ulang tenant dari challenge.
   const tenant = challenge ? await tenantSlugFromLoginChallenge(challenge) : null;
 
   const backToLogin = (error: string) =>
     redirect(
-      `/auth/hydra/login?login_challenge=${encodeURIComponent(challenge)}&tenant=${encodeURIComponent(tenant ?? formTenant)}&error=${encodeURIComponent(error)}`,
+      `/auth/hydra/login?login_challenge=${encodeURIComponent(challenge)}&error=${encodeURIComponent(error)}`,
       303,
     );
 

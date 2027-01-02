@@ -40,7 +40,7 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
   if (!subdomain) return redirect('/auth/login?error=TENANT_NOT_FOUND', 303);
   if (!identifier || !password) return redirect('/auth/login?error=EMPTY_FIELDS', 303);
 
-  const res = await loginCredentials({ tenant: subdomain, identifier, password, device: 'web-admin' });
+  const res = await loginCredentials({ tenant: subdomain, identifier, password, device: 'web-admin', host });
   const payload = res.data;
   if (!res.ok || !payload?.access_token) {
     const code = res.error?.reason ?? 'LOGIN_FAILED';

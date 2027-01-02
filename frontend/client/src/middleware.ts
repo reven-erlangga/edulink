@@ -221,7 +221,8 @@ const handle: MiddlewareHandler = async (context, next) => {
         ? !hydraExp || Number(hydraExp) * 1000 < Date.now() + 30000
         : accessExpired(at);
     if (rt && expired) {
-      const sd = context.cookies.get(SD_COOKIE)?.value ?? undefined;
+      // Tenant untuk refresh selalu dari Host server, bukan cookie/body.
+      const sd = tenantSlugForHost(context.url.hostname) ?? undefined;
       // Refresh token Hydra terikat client penerbitnya — pakai surface dari
       // cookie penerbit, bukan dari path saat ini (lintas surface tetap satu SSN).
       const issuedSurface = context.cookies.get(AUTH_SURFACE_COOKIE)?.value as Surface | undefined;
