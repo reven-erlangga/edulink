@@ -12,6 +12,7 @@ include:
   - path: infra/reportportal/docker-compose.yml
   - path: infra/temporal/docker-compose.yml
   - path: infra/openobserve/docker-compose.yml
+  - path: infra/fluent-bit/docker-compose.yml
   - path: infra/otel-collector/docker-compose.yml
   - path: infra/tolgee/docker-compose.yml
   - path: portal/docker-compose.yml

@@ -64,6 +64,16 @@ func main() {
 	}
 	defer closeRepo()
 
+	var auditSink *data.FileAuditSink
+	if cfg.Audit.LogPath != "" {
+		sink, err := data.NewFileAuditSink(cfg.Audit.LogPath)
+		if err != nil {
+			log.Fatalf("init audit sink: %v", err)
+		}
+		auditSink = sink
+		defer func() { _ = auditSink.Close() }()
+	}
+
 	hydra := data.NewHydraClient(cfg.Hydra)
 	plunk := data.NewPlunkClient(cfg.Plunk)
 	options := []biz.UsecaseOption{
@@ -99,6 +109,9 @@ func main() {
 			IntrospectionTTL:      cfg.Security.IntrospectionCacheTTL.Duration,
 			IntrospectionCacheMax: cfg.Security.IntrospectionCacheMax,
 		}),
+	}
+	if auditSink != nil {
+		options = append(options, biz.WithAuditSink(auditSink))
 	}
 	if cfg.LegacyJWT.Secret != "" {
 		options = append(options, biz.WithLegacyJWT(cfg.LegacyJWT.Secret, cfg.LegacyJWT.Issuer))

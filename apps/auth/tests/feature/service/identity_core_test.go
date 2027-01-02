@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -645,22 +647,158 @@ func TestFeatureRoleSyncContract(t *testing.T) {
 	if len(roles) != 2 || !containsValue(roles, "owner") || !containsValue(roles, "teacher") {
 		t.Fatalf("synced roles = %v", synced["roles"])
 	}
-	// Existing token sees updated roles/schools/classes immediately via introspection.
+	// Existing tokens are invalidated by the role/scope change.
 	claims := introspectFeature(t, stack.baseURL, token)
-	if !containsValue(asStrings(claims["roles"]), "owner") {
-		t.Fatalf("introspection after sync roles = %v", claims["roles"])
+	if claims["active"] != false {
+		t.Fatalf("stale token after role sync must be inactive, got %v", claims)
 	}
-	if got := asStrings(claims["accessible_schools"]); len(got) != 1 || got[0] != "school-1" {
-		t.Fatalf("introspection after sync schools = %v", claims["accessible_schools"])
-	}
-	if got := asStrings(claims["classes"]); len(got) != 1 || got[0] != "class-1" {
-		t.Fatalf("introspection after sync classes = %v", claims["classes"])
-	}
-	// New login token carries the updated claims too.
+	// New login token carries the updated claims.
 	relogin := loginFeature(t, stack.baseURL, "teacher@demo.sch.id", "demo-password", "", "10.6.0.2")
-	reloginClaims := introspectFeature(t, stack.baseURL, fmt.Sprint(relogin["access_token"]))
+	reloginToken := fmt.Sprint(relogin["access_token"])
+	reloginClaims := introspectFeature(t, stack.baseURL, reloginToken)
+	if reloginClaims["active"] != true {
+		t.Fatalf("new login token should be active: %v", reloginClaims)
+	}
 	if !containsValue(asStrings(reloginClaims["roles"]), "owner") {
 		t.Fatalf("new login claims roles = %v", reloginClaims["roles"])
+	}
+	if got := asStrings(reloginClaims["accessible_schools"]); len(got) != 1 || got[0] != "school-1" {
+		t.Fatalf("new login claims schools = %v", reloginClaims["accessible_schools"])
+	}
+	if got := asStrings(reloginClaims["classes"]); len(got) != 1 || got[0] != "class-1" {
+		t.Fatalf("new login claims classes = %v", reloginClaims["classes"])
+	}
+}
+
+func TestFeatureStaleTokensRejectedAfterRoleSyncForAllRoles(t *testing.T) {
+	stack := startFeatureStack(t)
+	for _, role := range biz.SupportedRoles {
+		role := role
+		t.Run(role, func(t *testing.T) {
+			login := loginFeature(t, stack.baseURL, role+"@demo.sch.id", "demo-password", "", "10.6.1.1")
+			token := fmt.Sprint(login["access_token"])
+			refresh := fmt.Sprint(login["refresh_token"])
+			userID := fmt.Sprint(login["subject"])
+			if claims := introspectFeature(t, stack.baseURL, token); claims["active"] != true {
+				t.Fatalf("initial token inactive: %v", claims)
+			}
+			status, synced := doJSON(t, http.MethodPost, stack.baseURL+"/api/v1/auth/internal/roles/sync", "", map[string]string{
+				"X-Internal-Secret": "dev-only-auth-internal-secret-change-me",
+			}, map[string]any{
+				"user_id": userID, "organization_id": login["organization_id"],
+				"roles": []string{role, "staff"}, "schools": []string{"school-9"}, "classes": []string{"class-9"},
+			})
+			if status != http.StatusOK || synced["status"] != "ok" {
+				t.Fatalf("sync roles = %d %v", status, synced)
+			}
+			if claims := introspectFeature(t, stack.baseURL, token); claims["active"] != false {
+				t.Fatalf("old access token must be rejected after role change: %v", claims)
+			}
+			// Refresh tokens are also stale after the role change: either the
+			// refresh fails, or the newly issued access token is rejected.
+			if status, refreshed := postJSON(t, stack.baseURL+"/api/v1/auth/refresh", map[string]any{"refresh_token": refresh}); status == http.StatusOK {
+				refreshedToken := fmt.Sprint(refreshed["access_token"])
+				if claims := introspectFeature(t, stack.baseURL, refreshedToken); claims["active"] != false {
+					t.Fatalf("refresh token from old role scope must not yield an active token: %v", claims)
+				}
+			}
+			relogin := loginFeature(t, stack.baseURL, role+"@demo.sch.id", "demo-password", "", "10.6.1.2")
+			claims := introspectFeature(t, stack.baseURL, fmt.Sprint(relogin["access_token"]))
+			if claims["active"] != true || !containsValue(asStrings(claims["roles"]), "staff") || !containsValue(asStrings(claims["roles"]), role) {
+				t.Fatalf("new login should see updated roles: %v", claims)
+			}
+		})
+	}
+}
+
+func TestFeatureAuditFileSinkLoginFailedSuccessLogoutWithIP(t *testing.T) {
+	auditPath := filepath.Join(t.TempDir(), "logs", "auth-audit.log")
+	stack := startFeatureStackWithUsers(t, data.DemoUsers(), func(cfg *conf.Config) {
+		cfg.Audit.LogPath = auditPath
+	})
+	failedIP := "203.0.113.10"
+	status, body := doJSON(t, http.MethodPost, stack.baseURL+"/api/v1/auth/login", "", map[string]string{
+		"X-Forwarded-For": failedIP,
+	}, map[string]any{"tenant": "demo", "identifier": "owner@demo.sch.id", "password": "wrong"})
+	if status != http.StatusUnauthorized || body["reason"] != "BAD_CREDENTIALS" {
+		t.Fatalf("failed login = %d %v", status, body)
+	}
+	successIP := "203.0.113.11"
+	login := loginFeature(t, stack.baseURL, "owner@demo.sch.id", "demo-password", "", successIP)
+	logoutIP := "203.0.113.12"
+	status, logout := doJSON(t, http.MethodPost, stack.baseURL+"/api/v1/auth/logout", "", map[string]string{
+		"X-Forwarded-For": logoutIP,
+	}, map[string]any{
+		"access_token": login["access_token"], "refresh_token": login["refresh_token"],
+	})
+	if status != http.StatusOK || logout["status"] != "ok" {
+		t.Fatalf("logout = %d %v", status, logout)
+	}
+
+	raw, err := os.ReadFile(auditPath)
+	if err != nil {
+		t.Fatalf("read audit file: %v", err)
+	}
+	records := map[string]map[string]any{}
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("decode audit line %q: %v", line, err)
+		}
+		action := fmt.Sprint(record["action"])
+		records[action] = record
+	}
+	for action, wantIP := range map[string]string{
+		"login.failed":  failedIP,
+		"login.success": successIP,
+		"logout":        logoutIP,
+	} {
+		record, ok := records[action]
+		if !ok {
+			t.Fatalf("audit file missing action %q; got %v", action, records)
+		}
+		if record["ip"] != wantIP {
+			t.Fatalf("audit %q ip = %v, want %q (record=%v)", action, record["ip"], wantIP, record)
+		}
+	}
+	// Repository audit events must also carry top-level IP.
+	foundSuccess := false
+	for _, ev := range stack.repo.AuditEvents() {
+		if ev.Action == "login.success" {
+			foundSuccess = true
+			if ev.IP != successIP {
+				t.Fatalf("repo login.success IP = %q, want %q", ev.IP, successIP)
+			}
+		}
+	}
+	if !foundSuccess {
+		t.Fatalf("expected login.success audit event in repository")
+	}
+}
+
+func TestFeatureTokenVersionBumpsOnAdminRoleUpdate(t *testing.T) {
+	stack := startFeatureStack(t)
+	owner := loginFeature(t, stack.baseURL, "owner@demo.sch.id", "demo-password", "", "10.6.2.1")
+	ownerToken := fmt.Sprint(owner["access_token"])
+	teacher := loginFeature(t, stack.baseURL, "teacher@demo.sch.id", "demo-password", "", "10.6.2.2")
+	teacherToken := fmt.Sprint(teacher["access_token"])
+	teacherID := fmt.Sprint(teacher["subject"])
+	status, updated := doJSON(t, http.MethodPatch, stack.baseURL+"/api/v1/auth/users/"+teacherID, ownerToken, nil, map[string]any{
+		"roles": []string{"teacher", "admin"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("update user roles = %d %v", status, updated)
+	}
+	if claims := introspectFeature(t, stack.baseURL, teacherToken); claims["active"] != false {
+		t.Fatalf("old token must be inactive after admin role update: %v", claims)
+	}
+	relogin := loginFeature(t, stack.baseURL, "teacher@demo.sch.id", "demo-password", "", "10.6.2.3")
+	claims := introspectFeature(t, stack.baseURL, fmt.Sprint(relogin["access_token"]))
+	if claims["active"] != true || !containsValue(asStrings(claims["roles"]), "admin") {
+		t.Fatalf("new token after role update = %v", claims)
 	}
 }
 
@@ -698,23 +836,29 @@ func TestFeatureLockoutRateLimitAndAudit(t *testing.T) {
 		t.Fatalf("rate limited login = %d %v", status, limited)
 	}
 
-	// Audit events were persisted for failures.
+	// Audit events were persisted for failures with top-level client IP.
 	events := stack.repo.AuditEvents()
 	foundFailed := false
-	foundDisabled := false
+	foundRateLimited := false
+	foundLocked := false
 	for _, ev := range events {
 		if ev.Action == "login.failed" {
 			foundFailed = true
-		}
-		if ev.Action == "login.failed" && ev.Meta["reason"] == "account_disabled" {
-			foundDisabled = true
+			if ev.IP == "" {
+				t.Fatalf("login.failed audit event missing IP: %+v", ev)
+			}
+			if ev.Meta["reason"] == "rate_limited" && ev.IP == "10.8.0.1" {
+				foundRateLimited = true
+			}
+			if ev.Meta["reason"] == "account_locked" && ev.IP == "10.7.0.6" {
+				foundLocked = true
+			}
 		}
 	}
-	if !foundFailed {
-		t.Fatalf("expected login.failed audit events, got %d", len(events))
+	if !foundFailed || !foundRateLimited || !foundLocked {
+		t.Fatalf("expected IP-bearing login.failed audit events (failed=%v rateLimited=%v locked=%v), got %d", foundFailed, foundRateLimited, foundLocked, len(events))
 	}
-	_ = foundDisabled
-	// Successful login writes login.success audit.
+	// Successful login writes login.success audit with IP.
 	login := loginFeature(t, stack.baseURL, "owner@demo.sch.id", "demo-password", "", "10.9.0.1")
 	_ = login
 	events = stack.repo.AuditEvents()
@@ -722,6 +866,9 @@ func TestFeatureLockoutRateLimitAndAudit(t *testing.T) {
 	for _, ev := range events {
 		if ev.Action == "login.success" {
 			foundSuccess = true
+			if ev.IP != "10.9.0.1" {
+				t.Fatalf("login.success audit IP = %q, want 10.9.0.1", ev.IP)
+			}
 		}
 	}
 	if !foundSuccess {

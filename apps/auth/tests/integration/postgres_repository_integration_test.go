@@ -62,6 +62,9 @@ func TestIntegrationPostgresRepositoryIdentityCore(t *testing.T) {
 	if err != nil || found == nil || found.ID != userID || len(found.Schools) != 1 || len(found.Classes) != 1 {
 		t.Fatalf("FindByIdentifier = %+v err=%v", found, err)
 	}
+	if found.TokenVersion != 0 {
+		t.Fatalf("initial token_version = %d, want 0", found.TokenVersion)
+	}
 
 	failed, locked, err := repo.RecordFailedLogin(ctx, userID, now, 2, 15*time.Minute)
 	if err != nil || failed != 1 || locked != nil {
@@ -80,6 +83,17 @@ func TestIntegrationPostgresRepositoryIdentityCore(t *testing.T) {
 	if err := repo.UpdateRoles(ctx, userID, []string{"owner", "teacher"}, []string{"school-2"}, nil, now); err != nil {
 		t.Fatalf("UpdateRoles: %v", err)
 	}
+	afterRoles, err := repo.FindByID(ctx, userID)
+	if err != nil || afterRoles.TokenVersion != 1 {
+		t.Fatalf("token_version after UpdateRoles = %+v err=%v, want 1", afterRoles, err)
+	}
+	if err := repo.UpdateRoles(ctx, userID, []string{"owner", "teacher"}, []string{"school-2"}, nil, now); err != nil {
+		t.Fatalf("UpdateRoles no-op: %v", err)
+	}
+	afterNoopRoles, err := repo.FindByID(ctx, userID)
+	if err != nil || afterNoopRoles.TokenVersion != 1 {
+		t.Fatalf("token_version after no-op UpdateRoles = %+v err=%v, want 1", afterNoopRoles, err)
+	}
 	user.FullName = "Repo Updated"
 	user.Roles = []string{"owner", "teacher"}
 	user.Schools = []string{"school-2"}
@@ -87,6 +101,17 @@ func TestIntegrationPostgresRepositoryIdentityCore(t *testing.T) {
 	user.UpdatedAt = now
 	if err := repo.UpdateUser(ctx, user); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
+	}
+	if user.TokenVersion != 1 {
+		t.Fatalf("token_version after profile-only UpdateUser = %d, want 1", user.TokenVersion)
+	}
+	user.Roles = []string{"owner", "teacher", "staff"}
+	user.UpdatedAt = now.Add(time.Second)
+	if err := repo.UpdateUser(ctx, user); err != nil {
+		t.Fatalf("UpdateUser roles: %v", err)
+	}
+	if user.TokenVersion != 2 {
+		t.Fatalf("token_version after scope-changing UpdateUser = %d, want 2", user.TokenVersion)
 	}
 	list, err := repo.ListUsers(ctx, tenant, "repo", 10, 0)
 	if err != nil || len(list) != 1 || list[0].FullName != "Repo Updated" {
@@ -199,6 +224,15 @@ func TestIntegrationPostgresRepositoryIdentityCore(t *testing.T) {
 		t.Fatalf("reuse ConsumeActivationCode = %v, want ErrActivationUsed", err)
 	}
 
+	// Password reset consumes tokens and bumps token_version.
+	if ok, err := repo.IssueResetToken(ctx, userID, "reset-"+tenant, now, now.Add(time.Hour), 0); err != nil || !ok {
+		t.Fatalf("IssueResetToken = %v err=%v", ok, err)
+	}
+	resetUser, err := repo.ConsumeResetToken(ctx, "reset-"+tenant, now, "hash-3")
+	if err != nil || resetUser.TokenVersion != 3 {
+		t.Fatalf("ConsumeResetToken = %+v err=%v, want token_version 3", resetUser, err)
+	}
+
 	// Audit.
 	if err := repo.WriteAudit(ctx, &biz.AuditEvent{
 		ID: "33333333-4444-4555-8666-" + padSuffix(suffix), Action: "test.event",
@@ -214,6 +248,9 @@ func TestIntegrationPostgresRepositoryIdentityCore(t *testing.T) {
 	deactivated, err := repo.FindByID(ctx, userID)
 	if err != nil || deactivated.IsActive {
 		t.Fatalf("FindByID after deactivate = %+v err=%v", deactivated, err)
+	}
+	if deactivated.TokenVersion != 4 {
+		t.Fatalf("token_version after SetActive = %d, want 4", deactivated.TokenVersion)
 	}
 }
 

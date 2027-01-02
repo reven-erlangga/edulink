@@ -90,6 +90,12 @@ type AuditRepository interface {
 	WriteAudit(ctx context.Context, event *AuditEvent) error
 }
 
+// AuditSink receives a copy of every audit event for external shipping
+// (for example the structured JSONL file tailed by Fluent Bit).
+type AuditSink interface {
+	WriteAudit(ctx context.Context, event *AuditEvent) error
+}
+
 // HydraClient wraps Ory Hydra OAuth2/OIDC endpoints needed by auth usecases.
 type HydraClient interface {
 	BeginAuthorization(ctx context.Context, tenant string) (AuthSession, error)

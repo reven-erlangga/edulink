@@ -132,6 +132,12 @@ func (r *MemoryUserRepository) UpdateUser(_ context.Context, user *biz.User) err
 			return biz.ErrEmailTaken
 		}
 	}
+	existing := r.users[idx]
+	if !equalStrings(existing.Roles, user.Roles) || !equalStrings(existing.Schools, user.Schools) || !equalStrings(existing.Classes, user.Classes) {
+		user.TokenVersion = existing.TokenVersion + 1
+	} else {
+		user.TokenVersion = existing.TokenVersion
+	}
 	r.users[idx] = *cloneUser(*user)
 	return nil
 }
@@ -197,9 +203,15 @@ func (r *MemoryUserRepository) UpdateRoles(_ context.Context, userID string, rol
 	if idx < 0 {
 		return biz.ErrUserNotFound
 	}
-	r.users[idx].Roles = nonNil(biz.NormalizeRoles(roles))
-	r.users[idx].Schools = nonNil(biz.NormalizeIDs(schools))
-	r.users[idx].Classes = nonNil(biz.NormalizeIDs(classes))
+	nextRoles := nonNil(biz.NormalizeRoles(roles))
+	nextSchools := nonNil(biz.NormalizeIDs(schools))
+	nextClasses := nonNil(biz.NormalizeIDs(classes))
+	if !equalStrings(r.users[idx].Roles, nextRoles) || !equalStrings(r.users[idx].Schools, nextSchools) || !equalStrings(r.users[idx].Classes, nextClasses) {
+		r.users[idx].TokenVersion++
+	}
+	r.users[idx].Roles = nextRoles
+	r.users[idx].Schools = nextSchools
+	r.users[idx].Classes = nextClasses
 	r.users[idx].UpdatedAt = now
 	return nil
 }
@@ -213,6 +225,7 @@ func (r *MemoryUserRepository) SetActive(_ context.Context, userID string, activ
 		return biz.ErrUserNotFound
 	}
 	r.users[idx].IsActive = active
+	r.users[idx].TokenVersion++
 	r.users[idx].UpdatedAt = now
 	return nil
 }
@@ -297,6 +310,7 @@ func (r *MemoryUserRepository) ConsumeResetToken(_ context.Context, tokenHash st
 	r.users[userIndex].PasswordHash = passwordHash
 	r.users[userIndex].FailedAttempts = 0
 	r.users[userIndex].LockedUntil = nil
+	r.users[userIndex].TokenVersion++
 	r.users[userIndex].UpdatedAt = now
 	consumedAt := now
 	for _, other := range r.resetTokens {
@@ -338,6 +352,18 @@ func nonNil(items []string) []string {
 		return []string{}
 	}
 	return items
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Add appends a user at runtime (tests).

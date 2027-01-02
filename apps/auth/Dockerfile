@@ -28,7 +28,9 @@ COPY configs ./configs
 COPY migrations ./migrations
 COPY scripts ./scripts
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod 755 /usr/local/bin/docker-entrypoint.sh && chown -R app:app /app
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh \
+    && mkdir -p /var/log/edulink \
+    && chown -R app:app /app /var/log/edulink
 USER app
 EXPOSE 8102
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 --start-period=10s \

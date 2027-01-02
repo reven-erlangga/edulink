@@ -1,3 +1,8 @@
+environment: development
+audit:
+  # Structured JSONL audit sink consumed by Fluent Bit (required in production).
+  log_path: ""
+
 server:
   http_addr: ":8102"
   timeout: 15s

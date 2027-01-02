@@ -219,6 +219,7 @@ func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo 
 	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL, options...)
 	logger := log.NewStdLogger(io.Discard)
 	svc := service.NewHTTPService(uc, logger)
+	svc.SetInternalSecret(cfg.Internal.Secret)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -899,4 +900,65 @@ func postIntegrationJSONAllowGET(t *testing.T, endpoint, token string) (int, map
 	out := map[string]any{}
 	_ = json.Unmarshal(raw, &out)
 	return resp.StatusCode, out
+}
+
+func TestIntegrationRoleSyncInvalidatesStaleTokens(t *testing.T) {
+	h := newIntegrationHydra(t)
+	baseURL := startIntegrationAuthServer(t, h)
+
+	status, login := postIntegrationJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+		"tenant": "demo", "identifier": "teacher@demo.sch.id",
+		"password": "demo-password", "role": "teacher",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("login HTTP %d: %v", status, login)
+	}
+	oldToken := fmt.Sprint(login["access_token"])
+	userID := fmt.Sprint(login["subject"])
+
+	req, err := http.NewRequest(http.MethodPost, baseURL+"/api/v1/auth/internal/roles/sync", bytes.NewReader([]byte(fmt.Sprintf(
+		`{"user_id":%q,"organization_id":%q,"roles":["owner","teacher"],"schools":["school-1"],"classes":["class-1"]}`,
+		userID, fmt.Sprint(login["organization_id"])))))
+	if err != nil {
+		t.Fatalf("build sync request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Internal-Secret", "dev-only-auth-internal-secret-change-me")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("sync roles: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("sync roles HTTP %d", resp.StatusCode)
+	}
+
+	status, stale := postIntegrationJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": oldToken})
+	if status != http.StatusOK || stale["active"] != false {
+		t.Fatalf("old token must be inactive after role sync: %d %v", status, stale)
+	}
+
+	status, relogin := postIntegrationJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+		"tenant": "demo", "identifier": "teacher@demo.sch.id",
+		"password": "demo-password", "role": "owner",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("relogin HTTP %d: %v", status, relogin)
+	}
+	status, fresh := postIntegrationJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{
+		"token": fmt.Sprint(relogin["access_token"]),
+	})
+	if status != http.StatusOK || fresh["active"] != true {
+		t.Fatalf("fresh token after role sync = %d %v", status, fresh)
+	}
+	roles, _ := fresh["roles"].([]any)
+	foundOwner := false
+	for _, r := range roles {
+		if r == "owner" {
+			foundOwner = true
+		}
+	}
+	if !foundOwner {
+		t.Fatalf("fresh token roles = %v, want owner", fresh["roles"])
+	}
 }

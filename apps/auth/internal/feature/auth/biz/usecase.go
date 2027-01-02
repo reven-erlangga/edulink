@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/mail"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -147,6 +148,14 @@ func WithLegacyJWT(secret, issuer string) UsecaseOption {
 	}
 }
 
+// WithAuditSink attaches an external audit sink (for example the JSONL file
+// consumed by Fluent Bit) alongside the repository audit store.
+func WithAuditSink(sink AuditSink) UsecaseOption {
+	return func(uc *Usecase) {
+		uc.auditSink = sink
+	}
+}
+
 // WithClock overrides the clock used for timestamps (tests).
 func WithClock(now func() time.Time) UsecaseOption {
 	return func(uc *Usecase) {
@@ -174,6 +183,7 @@ type Usecase struct {
 	invitations         InvitationRepository
 	activations         ActivationRepository
 	audit               AuditRepository
+	auditSink           AuditSink
 	publicURL           string
 	resets              PasswordResetRepository
 	mailer              PasswordResetMailer
@@ -841,6 +851,10 @@ func (uc *Usecase) enrichClaims(ctx context.Context, claims *NormalizedClaims, n
 		user, err := uc.users.FindByID(ctx, claims.UserID)
 		if err == nil && user != nil {
 			if !user.IsActive {
+				claims.Active = false
+				return nil
+			}
+			if claims.TokenVersion != user.TokenVersion {
 				claims.Active = false
 				return nil
 			}
@@ -1552,6 +1566,9 @@ func (uc *Usecase) UpdateUser(ctx context.Context, token, userID string, in Admi
 		return nil, err
 	}
 	before := snapshotUser(user)
+	rolesBefore := append([]string(nil), user.Roles...)
+	schoolsBefore := append([]string(nil), user.Schools...)
+	classesBefore := append([]string(nil), user.Classes...)
 	if in.Email != nil {
 		email := NormalizeEmail(*in.Email)
 		if !plausibleEmail(email) {
@@ -1613,10 +1630,15 @@ func (uc *Usecase) UpdateUser(ctx context.Context, token, userID string, in Admi
 		}
 		return nil, err
 	}
+	scopeChanged := !sameStrings(rolesBefore, user.Roles) || !sameStrings(schoolsBefore, user.Schools) || !sameStrings(classesBefore, user.Classes)
 	if in.IsActive != nil && !*in.IsActive {
 		_ = uc.revokeUserCompletely(ctx, user.ID, now)
 	} else if in.IsActive != nil && *in.IsActive {
 		_ = uc.users.ResetLoginState(ctx, user.ID, now)
+	}
+	if scopeChanged {
+		// Role/scope changes invalidate every previously issued token.
+		_ = uc.revokeUserCompletely(ctx, user.ID, now)
 	}
 	uc.purgeCacheUser(user.ID, "")
 	uc.writeAudit(ctx, AuditEvent{
@@ -1974,6 +1996,9 @@ func (uc *Usecase) SyncRoles(ctx context.Context, in RoleSyncInput) (*User, erro
 		if in.OrganizationID != "" && user.OrganizationID != "" && user.OrganizationID != in.OrganizationID {
 			return nil, apperr.Validation("organization_id tidak cocok dengan pengguna")
 		}
+		rolesBefore := append([]string(nil), user.Roles...)
+		schoolsBefore := append([]string(nil), user.Schools...)
+		classesBefore := append([]string(nil), user.Classes...)
 		if in.Roles != nil {
 			user.Roles = NormalizeRoles(*in.Roles)
 		}
@@ -1983,6 +2008,7 @@ func (uc *Usecase) SyncRoles(ctx context.Context, in RoleSyncInput) (*User, erro
 		if in.Classes != nil {
 			user.Classes = nonNilStrings(NormalizeIDs(*in.Classes))
 		}
+		scopeChanged := !sameStrings(rolesBefore, user.Roles) || !sameStrings(schoolsBefore, user.Schools) || !sameStrings(classesBefore, user.Classes)
 		changedProfile := false
 		if email := NormalizeEmail(in.Email); email != "" && email != user.Email {
 			if !plausibleEmail(email) {
@@ -2007,6 +2033,11 @@ func (uc *Usecase) SyncRoles(ctx context.Context, in RoleSyncInput) (*User, erro
 			if err := uc.users.UpdateRoles(ctx, user.ID, user.Roles, user.Schools, user.Classes, now); err != nil {
 				return nil, err
 			}
+		}
+		if scopeChanged {
+			// Revoke sessions and bump token version so old tokens cannot be
+			// used with the previous role/school/class scope.
+			_ = uc.revokeUserCompletely(ctx, user.ID, now)
 		}
 	}
 	uc.purgeCacheUser(user.ID, "")
@@ -2070,7 +2101,7 @@ func (uc *Usecase) sendInvitationEmail(ctx context.Context, inv *Invitation, raw
 }
 
 func (uc *Usecase) writeAudit(ctx context.Context, event AuditEvent) {
-	if uc.audit == nil {
+	if uc.audit == nil && uc.auditSink == nil {
 		return
 	}
 	if event.ID == "" {
@@ -2079,7 +2110,17 @@ func (uc *Usecase) writeAudit(ctx context.Context, event AuditEvent) {
 	if event.CreatedAt.IsZero() {
 		event.CreatedAt = uc.now().UTC()
 	}
-	_ = uc.audit.WriteAudit(ctx, &event)
+	if event.IP == "" {
+		if raw, ok := event.Meta["ip"].(string); ok {
+			event.IP = raw
+		}
+	}
+	if uc.audit != nil {
+		_ = uc.audit.WriteAudit(ctx, &event)
+	}
+	if uc.auditSink != nil {
+		_ = uc.auditSink.WriteAudit(ctx, &event)
+	}
 }
 
 func (uc *Usecase) purgeCacheUser(userID, keepSessionID string) {
@@ -2125,6 +2166,7 @@ func BuildSessionClaims(user *User, role string, sessionID ...string) map[string
 	if len(sessionID) > 0 && strings.TrimSpace(sessionID[0]) != "" {
 		claims["sid"] = strings.TrimSpace(sessionID[0])
 	}
+	claims["token_version"] = strconv.FormatInt(user.TokenVersion, 10)
 	return claims
 }
 
@@ -2181,6 +2223,7 @@ func normalizeIntrospection(intro Introspection) NormalizedClaims {
 	}
 	classes := normalizeClaimIDs(firstClaimList(scopes, "classes", "class_ids", "taught_classes", "homeroom_classes"))
 	sid := firstClaimString(scopes, "sid", "session_id")
+	tokenVersion := claimInt64(scopes, "token_version")
 	return NormalizedClaims{
 		Active:            true,
 		Sub:               sub,
@@ -2197,6 +2240,7 @@ func normalizeIntrospection(intro Introspection) NormalizedClaims {
 		AccessibleSchools: nonNilStrings(accessible),
 		Classes:           nonNilStrings(classes),
 		SessionID:         sid,
+		TokenVersion:      tokenVersion,
 		Exp:               intro.Exp,
 		Scope:             intro.Scope,
 		Iss:               intro.Iss,
@@ -2267,6 +2311,18 @@ func firstClaimString(scopes []map[string]any, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+func claimInt64(scopes []map[string]any, key string) int64 {
+	raw := firstClaimString(scopes, key)
+	if raw == "" {
+		return 0
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 func firstClaimList(scopes []map[string]any, keys ...string) []string {
@@ -2398,6 +2454,7 @@ func (uc *Usecase) verifyLegacyHS256(token string, now time.Time) (NormalizedCla
 		AccessibleSchools: nonNilStrings(schools),
 		Classes:           nonNilStrings(classes),
 		SessionID:         sid,
+		TokenVersion:      claimInt64([]map[string]any{payload}, "token_version"),
 		Exp:               exp.Unix(),
 	}, nil
 }
@@ -2588,6 +2645,18 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func containsString(values []string, wanted string) bool {

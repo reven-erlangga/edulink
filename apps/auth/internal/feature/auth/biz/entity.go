@@ -58,6 +58,7 @@ type User struct {
 	Schools        []string   `json:"schools"`
 	Classes        []string   `json:"classes"`
 	IsActive       bool       `json:"is_active"`
+	TokenVersion   int64      `json:"token_version,omitempty"`
 	FailedAttempts int        `json:"failed_attempts,omitempty"`
 	LockedUntil    *time.Time `json:"locked_until,omitempty"`
 	LastLoginAt    *time.Time `json:"last_login_at,omitempty"`
@@ -174,6 +175,7 @@ type NormalizedClaims struct {
 	AccessibleSchools []string `json:"accessible_schools"`
 	Classes           []string `json:"classes"`
 	SessionID         string   `json:"sid,omitempty"`
+	TokenVersion      int64    `json:"token_version,omitempty"`
 	Exp               int64    `json:"exp,omitempty"`
 	Scope             string   `json:"scope,omitempty"`
 	Iss               string   `json:"iss,omitempty"`

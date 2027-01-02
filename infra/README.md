@@ -8,7 +8,7 @@ and then all deployable service composes:
 
 ```text
 docker-compose.yml
-├── infra/{dopbase,hydra,plunk,reportportal,temporal,openobserve,otel-collector,tolgee}/docker-compose.yml
+├── infra/{dopbase,hydra,plunk,reportportal,temporal,openobserve,fluent-bit,otel-collector,tolgee}/docker-compose.yml
 ├── infra/pingap/docker-compose.yml      # Pingap API gateway (profile gateway)
 ├── portal/docker-compose.yml            # portal + portal-postgres + portal-redis
 ├── frontend/client/docker-compose.yml   # client admin app
@@ -27,6 +27,9 @@ infra/
 ├── dopbase/docker-compose.yml           # Development secret manager (core)
 ├── openobserve/docker-compose.yml       # Logs/metrics/traces UI + dashboard init
 ├── otel-collector/docker-compose.yml    # OpenTelemetry pipeline
+├── fluent-bit/
+│   ├── docker-compose.yml               # Auth audit JSONL -> OpenObserve log shipper
+│   └── fluent-bit.conf                  # Tail auth audit JSONL, HTTP output to OpenObserve
 ├── hydra/docker-compose.yml             # Ory Hydra SSO + Hydra DB
 ├── temporal/docker-compose.yml          # Temporal server, UI, worker, Temporal DB
 ├── tolgee/docker-compose.yml            # Translation management + Tolgee DB + seed init
@@ -45,10 +48,11 @@ apps/asset/docker-compose.yml            # Asset service (Rust + Rocket) + DopBa
 ## Shared Modules
 
 Shared infrastructure modules (`dopbase`, `hydra`, `plunk`, `reportportal`,
-`temporal`, `openobserve`, `otel-collector`, `tolgee`) are included once from the
-root `docker-compose.yml`. Service compose files no longer include them
-individually, so run service stacks through the root compose with the relevant
-profiles (for example `COMPOSE_PROFILES=sso,email docker compose up -d auth`).
+`temporal`, `openobserve`, `fluent-bit`, `otel-collector`, `tolgee`) are included
+once from the root `docker-compose.yml`. Service compose files no longer include
+them individually, so run service stacks through the root compose with the
+relevant profiles (for example `COMPOSE_PROFILES=sso,email docker compose up -d auth`,
+or `COMPOSE_PROFILES=sso,observability,email` for the auth audit pipeline).
 
 ## Dynamic Toggles (Profiles)
 
@@ -58,7 +62,7 @@ profiles. Set `COMPOSE_PROFILES` in `.env` or pass `--profile` on the command li
 | Profile | Services enabled | Purpose |
 |---|---|---|
 | *(none)* | `backend`, `backend-postgres`, `backend-redis`, `portal`, `portal-postgres`, `portal-redis`, `client`, `dopbase` | Core local development stack |
-| `observability` | `openobserve`, `openobserve-init`, `otel-collector` | Logs, metrics, traces |
+| `observability` | `openobserve`, `openobserve-init`, `otel-collector`, `fluent-bit` | Logs, metrics, traces, auth audit shipper |
 | `sso` | `hydra-db`, `hydra-migrate`, `hydra`, `auth`, `auth-postgres` | Ory Hydra SSO + auth service |
 | `gateway` | `pingap` | API gateway (REST, GraphQL, WebSocket) in `infra/pingap/` |
 | `workflow` | `temporal-postgres`, `temporal`, `temporal-ui`, `temporal-worker` | Temporal workflows for portal provisioning |
@@ -93,6 +97,7 @@ make docker-up PROFILES=observability,sso
 | `dopbase` | `dopbase` | `127.0.0.1:8840` | core | Development secret manager; network alias `dopbase.local` |
 | `openobserve` | `openobserve`, `openobserve-init` | `5080` | `observability` | Init applies dashboards from `observability/dashboards/` |
 | `otel-collector` | `otel-collector` | internal | `observability` | Config from `observability/otel-collector.yml` |
+| `fluent-bit` | `fluent-bit` | internal HTTP `2020` | `observability` | Tails shared `edulink-auth-audit-logs` volume (`/var/log/edulink/auth-audit.log`) and ships `login.success`, `login.failed`, `logout` audit records (with client IP) to OpenObserve stream `auth_audit` |
 | `hydra` | `hydra-db`, `hydra-migrate`, `hydra` | `4444`, `127.0.0.1:4445` | `sso` | Admin API stays loopback/internal only |
 | `temporal` | `temporal-postgres`, `temporal`, `temporal-ui`, `temporal-worker` | `7233`, `8083` | `workflow` | Worker uses `portal/Dockerfile` and the portal database |
 | `tolgee` | `tolgee-postgres`, `tolgee`, `tolgee-init` | `8085` | `translation` | Own PostgreSQL instance; init seeds dictionaries from frontend apps |
@@ -215,7 +220,13 @@ Runtime secrets are loaded through DopBase environments
 backend structlog JSON -> OTel LoggerProvider -> OTLP -> otel-collector -> OpenObserve
 portal/worker stdout JSON -> otel-collector -> OpenObserve
 infrastructure (backend PostgreSQL/Redis, etc.) -> collector receiver -> OpenObserve
+apps/auth audit JSONL -> shared volume edulink-auth-audit-logs -> fluent-bit (tail) -> HTTP -> OpenObserve auth_audit
 ```
+
+Enable the auth audit pipeline with `COMPOSE_PROFILES=sso,observability` (OpenObserve and
+Fluent Bit are both in the `observability` profile; auth writes `/var/log/edulink/auth-audit.log`
+inside the shared named volume `edulink-auth-audit-logs`). Verify records in OpenObserve
+stream `auth_audit` (`POST /api/default/_search` with SQL `SELECT * FROM auth_audit WHERE ip = ...`).
 
 `otel-collector` currently reads its authorization header from the development
 value in `observability/otel-collector.yml`; migrate that value to the secret

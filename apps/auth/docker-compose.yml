@@ -16,7 +16,11 @@ services:
     logging: *default-logging
     ports:
       - "8102:8102"
+    volumes:
+      - auth-audit-logs:/var/log/edulink
     environment:
+      AUTH_ENV: "${AUTH_ENV:-development}"
+      AUTH_AUDIT_LOG_PATH: "${AUTH_AUDIT_LOG_PATH:-/var/log/edulink/auth-audit.log}"
       AUTH_HTTP_ADDR: ":8102"
       AUTH_HYDRA_PUBLIC_URL: "http://localhost:4444"
       AUTH_HYDRA_INTERNAL_URL: "http://hydra:4444"
@@ -96,7 +100,8 @@ services:
       - ./scripts/seed_dev_users.sql:/docker-entrypoint-initdb.d/02_seed_dev_users.sql:ro
       - ./migrations/0002_password_reset.sql:/docker-entrypoint-initdb.d/03_password_reset.sql:ro
       - ./migrations/0003_identity_core.sql:/docker-entrypoint-initdb.d/04_identity_core.sql:ro
-      - ./migrations/0004_session_lifecycle.sql:/docker-entrypoint-initdb.d/05_session_lifecycle.sql:ro
+      - ./migrations/0004_token_version.sql:/docker-entrypoint-initdb.d/05_token_version.sql:ro
+      - ./migrations/0005_session_lifecycle.sql:/docker-entrypoint-initdb.d/06_session_lifecycle.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U auth -d edulink_auth"]
       interval: 5s
