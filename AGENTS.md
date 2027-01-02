@@ -139,6 +139,15 @@ plans/        Dokumentasi produk & engineering — TIDAK di-commit (gitignore)
 
     Keep the PR title/body updated when follow-up commits change scope, and
     always use the base branch explicitly requested by the user.
+18. **Conflict-free PRs.** Before opening a PR, fetch the base branch and
+    verify the feature branch merges into it without conflicts (for example
+    `gh pr view --json mergeable` after opening, or a local test merge /
+    `git merge-tree` check before opening). If a conflict exists, report it
+    to the user and do not open the PR yet — fix the conflict on the feature
+    branch first (merge or rebase the base branch, resolve, re-run the
+    affected tests), then proceed. If a PR is already open and turns
+    conflicted because the base branch moved, resolve it on the feature
+    branch and push; never force-push or rewrite the base branch.
 
 ## Commands
 
