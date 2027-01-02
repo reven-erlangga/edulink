@@ -5,11 +5,10 @@ import {
   MFA_PENDING_COOKIE,
   REFRESH_MAX_AGE,
   SD_COOKIE,
-  applyLoginCookies,
   applyNoStore,
   sessionCookieOptions,
 } from '@/lib/session-cookies';
-import { loginSuccessTarget } from '@/lib/login-flow';
+import { completeLoginSuccess } from '@/lib/login-flow';
 
 export const POST: APIRoute = async ({ request, cookies, redirect }) => {
   const form = await request.formData();
@@ -45,6 +44,5 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
     return redirect(`/auth/login?error=${encodeURIComponent(code)}`, 303);
   }
 
-  applyLoginCookies(cookies, payload, subdomain);
-  return applyNoStore(redirect(loginSuccessTarget(payload, request), 303));
+  return completeLoginSuccess({ cookies, payload, subdomain, request, redirect });
 };

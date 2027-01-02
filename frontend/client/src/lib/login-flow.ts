@@ -1,31 +1,46 @@
 /**
- * Post-login redirect target shared by password login and MFA verification
- * completion: teachers/students/parents land on their own app, admins on
- * the client profile. Pure URL selection — cookie setting lives in
- * session-cookies.ts `applyLoginCookies`.
+ * Post-login completion shared by password login, MFA verification, and
+ * pending-enrollment completion: sets the session cookies with the surface
+ * that issued the token, then lands the user — admins on the client
+ * profile, teacher/education surfaces on their SPA via a one-time handoff
+ * code in the URL fragment (docs/auth-bff-spa-unification.md).
  */
+import { issueHandoff } from './handoff';
+import { surfaceAppUrl, type Surface } from './hydra';
+import {
+  applyLoginCookies,
+  applyNoStore,
+  type LoginCookieJar,
+  type LoginCookiePayload,
+} from './session-cookies';
 
-const TEACHER_APP_ENV =
-  process.env.PUBLIC_TEACHER_APP_URL ??
-  (import.meta.env as Record<string, string | undefined>).PUBLIC_TEACHER_APP_URL;
-const EDUCATION_APP_ENV =
-  process.env.PUBLIC_EDUCATION_APP_URL ??
-  (import.meta.env as Record<string, string | undefined>).PUBLIC_EDUCATION_APP_URL;
-
-function surfaceAppUrl(kind: 'teacher' | 'education', request: Request): string {
-  const configured = kind === 'teacher' ? TEACHER_APP_ENV : EDUCATION_APP_ENV;
-  if (configured) return configured;
-  const url = new URL(request.url);
-  const port = kind === 'teacher' ? '4323' : '4324';
-  return `${url.protocol}//${url.hostname}:${port}/`;
+export interface LoginSuccessPayload extends LoginCookiePayload {
+  role?: string;
+  roles?: string[];
 }
 
-export function loginSuccessTarget(
-  payload: { role?: string; roles?: string[] },
-  request: Request,
-): string {
+export function loginSurfaceFor(payload: LoginSuccessPayload): Surface {
   const roles = payload.roles ?? (payload.role ? [payload.role] : []);
-  if (roles.includes('teacher')) return surfaceAppUrl('teacher', request);
-  if (roles.includes('student') || roles.includes('parent')) return surfaceAppUrl('education', request);
-  return '/settings/profile';
+  if (roles.includes('teacher')) return 'teacher';
+  if (roles.includes('student') || roles.includes('parent')) return 'education';
+  return 'client';
+}
+
+type RedirectFn = (url: string, status?: 300 | 301 | 302 | 303 | 304 | 307 | 308) => Response;
+
+export function completeLoginSuccess(input: {
+  cookies: LoginCookieJar;
+  payload: LoginSuccessPayload;
+  subdomain: string;
+  request: Request;
+  redirect: RedirectFn;
+}): Response {
+  const surface = loginSurfaceFor(input.payload);
+  applyLoginCookies(input.cookies, input.payload, input.subdomain, surface);
+  if (surface === 'teacher' || surface === 'education') {
+    const code = issueHandoff(surface, input.payload.access_token, input.payload.expires_in ?? 900);
+    const target = `${surfaceAppUrl(surface, new URL(input.request.url))}/auth/callback#handoff=${code}`;
+    return applyNoStore(input.redirect(target, 303));
+  }
+  return applyNoStore(input.redirect('/settings/profile', 303));
 }

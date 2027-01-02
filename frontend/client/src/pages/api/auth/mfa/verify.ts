@@ -1,12 +1,7 @@
 import type { APIRoute } from 'astro';
 import { verifyMfaLogin } from '@/lib/auth-service';
-import {
-  MFA_PENDING_COOKIE,
-  SD_COOKIE,
-  applyLoginCookies,
-  applyNoStore,
-} from '@/lib/session-cookies';
-import { loginSuccessTarget } from '@/lib/login-flow';
+import { MFA_PENDING_COOKIE, SD_COOKIE } from '@/lib/session-cookies';
+import { completeLoginSuccess } from '@/lib/login-flow';
 
 /** Second-step MFA completion (form POST, zero-JS): pending cookie + TOTP code -> full session. */
 export const POST: APIRoute = async ({ request, cookies, redirect }) => {
@@ -23,7 +18,12 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
     return redirect(`/auth/mfa?error=${encodeURIComponent(codeErr)}`, 303);
   }
 
-  applyLoginCookies(cookies, payload, cookies.get(SD_COOKIE)?.value ?? '');
   cookies.delete(MFA_PENDING_COOKIE, { path: '/' });
-  return applyNoStore(redirect(loginSuccessTarget(payload, request), 303));
+  return completeLoginSuccess({
+    cookies,
+    payload,
+    subdomain: cookies.get(SD_COOKIE)?.value ?? '',
+    request,
+    redirect,
+  });
 };

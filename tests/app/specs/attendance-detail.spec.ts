@@ -86,8 +86,7 @@ test.describe('app · parent attendance detail (POM)', () => {
       ctx.teacherToken,
     );
 
-    const parentToken = await api.login(DEMO_ACCOUNTS.parent);
-    await seedAppSession(page, parentToken);
+    await seedAppSession(page, { identifier: DEMO_ACCOUNTS.parent });
 
     await test.step('attendance list shows the lesson card', async () => {
       await educationAttendancePage.open();

@@ -5,10 +5,8 @@ import {
   MFA_PENDING_COOKIE,
   MFA_SECRET_COOKIE,
   SD_COOKIE,
-  applyLoginCookies,
-  applyNoStore,
 } from '@/lib/session-cookies';
-import { loginSuccessTarget } from '@/lib/login-flow';
+import { completeLoginSuccess } from '@/lib/login-flow';
 
 /** Confirm TOTP enrollment with a code (form POST). Pending-enroll logins complete here with full tokens. */
 export const POST: APIRoute = async ({ request, cookies, redirect }) => {
@@ -28,9 +26,14 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
   cookies.delete(MFA_SECRET_COOKIE, { path: '/' });
   if (res.data.access_token) {
     // Required-role pending login completed by enrollment.
-    applyLoginCookies(cookies, res.data, cookies.get(SD_COOKIE)?.value ?? '');
     cookies.delete(MFA_PENDING_COOKIE, { path: '/' });
-    return applyNoStore(redirect(loginSuccessTarget(res.data, request), 303));
+    return completeLoginSuccess({
+      cookies,
+      payload: res.data,
+      subdomain: cookies.get(SD_COOKIE)?.value ?? '',
+      request,
+      redirect,
+    });
   }
   return redirect('/settings/profile/security?ok=mfa-enabled', 303);
 };

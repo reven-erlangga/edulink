@@ -76,6 +76,18 @@ export interface SessionCookieOptions {
   path: string;
   secure: boolean;
   maxAge?: number;
+  domain?: string;
+}
+
+/**
+ * Domain cookie bersama lintas-subdomain (produksi: mis. `.edulink.id` agar
+ * cookie refresh BFF ikut terkirim ke origin SPA guru/belajar). Tanpa env
+ * ini cookie bersifat host-only — benar untuk dev (semua app di
+ * `localhost`, beda port tetap berbagi cookie).
+ */
+export function sessionCookieDomain(): string | undefined {
+  const raw = (readEnv('AUTH_COOKIE_DOMAIN') ?? readEnv('PUBLIC_COOKIE_DOMAIN') ?? '').trim();
+  return raw || undefined;
 }
 
 /**
@@ -92,6 +104,8 @@ export function sessionCookieOptions(
     path: '/',
     secure: overrides.secure ?? isProductionRuntime(),
   };
+  const domain = sessionCookieDomain();
+  if (domain) options.domain = domain;
   if (maxAge !== undefined) options.maxAge = maxAge;
   return options;
 }
@@ -120,13 +134,14 @@ export const NO_STORE_HEADERS: Record<string, string> = {
 
 /** Interface struktural minimal — kompatibel dengan AstroCookies. */
 export interface CookieJar {
-  delete(name: string, opts: { path: string }): void;
+  delete(name: string, opts: { path: string; domain?: string }): void;
 }
 
 /** Hapus seluruh cookie sesi pada jar (logout, refresh mati, ganti mode auth). */
 export function clearSessionCookies(jar: CookieJar): void {
+  const domain = sessionCookieDomain();
   for (const name of ALL_SESSION_COOKIES) {
-    jar.delete(name, { path: '/' });
+    jar.delete(name, domain ? { path: '/', domain } : { path: '/' });
   }
 }
 
@@ -145,7 +160,12 @@ export interface LoginCookiePayload {
  * Set the full post-login session cookie set (shared by password login and
  * MFA verification completion so both paths issue identical cookies).
  */
-export function applyLoginCookies(jar: LoginCookieJar, payload: LoginCookiePayload, subdomain: string): void {
+export function applyLoginCookies(
+  jar: LoginCookieJar,
+  payload: LoginCookiePayload,
+  subdomain: string,
+  surface: string = 'client',
+): void {
   jar.set(AT_COOKIE, payload.access_token, sessionCookieOptions(ACCESS_MAX_AGE));
   jar.set(RT_COOKIE, payload.refresh_token, sessionCookieOptions(REFRESH_MAX_AGE));
   jar.set(SD_COOKIE, subdomain, sessionCookieOptions(REFRESH_MAX_AGE));
@@ -153,7 +173,9 @@ export function applyLoginCookies(jar: LoginCookieJar, payload: LoginCookiePaylo
     jar.set(IDT_COOKIE, payload.id_token, sessionCookieOptions(REFRESH_MAX_AGE));
   }
   jar.set(AUTH_SRC_COOKIE, 'hydra', sessionCookieOptions(REFRESH_MAX_AGE));
-  jar.set(AUTH_SURFACE_COOKIE, 'client', sessionCookieOptions(REFRESH_MAX_AGE));
+  // Surface cookie must name the Hydra client that issued the token —
+  // BFF refresh presents it to the same client (tokens are client-bound).
+  jar.set(AUTH_SURFACE_COOKIE, surface, sessionCookieOptions(REFRESH_MAX_AGE));
   jar.set(
     HYDRA_EXP_COOKIE,
     String(Math.floor(Date.now() / 1000) + (payload.expires_in ?? 900)),
@@ -229,6 +251,9 @@ export async function readSubmittedCsrfToken(request: Request): Promise<string> 
 const AUTH_ROUTE_METHODS: Record<string, readonly string[]> = {
   '/api/auth/login': ['POST'],
   '/api/auth/logout': ['POST'],
+  '/api/auth/handoff': ['POST'],
+  '/api/auth/refresh': ['POST'],
+  '/api/auth/csrf': ['GET'],
   '/api/auth/change-password': ['POST'],
   '/api/auth/forgot-password': ['POST'],
   '/api/auth/reset-password': ['POST'],
@@ -250,6 +275,9 @@ const PUBLIC_JSON_RESET_PATHS = new Set([
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
   '/api/auth/reset',
+  // Code handoff itu sendiri adalah kredensial sekali pakai (seperti token
+  // reset): penukaran tidak memerlukan pasangan CSRF, Origin tetap dicek.
+  '/api/auth/handoff',
 ]);
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
