@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/edulink/auth/internal/feature/auth/biz"
@@ -22,6 +23,8 @@ type fakeHydra struct {
 	exchangeErr      error
 	refreshResult    biz.TokenSet
 	refreshErr       error
+	refreshCalls     int32
+	refreshGate      chan struct{}
 	revoked          []string
 	revokeErr        error
 	introspection    biz.Introspection
@@ -78,6 +81,10 @@ func (f *fakeHydra) ExchangeCode(_ context.Context, session biz.AuthSession, cod
 }
 
 func (f *fakeHydra) RefreshToken(_ context.Context, _ string) (biz.TokenSet, error) {
+	atomic.AddInt32(&f.refreshCalls, 1)
+	if f.refreshGate != nil {
+		<-f.refreshGate
+	}
 	if f.refreshErr != nil {
 		return biz.TokenSet{}, f.refreshErr
 	}

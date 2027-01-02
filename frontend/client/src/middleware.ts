@@ -17,11 +17,12 @@ import {
   AUTH_SURFACE_COOKIE,
   HYDRA_EXP_COOKIE,
   hydraEnabled,
-  refreshViaHydra,
+  refreshHydraSession,
   surfaceFromPath,
   type Surface,
 } from '@/lib/hydra';
 import { clearSessionCookies, applyNoStore } from '@/lib/session-cookies';
+import { sharedRefreshFlight } from '@/lib/refresh-flight';
 
 const otelMeter = metrics.getMeter('edulink-client');
 const httpRequests = otelMeter.createCounter('http.server.requests', {
@@ -194,10 +195,14 @@ const handle: MiddlewareHandler = async (context, next) => {
         issuedSurface === 'teacher' || issuedSurface === 'education' || issuedSurface === 'client'
           ? issuedSurface
           : surfaceFromPath(pathname, context.url.hostname);
+      // Single-flight + grace per session (refresh-flight.ts): parallel
+      // requests carrying this cookie share one rotation, and a request
+      // still holding the pre-rotation token inside the grace window gets
+      // the new pair instead of tripping upstream reuse detection.
       const pair =
         authSrc === 'hydra' && hydraEnabled
-          ? await refreshViaHydra(rt, refreshSurface)
-          : await tryRefresh(rt, sd);
+          ? await sharedRefreshFlight.run('hydra', rt, () => refreshHydraSession(rt, refreshSurface))
+          : await sharedRefreshFlight.run('legacy', rt, () => tryRefresh(rt, sd));
       if (pair) {
         currentAt = pair.at;
         context.cookies.set(AT_COOKIE, pair.at, {

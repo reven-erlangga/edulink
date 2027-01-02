@@ -71,6 +71,10 @@ security:
   introspection_cache_ttl: 30s
   introspection_cache_max_entries: 2048
   activation_ttl: 168h
+  # Post-rotation grace: parallel refreshes with a just-rotated token still
+  # receive the replacement pair instead of triggering Hydra reuse
+  # detection. Negative disables. Env: AUTH_REFRESH_GRACE.
+  refresh_grace: 10s
 
 invitations:
   url: "http://localhost:4321/auth/invite"
