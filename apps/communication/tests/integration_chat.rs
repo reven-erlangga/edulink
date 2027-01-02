@@ -1,7 +1,7 @@
 //! End-to-end test against a real MongoDB instance and a real Rocket server.
 //!
 //! Run with:
-//!   COMM_E2E=1 cargo test --test e2e_chat -- --nocapture
+//!   COMM_E2E=1 cargo test --test integration_chat -- --nocapture
 //!
 //! Environment overrides:
 //!   COMM_E2E_MONGO_URI (default mongodb://comm:comm@127.0.0.1:27019/?authSource=admin)
@@ -34,7 +34,7 @@ fn free_port() -> u16 {
     listener.local_addr().unwrap().port()
 }
 
-fn e2e_config(port: u16, uri: &str, db: &str) -> Config {
+fn integration_config(port: u16, uri: &str, db: &str) -> Config {
     let mut cfg = Config::default();
     cfg.server.http_addr = format!("127.0.0.1:{port}");
     cfg.mongo.uri = uri.to_string();
@@ -95,7 +95,7 @@ fn assert_no_keys(doc: &Document, forbidden: &[&str]) {
 }
 
 #[tokio::test]
-async fn e2e_chat_through_real_rocket_and_mongodb() {
+async fn integration_chat_through_real_rocket_and_mongodb() {
     if std::env::var("COMM_E2E").as_deref() != Ok("1") {
         eprintln!("skipping e2e test: set COMM_E2E=1 with MongoDB running");
         return;
@@ -144,7 +144,7 @@ async fn e2e_chat_through_real_rocket_and_mongodb() {
 
     let port = free_port();
     let base = format!("http://127.0.0.1:{port}");
-    let mut cfg = e2e_config(port, &uri, &db_name);
+    let mut cfg = integration_config(port, &uri, &db_name);
     cfg.asset.grpc_url = asset_grpc_url.clone();
     cfg.asset.base_url = "http://localhost:8103".into();
     cfg.asset.timeout_secs = 3;
@@ -705,7 +705,7 @@ async fn e2e_chat_through_real_rocket_and_mongodb() {
     server.abort();
     let port2 = free_port();
     let base2 = format!("http://127.0.0.1:{port2}");
-    let mut cfg2 = e2e_config(port2, &uri, &db_name);
+    let mut cfg2 = integration_config(port2, &uri, &db_name);
     cfg2.asset.grpc_url = asset_grpc_url;
     cfg2.asset.base_url = "http://localhost:8103".into();
     cfg2.asset.timeout_secs = 3;

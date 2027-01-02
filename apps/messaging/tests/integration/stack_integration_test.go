@@ -1,6 +1,6 @@
-//go:build e2e
+//go:build integration
 
-package e2e_test
+package integration_test
 
 import (
 	"bytes"
@@ -9,14 +9,11 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/edulink/messaging/internal/conf"
 	announcementsbiz "github.com/edulink/messaging/internal/feature/announcements/biz"
@@ -30,47 +27,7 @@ import (
 	"github.com/edulink/messaging/tests/testutil"
 )
 
-func dbURL() string {
-	if v := os.Getenv("MESSAGING_E2E_DATABASE_URL"); v != "" {
-		return v
-	}
-	return "postgres://messaging:messaging@127.0.0.1:5440/edulink_messaging?sslmode=disable"
-}
-
-func setupPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	url := dbURL()
-	migration, err := os.ReadFile("../../migrations/0001_init.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := pgxpool.ParseConfig(url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		t.Skipf("postgres not reachable: %v", err)
-	}
-	if _, err := pool.Exec(ctx, string(migration)); err != nil {
-		pool.Close()
-		t.Fatalf("apply migration: %v", err)
-	}
-	if _, err := pool.Exec(ctx, `TRUNCATE notif, ann`); err != nil {
-		pool.Close()
-		t.Fatalf("truncate: %v", err)
-	}
-	return pool
-}
-
-func TestMessagingE2EWithPostgres(t *testing.T) {
+func TestMessagingIntegrationWithPostgres(t *testing.T) {
 	pool := setupPool(t)
 	defer pool.Close()
 	cfg := conf.Default()

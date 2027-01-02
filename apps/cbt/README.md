@@ -114,7 +114,7 @@ pytest -q tests/unit tests/feature        # hermetic unit + feature
 
 # Integration + E2E against real PostgreSQL (:5442)
 CBT_E2E_DATABASE_URL="postgresql://cbt:cbt@127.0.0.1:5442/edulink_cbt" \
-  pytest -q tests/unit tests/feature tests/integration tests/e2e
+  pytest -q tests/unit tests/feature tests/integration
 ```
 
 E2E starts the real Flask server + PostgreSQL and a local Messaging stub HTTP

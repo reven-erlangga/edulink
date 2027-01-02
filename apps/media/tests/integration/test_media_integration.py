@@ -99,7 +99,7 @@ def make_stubs():
     return academic_app, platform_app
 
 
-def test_media_e2e_with_postgres_fs_storage_ffmpeg_and_service_stubs(tmp_path):
+def test_media_integration_with_postgres_fs_storage_ffmpeg_and_service_stubs(tmp_path):
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         pytest.skip("ffmpeg/ffprobe tidak tersedia")
     academic_app, platform_app = make_stubs()

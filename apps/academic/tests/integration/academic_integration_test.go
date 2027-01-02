@@ -1,6 +1,6 @@
-//go:build e2e
+//go:build integration
 
-package e2e_test
+package integration_test
 
 import (
 	"bytes"
@@ -83,7 +83,7 @@ func migrationSQL(t *testing.T) string {
 	return combined.String()
 }
 
-type e2eStack struct {
+type integrationStack struct {
 	t         *testing.T
 	pool      *pgxpool.Pool
 	apiURL    string
@@ -94,7 +94,7 @@ type e2eStack struct {
 	platform  *testutil.FakePlatform
 }
 
-func newE2EStack(t *testing.T) *e2eStack {
+func newIntegrationStack(t *testing.T) *integrationStack {
 	t.Helper()
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, databaseURL())
@@ -223,7 +223,7 @@ func newE2EStack(t *testing.T) *e2eStack {
 		t.Fatalf("dial grpc: %v", err)
 	}
 
-	s := &e2eStack{
+	s := &integrationStack{
 		t:         t,
 		pool:      pool,
 		apiURL:    "http://" + httpLn.Addr().String() + "/api/v1",
@@ -258,7 +258,7 @@ type response struct {
 	body   []byte
 }
 
-func (s *e2eStack) do(method, path, token string, body any) response {
+func (s *integrationStack) do(method, path, token string, body any) response {
 	s.t.Helper()
 	var reader io.Reader
 	switch raw := body.(type) {
@@ -304,7 +304,7 @@ func (r response) decode(t *testing.T, msg proto.Message) {
 	}
 }
 
-func (s *e2eStack) requireStatus(r response, want int) response {
+func (s *integrationStack) requireStatus(r response, want int) response {
 	s.t.Helper()
 	if r.status != want {
 		s.t.Fatalf("status = %d, want %d\nbody: %s", r.status, want, r.body)
@@ -312,7 +312,7 @@ func (s *e2eStack) requireStatus(r response, want int) response {
 	return r
 }
 
-func (s *e2eStack) requireError(r response, wantStatus int, wantReason string) {
+func (s *integrationStack) requireError(r response, wantStatus int, wantReason string) {
 	s.t.Helper()
 	if r.status != wantStatus {
 		s.t.Fatalf("status = %d, want %d\nbody: %s", r.status, wantStatus, r.body)
@@ -326,7 +326,7 @@ func (s *e2eStack) requireError(r response, wantStatus int, wantReason string) {
 	}
 }
 
-func (s *e2eStack) grpcCall(token, method string, req, resp proto.Message) error {
+func (s *integrationStack) grpcCall(token, method string, req, resp proto.Message) error {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -336,7 +336,7 @@ func (s *e2eStack) grpcCall(token, method string, req, resp proto.Message) error
 	return s.conn.Invoke(ctx, method, req, resp)
 }
 
-func (s *e2eStack) count(query string, args ...any) int {
+func (s *integrationStack) count(query string, args ...any) int {
 	s.t.Helper()
 	var n int
 	if err := s.pool.QueryRow(context.Background(), query, args...).Scan(&n); err != nil {
@@ -349,8 +349,8 @@ func grpcMethod(service, method string) string {
 	return fmt.Sprintf("/edulink.academic.v1.%s/%s", service, method)
 }
 
-func TestAcademicServiceE2E(t *testing.T) {
-	s := newE2EStack(t)
+func TestAcademicServiceIntegration(t *testing.T) {
+	s := newIntegrationStack(t)
 	ctx := context.Background()
 	owner := testutil.OwnerToken()
 	teacher := testutil.TeacherToken()
@@ -772,8 +772,8 @@ func TestAcademicServiceE2E(t *testing.T) {
 	}
 }
 
-func TestAcademicsCrudRoutesE2E(t *testing.T) {
-	s := newE2EStack(t)
+func TestAcademicsCrudRoutesIntegration(t *testing.T) {
+	s := newIntegrationStack(t)
 	owner := testutil.OwnerToken()
 	teacher := testutil.TeacherToken()
 	student := testutil.StudentToken()
@@ -975,8 +975,8 @@ func TestAcademicsCrudRoutesE2E(t *testing.T) {
 	_ = sub
 }
 
-func TestAttendanceE2EPostgres(t *testing.T) {
-	s := newE2EStack(t)
+func TestAttendanceIntegrationPostgres(t *testing.T) {
+	s := newIntegrationStack(t)
 	ctx := context.Background()
 	teacher := testutil.TeacherToken()
 	student := testutil.StudentToken()

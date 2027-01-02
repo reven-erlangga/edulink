@@ -1,6 +1,6 @@
-//go:build e2e
+//go:build integration
 
-package e2e_test
+package integration_test
 
 import (
 	"encoding/json"
@@ -20,8 +20,8 @@ func decodeJSONMap(t *testing.T, raw []byte) map[string]any {
 	return out
 }
 
-func TestSchoolAdminPeopleAndOperationsE2EPostgres(t *testing.T) {
-	s := newE2EStack(t)
+func TestSchoolAdminPeopleAndOperationsIntegrationPostgres(t *testing.T) {
+	s := newIntegrationStack(t)
 	operator := testutil.AccessToken(operatorID)
 
 	staffUser := s.createUserViaHTTP(operator, "staff-e2e@example.com", "staff")

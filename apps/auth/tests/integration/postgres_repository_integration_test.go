@@ -1,6 +1,6 @@
-//go:build e2e
+//go:build integration
 
-package e2e_test
+package integration_test
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"github.com/edulink/auth/internal/feature/auth/data"
 )
 
-func TestE2EPostgresRepositoryIdentityCore(t *testing.T) {
+func TestIntegrationPostgresRepositoryIdentityCore(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("AUTH_E2E_DATABASE_URL"))
 	if dsn == "" {
 		t.Skip("AUTH_E2E_DATABASE_URL is required")

@@ -1,4 +1,4 @@
-package com.edulink.finance.e2e;
+package com.edulink.finance.integration;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -38,7 +38,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
         "spring.sql.init.mode=always"
 })
 @Import(TestGatewayConfig.class)
-class FinanceE2ETest {
+class FinanceIntegrationTest {
     @Autowired TestRestTemplate rest;
     @Autowired JdbcTemplate jdbc;
     private final ObjectMapper mapper = new ObjectMapper();

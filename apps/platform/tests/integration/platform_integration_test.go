@@ -1,6 +1,6 @@
-//go:build e2e
+//go:build integration
 
-package e2e_test
+package integration_test
 
 import (
 	"bytes"
@@ -107,7 +107,7 @@ func migrationSQL(t *testing.T) string {
 	return combined.String()
 }
 
-type e2eStack struct {
+type integrationStack struct {
 	t         *testing.T
 	pool      *pgxpool.Pool
 	apiURL    string
@@ -116,7 +116,7 @@ type e2eStack struct {
 	client    *http.Client
 }
 
-func newE2EStack(t *testing.T) *e2eStack {
+func newIntegrationStack(t *testing.T) *integrationStack {
 	t.Helper()
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, databaseURL())
@@ -269,7 +269,7 @@ func newE2EStack(t *testing.T) *e2eStack {
 		t.Fatalf("dial grpc: %v", err)
 	}
 
-	s := &e2eStack{
+	s := &integrationStack{
 		t:         t,
 		pool:      pool,
 		apiURL:    "http://" + httpLn.Addr().String() + "/api/v1",
@@ -293,7 +293,7 @@ type httpResp struct {
 	body   []byte
 }
 
-func (s *e2eStack) do(method, path, token string, body any) httpResp {
+func (s *integrationStack) do(method, path, token string, body any) httpResp {
 	s.t.Helper()
 	var reader io.Reader
 	if body != nil {
@@ -340,7 +340,7 @@ func (r httpResp) into(t *testing.T, msg proto.Message) {
 	}
 }
 
-func (s *e2eStack) grpcCall(token, service, method string, req, resp proto.Message) error {
+func (s *integrationStack) grpcCall(token, service, method string, req, resp proto.Message) error {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -351,7 +351,7 @@ func (s *e2eStack) grpcCall(token, service, method string, req, resp proto.Messa
 	return s.conn.Invoke(ctx, full, req, resp)
 }
 
-func (s *e2eStack) count(query string, args ...any) int {
+func (s *integrationStack) count(query string, args ...any) int {
 	s.t.Helper()
 	var n int
 	if err := s.pool.QueryRow(context.Background(), query, args...).Scan(&n); err != nil {
@@ -360,7 +360,7 @@ func (s *e2eStack) count(query string, args ...any) int {
 	return n
 }
 
-func (s *e2eStack) createUserViaHTTP(token, email string, roles ...string) *platformv1.User {
+func (s *integrationStack) createUserViaHTTP(token, email string, roles ...string) *platformv1.User {
 	s.t.Helper()
 	resp := s.do(http.MethodPost, "/users", token, map[string]any{
 		"email": email, "full_name": "Pengguna " + email, "roles": roles,
@@ -372,7 +372,7 @@ func (s *e2eStack) createUserViaHTTP(token, email string, roles ...string) *plat
 }
 
 func TestPlatformPostgresHTTPPersistenceAndCascade(t *testing.T) {
-	s := newE2EStack(t)
+	s := newIntegrationStack(t)
 	operator := testutil.AccessToken(operatorID)
 
 	// Health endpoint and auth gate against the real database.
@@ -545,7 +545,7 @@ func TestPlatformPostgresHTTPPersistenceAndCascade(t *testing.T) {
 }
 
 func TestPlatformPostgresGRPCFlows(t *testing.T) {
-	s := newE2EStack(t)
+	s := newIntegrationStack(t)
 	operator := testutil.AccessToken(operatorID)
 
 	// Auth required on gRPC.
@@ -701,8 +701,8 @@ func mustValue(t *testing.T, v any) *structpb.Value {
 	return value
 }
 
-func TestSchoolSettingsE2EPostgres(t *testing.T) {
-	s := newE2EStack(t)
+func TestSchoolSettingsIntegrationPostgres(t *testing.T) {
+	s := newIntegrationStack(t)
 	operator := testutil.AccessToken(operatorID)
 	orgID := "11111111-1111-4111-8111-111111111111"
 

@@ -64,7 +64,7 @@ def wait_ready(base: str) -> None:
     raise RuntimeError("CBT service not ready")
 
 
-def test_cbt_e2e_with_real_postgres_and_messaging_stub():
+def test_cbt_integration_with_real_postgres_and_messaging_stub():
     messaging = MessagingStub()
     cfg = Config(
         host="127.0.0.1", port=0, db_store="postgres",

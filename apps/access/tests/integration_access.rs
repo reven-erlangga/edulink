@@ -27,7 +27,7 @@ fn free_port() -> u16 {
     listener.local_addr().unwrap().port()
 }
 
-fn e2e_config() -> Config {
+fn integration_config() -> Config {
     let mut cfg = Config::default();
     cfg.server.http_addr = format!("127.0.0.1:{}", free_port());
     cfg.database.url = env_or(
@@ -58,13 +58,13 @@ async fn json_body(resp: reqwest::Response) -> Value {
 }
 
 #[tokio::test]
-async fn e2e_rbac_flow_through_postgres() {
+async fn integration_rbac_flow_through_postgres() {
     if std::env::var("ACCESS_E2E").as_deref() != Ok("1") {
         eprintln!("skipping e2e test: set ACCESS_E2E=1 with PostgreSQL running");
         return;
     }
 
-    let cfg = e2e_config();
+    let cfg = integration_config();
     let base = format!("http://{}", cfg.server.http_addr);
     let rocket = access::build_from_config(&cfg)
         .await

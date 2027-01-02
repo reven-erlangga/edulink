@@ -49,7 +49,8 @@ tests, and a small number of E2E journeys.
 |---|---|---|---|
 | Unit (majority) | `tests/frontend/unit/`, `backend/tests/` unit, `apps/auth/tests/unit/` | node:test, pytest, go test | `pnpm test:frontend`, `scripts/reportportal/run-pytest.sh -q`, `pnpm test:auth:unit` |
 | Feature / service | `tests/backend/` API flows, backend feature/integration tests, `apps/auth/tests/feature/` | Playwright `backend-api`, pytest, go test | `pnpm test:e2e:api`, `pnpm test:backend`, `pnpm test:auth:feature` |
-| E2E (few) | `tests/app/`, `apps/auth/tests/e2e/` | Playwright `app-e2e`, go test `-tags e2e` | `pnpm test:e2e:app`, `pnpm test:auth:e2e` |
+| E2E (few, central) | `tests/app/` | Playwright `app-e2e` | `pnpm test:e2e:app` |
+| Integration (per service) | `apps/*/tests/integration/` | go test `-tags integration`, pytest, cargo, mvn | `pnpm test:auth:integration`, `pnpm test:platform:integration` |
 
 See `../.agents/rules/testing.md` for the binding layer definitions and rules.
 

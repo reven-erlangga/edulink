@@ -16,8 +16,7 @@ test-feature:
 test-integration:
 	$(E2E_ENV) $(MVN) -q test -Dtest='com.edulink.finance.integration.*Test'
 
-test-e2e:
-	$(E2E_ENV) $(MVN) -q test -Dtest='com.edulink.finance.e2e.*Test'
+test-e2e: test-integration
 
 build:
 	$(MVN) -q -DskipTests package

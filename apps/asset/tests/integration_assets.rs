@@ -32,7 +32,7 @@ fn free_port() -> u16 {
     listener.local_addr().unwrap().port()
 }
 
-fn e2e_config() -> Config {
+fn integration_config() -> Config {
     let mut cfg = Config::default();
     cfg.server.http_addr = format!("127.0.0.1:{}", free_port());
     cfg.database.url = env_or(
@@ -69,13 +69,13 @@ async fn wait_ready(client: &reqwest::Client, base: &str) {
 }
 
 #[tokio::test]
-async fn e2e_upload_lookup_compress_through_postgres_and_minio() {
+async fn integration_upload_lookup_compress_through_postgres_and_minio() {
     if std::env::var("ASSET_E2E").as_deref() != Ok("1") {
         eprintln!("skipping e2e test: set ASSET_E2E=1 with PostgreSQL and MinIO running");
         return;
     }
 
-    let cfg = e2e_config();
+    let cfg = integration_config();
     let base = format!("http://{}", cfg.server.http_addr);
     let runtime = build_runtime_from_config(&cfg)
         .await

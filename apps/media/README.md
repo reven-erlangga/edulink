@@ -158,7 +158,7 @@ pytest -q tests/unit tests/feature                # hermetic unit + feature
 
 # Integration + E2E against real PostgreSQL (:5443), real Flask, FS storage, ffmpeg, and HTTP stubs
 MEDIA_E2E_DATABASE_URL="postgresql://media:media@127.0.0.1:5443/edulink_media" \
-  pytest -q tests/unit tests/feature tests/integration tests/e2e
+  pytest -q tests/unit tests/feature tests/integration
 ```
 
 Coverage:

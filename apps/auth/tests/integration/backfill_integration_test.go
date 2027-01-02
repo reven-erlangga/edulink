@@ -1,6 +1,6 @@
-//go:build e2e
+//go:build integration
 
-package e2e_test
+package integration_test
 
 import (
 	"context"
@@ -14,12 +14,12 @@ import (
 	"github.com/edulink/auth/internal/feature/auth/data"
 )
 
-// TestE2EBackfillFromBackendUsersAndRoles verifies the migration/backfill
+// TestIntegrationBackfillFromBackendUsersAndRoles verifies the migration/backfill
 // contract against real Postgres databases. Requires:
 //
 //	AUTH_E2E_DATABASE_URL (auth database, migrations 0001-0003 applied)
 //	AUTH_E2E_SOURCE_DATABASE_URL (tenant backend database with users/user_roles)
-func TestE2EBackfillFromBackendUsersAndRoles(t *testing.T) {
+func TestIntegrationBackfillFromBackendUsersAndRoles(t *testing.T) {
 	authDSN := strings.TrimSpace(os.Getenv("AUTH_E2E_DATABASE_URL"))
 	sourceDSN := strings.TrimSpace(os.Getenv("AUTH_E2E_SOURCE_DATABASE_URL"))
 	if authDSN == "" || sourceDSN == "" {

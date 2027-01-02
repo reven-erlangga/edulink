@@ -1,6 +1,6 @@
-//go:build e2e
+//go:build integration
 
-package e2e_test
+package integration_test
 
 import (
 	"bytes"
@@ -30,7 +30,7 @@ import (
 	"github.com/edulink/auth/internal/server"
 )
 
-type e2eHydra struct {
+type integrationHydra struct {
 	publicURL string
 	adminURL  string
 	clientID  string
@@ -38,11 +38,11 @@ type e2eHydra struct {
 	client    *http.Client
 }
 
-func newE2EHydra(t *testing.T) *e2eHydra {
+func newIntegrationHydra(t *testing.T) *integrationHydra {
 	t.Helper()
 	publicURL := strings.TrimRight(envOr("AUTH_E2E_HYDRA_PUBLIC_URL", "http://localhost:4444"), "/")
 	adminURL := strings.TrimRight(envOr("AUTH_E2E_HYDRA_ADMIN_URL", "http://127.0.0.1:4445"), "/")
-	h := &e2eHydra{
+	h := &integrationHydra{
 		publicURL: publicURL,
 		adminURL:  adminURL,
 		clientID:  fmt.Sprintf("edulink-auth-e2e-%d", time.Now().UnixNano()),
@@ -62,7 +62,7 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-func (h *e2eHydra) requireReady(t *testing.T) {
+func (h *integrationHydra) requireReady(t *testing.T) {
 	t.Helper()
 	resp, err := h.client.Get(h.publicURL + "/.well-known/openid-configuration")
 	if err != nil {
@@ -82,7 +82,7 @@ func (h *e2eHydra) requireReady(t *testing.T) {
 	}
 }
 
-func (h *e2eHydra) registerClient(t *testing.T) {
+func (h *integrationHydra) registerClient(t *testing.T) {
 	t.Helper()
 	body := map[string]any{
 		"client_id":      h.clientID,
@@ -115,7 +115,7 @@ func (h *e2eHydra) registerClient(t *testing.T) {
 	}
 }
 
-func (h *e2eHydra) deleteClient(t *testing.T) {
+func (h *integrationHydra) deleteClient(t *testing.T) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodDelete, h.adminURL+"/admin/clients/"+url.PathEscape(h.clientID), nil)
 	if err != nil {
@@ -127,7 +127,7 @@ func (h *e2eHydra) deleteClient(t *testing.T) {
 	}
 }
 
-func (h *e2eHydra) introspect(t *testing.T, token string) map[string]any {
+func (h *integrationHydra) introspect(t *testing.T, token string) map[string]any {
 	t.Helper()
 	form := url.Values{}
 	form.Set("token", token)
@@ -153,17 +153,17 @@ func (h *e2eHydra) introspect(t *testing.T, token string) map[string]any {
 	return out
 }
 
-type e2eAuthRepository interface {
+type integrationAuthRepository interface {
 	biz.UserRepository
 	biz.PasswordResetRepository
 }
 
-func startE2EAuthServer(t *testing.T, h *e2eHydra) string {
+func startIntegrationAuthServer(t *testing.T, h *integrationHydra) string {
 	t.Helper()
-	return startE2EAuthServerWithRepo(t, h, data.NewMemoryUserRepository(data.DemoUsers()))
+	return startIntegrationAuthServerWithRepo(t, h, data.NewMemoryUserRepository(data.DemoUsers()))
 }
 
-func startE2EAuthServerWithRepo(t *testing.T, h *e2eHydra, repo e2eAuthRepository) string {
+func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo integrationAuthRepository) string {
 	t.Helper()
 	cfg := conf.Default()
 	cfg.Hydra.PublicURL = h.publicURL
@@ -230,7 +230,7 @@ func startE2EAuthServerWithRepo(t *testing.T, h *e2eHydra, repo e2eAuthRepositor
 	return baseURL
 }
 
-func postE2EJSON(t *testing.T, endpoint string, body any) (int, map[string]any) {
+func postIntegrationJSON(t *testing.T, endpoint string, body any) (int, map[string]any) {
 	t.Helper()
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -247,14 +247,14 @@ func postE2EJSON(t *testing.T, endpoint string, body any) (int, map[string]any) 
 	return resp.StatusCode, out
 }
 
-func TestE2ELoginRefreshLogoutEveryRoleAgainstRealHydra(t *testing.T) {
-	h := newE2EHydra(t)
-	baseURL := startE2EAuthServer(t, h)
+func TestIntegrationLoginRefreshLogoutEveryRoleAgainstRealHydra(t *testing.T) {
+	h := newIntegrationHydra(t)
+	baseURL := startIntegrationAuthServer(t, h)
 
 	for _, role := range biz.SupportedRoles {
 		role := role
 		t.Run(role, func(t *testing.T) {
-			status, login := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+			status, login := postIntegrationJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
 				"tenant":     "demo",
 				"identifier": role + "@demo.sch.id",
 				"password":   "demo-password",
@@ -285,7 +285,7 @@ func TestE2ELoginRefreshLogoutEveryRoleAgainstRealHydra(t *testing.T) {
 				t.Fatalf("unexpected SSO session claims: %v", ext)
 			}
 
-			status, refreshed := postE2EJSON(t, baseURL+"/api/v1/auth/refresh", map[string]any{
+			status, refreshed := postIntegrationJSON(t, baseURL+"/api/v1/auth/refresh", map[string]any{
 				"refresh_token": refresh,
 			})
 			if status != http.StatusOK {
@@ -312,7 +312,7 @@ func TestE2ELoginRefreshLogoutEveryRoleAgainstRealHydra(t *testing.T) {
 			if idToken, ok := login["id_token"].(string); ok && idToken != "" {
 				logoutBody["id_token_hint"] = idToken
 			}
-			status, logout := postE2EJSON(t, baseURL+"/api/v1/auth/logout", logoutBody)
+			status, logout := postIntegrationJSON(t, baseURL+"/api/v1/auth/logout", logoutBody)
 			if status != http.StatusOK {
 				t.Fatalf("logout HTTP %d: %v", status, logout)
 			}
@@ -328,7 +328,7 @@ func TestE2ELoginRefreshLogoutEveryRoleAgainstRealHydra(t *testing.T) {
 				t.Fatalf("access token still active after logout: %v", intro)
 			}
 
-			status, after := postE2EJSON(t, baseURL+"/api/v1/auth/refresh", map[string]any{
+			status, after := postIntegrationJSON(t, baseURL+"/api/v1/auth/refresh", map[string]any{
 				"refresh_token": newRefresh,
 			})
 			if status != http.StatusUnauthorized {
@@ -444,13 +444,13 @@ func waitForResetEmail(t *testing.T, recipient string, timeout time.Duration) ma
 
 var resetLinkPattern = regexp.MustCompile(`http://localhost:4321/auth/reset-password\?token=([A-Za-z0-9_-]+)`)
 
-func TestE2EForgotPasswordAgainstRealPlunkAndHydra(t *testing.T) {
-	h := newE2EHydra(t)
-	baseURL := startE2EAuthServer(t, h)
+func TestIntegrationForgotPasswordAgainstRealPlunkAndHydra(t *testing.T) {
+	h := newIntegrationHydra(t)
+	baseURL := startIntegrationAuthServer(t, h)
 	mailpitClear(t)
 
 	// Unknown accounts get the same generic response and never receive email.
-	status, unknownResp := postE2EJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
+	status, unknownResp := postIntegrationJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
 		"tenant": "demo",
 		"email":  "nobody@demo.sch.id",
 	})
@@ -462,7 +462,7 @@ func TestE2EForgotPasswordAgainstRealPlunkAndHydra(t *testing.T) {
 		t.Fatalf("unknown account should not send email, Mailpit has %d messages", len(msgs))
 	}
 
-	status, forgotResp := postE2EJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
+	status, forgotResp := postIntegrationJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
 		"tenant": "demo",
 		"email":  "teacher@demo.sch.id",
 	})
@@ -482,7 +482,7 @@ func TestE2EForgotPasswordAgainstRealPlunkAndHydra(t *testing.T) {
 	token := match[1]
 
 	// Existing credentials still work before the reset completes.
-	status, login := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+	status, login := postIntegrationJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
 		"tenant": "demo", "identifier": "teacher@demo.sch.id", "password": "demo-password", "role": "teacher",
 	})
 	if status != http.StatusOK {
@@ -490,7 +490,7 @@ func TestE2EForgotPasswordAgainstRealPlunkAndHydra(t *testing.T) {
 	}
 
 	newPassword := fmt.Sprintf("E2E-New-Password-%d", time.Now().UnixNano())
-	status, resetResp := postE2EJSON(t, baseURL+"/api/v1/auth/reset-password", map[string]any{
+	status, resetResp := postIntegrationJSON(t, baseURL+"/api/v1/auth/reset-password", map[string]any{
 		"token":    token,
 		"password": newPassword,
 	})
@@ -498,20 +498,20 @@ func TestE2EForgotPasswordAgainstRealPlunkAndHydra(t *testing.T) {
 		t.Fatalf("reset-password = %d %v", status, resetResp)
 	}
 
-	status, oldLogin := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+	status, oldLogin := postIntegrationJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
 		"tenant": "demo", "identifier": "teacher@demo.sch.id", "password": "demo-password", "role": "teacher",
 	})
 	if status != http.StatusUnauthorized || oldLogin["reason"] != "BAD_CREDENTIALS" {
 		t.Fatalf("login with old password after reset = %d %v", status, oldLogin)
 	}
-	status, newLogin := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+	status, newLogin := postIntegrationJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
 		"tenant": "demo", "identifier": "teacher@demo.sch.id", "password": newPassword, "role": "teacher",
 	})
 	if status != http.StatusOK || newLogin["role"] != "teacher" {
 		t.Fatalf("login with new password after reset = %d %v", status, newLogin)
 	}
 
-	status, reused := postE2EJSON(t, baseURL+"/api/v1/auth/reset-password", map[string]any{
+	status, reused := postIntegrationJSON(t, baseURL+"/api/v1/auth/reset-password", map[string]any{
 		"token":    token,
 		"password": "Another-Password-2027",
 	})
@@ -520,8 +520,8 @@ func TestE2EForgotPasswordAgainstRealPlunkAndHydra(t *testing.T) {
 	}
 }
 
-func TestE2EPasswordResetWithPostgresRepository(t *testing.T) {
-	h := newE2EHydra(t)
+func TestIntegrationPasswordResetWithPostgresRepository(t *testing.T) {
+	h := newIntegrationHydra(t)
 	ctx := context.Background()
 	dsn := envOr("AUTH_E2E_DATABASE_URL", "postgres://auth:auth@127.0.0.1:5437/edulink_auth?sslmode=disable")
 	repo, err := data.NewPostgresUserRepository(ctx, dsn)
@@ -549,10 +549,10 @@ func TestE2EPasswordResetWithPostgresRepository(t *testing.T) {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM auth_users WHERE id = $1::uuid`, userID)
 	})
 
-	baseURL := startE2EAuthServerWithRepo(t, h, repo)
+	baseURL := startIntegrationAuthServerWithRepo(t, h, repo)
 	mailpitClear(t)
 
-	status, forgot := postE2EJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
+	status, forgot := postIntegrationJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
 		"tenant": "demo",
 		"email":  email,
 	})
@@ -583,7 +583,7 @@ func TestE2EPasswordResetWithPostgresRepository(t *testing.T) {
 	}
 
 	// Cooldown suppresses a second token insertion within the cooldown window.
-	status, secondForgot := postE2EJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
+	status, secondForgot := postIntegrationJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
 		"tenant": "demo",
 		"email":  email,
 	})
@@ -599,7 +599,7 @@ func TestE2EPasswordResetWithPostgresRepository(t *testing.T) {
 	}
 
 	newPassword := fmt.Sprintf("Pg-Reset-Password-%d", suffix)
-	status, resetResp := postE2EJSON(t, baseURL+"/api/v1/auth/reset-password", map[string]any{
+	status, resetResp := postIntegrationJSON(t, baseURL+"/api/v1/auth/reset-password", map[string]any{
 		"token":    token,
 		"password": newPassword,
 	})
@@ -623,19 +623,19 @@ func TestE2EPasswordResetWithPostgresRepository(t *testing.T) {
 		t.Fatalf("reset token should be marked consumed")
 	}
 
-	status, oldLogin := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+	status, oldLogin := postIntegrationJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
 		"tenant": "demo", "identifier": email, "password": "demo-password", "role": "teacher",
 	})
 	if status != http.StatusUnauthorized || oldLogin["reason"] != "BAD_CREDENTIALS" {
 		t.Fatalf("login with old password after Postgres reset = %d %v", status, oldLogin)
 	}
-	status, newLogin := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+	status, newLogin := postIntegrationJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
 		"tenant": "demo", "identifier": email, "password": newPassword, "role": "teacher",
 	})
 	if status != http.StatusOK || newLogin["role"] != "teacher" {
 		t.Fatalf("login with new password after Postgres reset = %d %v", status, newLogin)
 	}
-	status, reused := postE2EJSON(t, baseURL+"/api/v1/auth/reset-password", map[string]any{
+	status, reused := postIntegrationJSON(t, baseURL+"/api/v1/auth/reset-password", map[string]any{
 		"token":    token,
 		"password": "Another-Password-2027",
 	})
@@ -644,11 +644,11 @@ func TestE2EPasswordResetWithPostgresRepository(t *testing.T) {
 	}
 }
 
-func TestE2EIntrospectionContractAndSessionRevoke(t *testing.T) {
-	h := newE2EHydra(t)
-	baseURL := startE2EAuthServer(t, h)
+func TestIntegrationIntrospectionContractAndSessionRevoke(t *testing.T) {
+	h := newIntegrationHydra(t)
+	baseURL := startIntegrationAuthServer(t, h)
 
-	status, login := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+	status, login := postIntegrationJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
 		"tenant": "demo", "identifier": "teacher@demo.sch.id",
 		"password": "demo-password", "role": "teacher", "device": "e2e-laptop",
 	})
@@ -656,7 +656,7 @@ func TestE2EIntrospectionContractAndSessionRevoke(t *testing.T) {
 		t.Fatalf("login HTTP %d: %v", status, login)
 	}
 	token := fmt.Sprint(login["access_token"])
-	secondStatus, second := postE2EJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+	secondStatus, second := postIntegrationJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
 		"tenant": "demo", "identifier": "teacher@demo.sch.id",
 		"password": "demo-password", "role": "teacher", "device": "e2e-phone",
 	})
@@ -666,7 +666,7 @@ func TestE2EIntrospectionContractAndSessionRevoke(t *testing.T) {
 	secondToken := fmt.Sprint(second["access_token"])
 	secondSession := fmt.Sprint(second["session_id"])
 
-	status, claims := postE2EJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": token})
+	status, claims := postIntegrationJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": token})
 	if status != http.StatusOK || claims["active"] != true {
 		t.Fatalf("auth introspect HTTP %d: %v", status, claims)
 	}
@@ -681,7 +681,7 @@ func TestE2EIntrospectionContractAndSessionRevoke(t *testing.T) {
 		}
 	}
 
-	status, me := postE2EJSONAllowGET(t, baseURL+"/api/v1/auth/me", token)
+	status, me := postIntegrationJSONAllowGET(t, baseURL+"/api/v1/auth/me", token)
 	if status != http.StatusOK || me["user_id"] != login["subject"] {
 		t.Fatalf("me HTTP %d: %v", status, me)
 	}
@@ -699,17 +699,17 @@ func TestE2EIntrospectionContractAndSessionRevoke(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("revoke session HTTP %d", resp.StatusCode)
 	}
-	status, revokedClaims := postE2EJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": secondToken})
+	status, revokedClaims := postIntegrationJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": secondToken})
 	if status != http.StatusOK || revokedClaims["active"] != false {
 		t.Fatalf("revoked session token should be inactive: %d %v", status, revokedClaims)
 	}
-	status, activeClaims := postE2EJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": token})
+	status, activeClaims := postIntegrationJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": token})
 	if status != http.StatusOK || activeClaims["active"] != true {
 		t.Fatalf("current session token should stay active: %d %v", status, activeClaims)
 	}
 }
 
-func postE2EJSONAllowGET(t *testing.T, endpoint, token string) (int, map[string]any) {
+func postIntegrationJSONAllowGET(t *testing.T, endpoint, token string) (int, map[string]any) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {

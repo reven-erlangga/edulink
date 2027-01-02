@@ -16,8 +16,7 @@ test-feature:
 test-integration:
 	$(E2E_ENV) $(PYTEST) -q tests/integration
 
-test-e2e:
-	$(E2E_ENV) $(PYTEST) -q tests/e2e
+test-e2e: test-integration
 
 run:
 	$(PY) run.py

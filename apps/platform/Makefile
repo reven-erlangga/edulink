@@ -2,7 +2,7 @@ ROOT := $(abspath ../..)
 GO ?= go
 RP_RUN := $(ROOT)/scripts/reportportal/run-go-tests.sh
 
-.PHONY: test test-unit test-feature test-e2e test-report test-report-unit test-report-feature test-report-e2e build
+.PHONY: test test-unit test-feature test-integration test-e2e test-report test-report-unit test-report-feature test-report-integration test-report-e2e build
 
 test: test-unit test-feature
 
@@ -14,8 +14,8 @@ test-feature:
 
 # Requires platform Postgres (:5438).
 # Start it with: COMPOSE_PROFILES=platform docker compose up -d platform-postgres
-test-e2e:
-	$(GO) test -tags e2e -count=1 -v ./tests/e2e
+test-integration:
+	$(GO) test -tags integration -count=1 -v ./tests/integration
 
 build:
 	$(GO) build ./cmd/platform
@@ -29,5 +29,9 @@ test-report-unit:
 test-report-feature:
 	RP_SERVICE=platform RP_LAYER=feature $(RP_RUN) apps/platform edulink-platform-feature ./tests/feature/...
 
-test-report-e2e:
-	RP_SERVICE=platform RP_LAYER=e2e $(RP_RUN) apps/platform edulink-platform-e2e -tags e2e ./tests/e2e
+test-report-integration:
+	RP_SERVICE=platform RP_LAYER=integration $(RP_RUN) apps/platform edulink-platform-integration -tags integration ./tests/integration
+
+# Backwards-compatible alias
+test-e2e: test-integration
+test-report-integration test-report-e2e: test-report-integration

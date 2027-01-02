@@ -13,6 +13,7 @@ any feature — the code is not the source of truth for behavior.
 | Any frontend code | `.agents/rules/frontend.md` + `.opencode/skill/astro-frontend-rules/SKILL.md` |
 | Creating a new app/service folder | `.agents/rules/app-guide.md` |
 | Tests / Test Pyramid | `.agents/rules/testing.md` |
+| Browser E2E journeys (POM, Blood Browser, ReportPortal) | `.agents/rules/e2e-pom.md` |
 | Test reporting / ReportPortal | `.agents/rules/reportportal-guide.md` |
 | Business rules, formulas | `plans/07-business-rules.md` |
 | Any hardcoded threshold? | `plans/17-dynamic-configuration.md` |

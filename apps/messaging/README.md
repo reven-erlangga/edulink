@@ -84,5 +84,5 @@ go test -count=1 ./tests/feature/...                 # feature (Kratos HTTP + me
 MESSAGING_E2E_DATABASE_URL="postgres://messaging:messaging@127.0.0.1:5440/edulink_messaging?sslmode=disable" \
   go test -tags integration -count=1 -v ./tests/integration/...   # integration (Postgres repos)
 MESSAGING_E2E_DATABASE_URL="postgres://messaging:messaging@127.0.0.1:5440/edulink_messaging?sslmode=disable" \
-  go test -tags e2e -count=1 -v ./tests/e2e/...                   # E2E (live Kratos + Postgres)
+  go test -tags integration -count=1 -v ./tests/integration/...  # Integration (live Kratos + Postgres)
 ```

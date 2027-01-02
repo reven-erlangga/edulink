@@ -267,7 +267,7 @@ go test -count=1 ./tests/feature/...
 
 # E2E tests (real Postgres; migration applied automatically)
 ACADEMIC_E2E_DATABASE_URL="postgres://academic:academic@127.0.0.1:5439/edulink_academic?sslmode=disable" \
-  go test -tags e2e -count=1 -v ./tests/e2e
+  go test -tags integration -count=1 -v ./tests/integration
 ```
 
 From the repository root:
