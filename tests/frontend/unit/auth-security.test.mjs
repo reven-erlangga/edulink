@@ -224,3 +224,61 @@ test('guard auth API: Bearer dan JSON reset publik dikecualikan dari CSRF', asyn
   );
   assert.equal(resetJson, null);
 });
+
+test('guard auth API: endpoint BFF SPA (handoff/refresh/csrf) terdaftar dengan benar', async () => {
+  // GET pada POST-only endpoints ditolak 405.
+  for (const pathname of ['/api/auth/handoff', '/api/auth/refresh']) {
+    const res = await authApiGuard(guardContext({ pathname, method: 'GET' }));
+    assert.equal(res?.status, 405, `${pathname} GET harus 405`);
+  }
+  // GET /api/auth/csrf (penerbit token) tetap diizinkan.
+  assert.equal(
+    await authApiGuard(guardContext({ pathname: '/api/auth/csrf', method: 'GET' })),
+    null,
+  );
+
+  // Handoff: JSON dikecualikan dari CSRF (code adalah kredensial), Origin tetap dicek.
+  const handoff = await authApiGuard(
+    guardContext({
+      pathname: '/api/auth/handoff',
+      headers: { origin: 'http://localhost:4323', 'content-type': 'application/json' },
+      body: JSON.stringify({ code: 'x', surface: 'teacher' }),
+    }),
+  );
+  assert.equal(handoff, null);
+  const handoffBadOrigin = await authApiGuard(
+    guardContext({
+      pathname: '/api/auth/handoff',
+      headers: { origin: 'https://evil.example', 'content-type': 'application/json' },
+      body: JSON.stringify({ code: 'x', surface: 'teacher' }),
+    }),
+  );
+  assert.equal((await handoffBadOrigin.json()).reason, 'ORIGIN_INVALID');
+
+  // Refresh: POST credentialed wajib CSRF; dengan header x-csrf-token lolos.
+  const token = createCsrfToken();
+  const noCsrf = await authApiGuard(
+    guardContext({
+      pathname: '/api/auth/refresh',
+      headers: { origin: 'http://localhost:4323', 'content-type': 'application/json' },
+      body: '{}',
+      cookies: { [CSRF_COOKIE]: token },
+    }),
+  );
+  assert.equal(noCsrf?.status, 403);
+  assert.equal((await noCsrf.json()).reason, 'CSRF_INVALID');
+
+  const withCsrf = await authApiGuard(
+    guardContext({
+      pathname: '/api/auth/refresh',
+      headers: {
+        origin: 'http://localhost:4323',
+        'content-type': 'application/json',
+        'x-csrf-token': token,
+      },
+      body: '{}',
+      cookies: { [CSRF_COOKIE]: token },
+    }),
+  );
+  assert.equal(withCsrf, null);
+});

@@ -18,6 +18,7 @@ import { join } from 'node:path';
 const BACKEND = process.env.EDULINK_BACKEND_URL ?? 'http://localhost:8100/graphql';
 const API_ORIGIN = new URL(BACKEND).origin;
 const EDUCATION_ORIGIN = process.env.EDUCATION_APP_URL ?? 'http://localhost:4324';
+const CLIENT_ORIGIN = process.env.CLIENT_APP_URL ?? 'http://localhost:4321';
 const PWD = 'demo-password';
 const MARK = `E2E-${Date.now()}`;
 
@@ -66,14 +67,13 @@ async function bodyIncludes(page: any, text: string, timeoutMs = 30_000): Promis
   return false;
 }
 
-async function injectSession(page: any, token: string): Promise<void> {
-  const tokens = JSON.stringify({
-    accessToken: token,
-    refreshToken: '',
-    expiresAt: Math.floor(Date.now() / 1000) + 840,
-    tenant: 'demo',
+/** Sesi BFF nyata (cookie httpOnly) untuk email demo — pengganti suntik localStorage. */
+async function injectSession(page: any, email: string): Promise<void> {
+  const res = await page.request.post(`${CLIENT_ORIGIN}/api/auth/login`, {
+    form: { identifier: email, password: PWD },
+    maxRedirects: 0,
   });
-  await page.addInitScript(`localStorage.setItem('edulink_tokens', ${JSON.stringify(tokens)})`);
+  if (res.status() !== 303) throw new Error(`BFF login ${email} gagal: HTTP ${res.status()}`);
 }
 
 interface Fixture {
@@ -128,7 +128,7 @@ function ensureFixture(): Promise<Fixture> {
 test('siswa: melihat tugas guru dan mengumpulkan dari education app', async ({ page }) => {
   const fx = await ensureFixture();
   const token = await login('student@demo.sch.id');
-  await injectSession(page, token);
+  await injectSession(page, 'student@demo.sch.id');
   await page.goto(`${EDUCATION_ORIGIN}/assignments`);
   if (!(await bodyIncludes(page, fx.assignmentTitle, 30_000))) {
     throw new Error(`tugas "${fx.assignmentTitle}" tidak tampil di education app siswa`);
@@ -152,7 +152,7 @@ test('siswa: melihat tugas guru dan mengumpulkan dari education app', async ({ p
 test('siswa: halaman Video Pembelajaran menampilkan video guru', async ({ page }) => {
   const fx = await ensureFixture();
   const token = await login('student@demo.sch.id');
-  await injectSession(page, token);
+  await injectSession(page, 'student@demo.sch.id');
   await page.goto(`${EDUCATION_ORIGIN}/videos`);
   if (!(await bodyIncludes(page, fx.videoTitle, 30_000))) {
     throw new Error(`video "${fx.videoTitle}" tidak tampil di education app siswa`);
@@ -256,7 +256,7 @@ test('relasi ujian: guru buat ujian → siswa kerjakan → ortu lihat hasil anak
   if (!other.errors) throw new Error('ortu bisa melihat ujian siswa acak — batasan bocor');
 
   // Browser: halaman Ujian ortu menampilkan ujian anak + skornya (read-only).
-  await injectSession(page, ortuTok);
+  await injectSession(page, 'parent@demo.sch.id');
   await page.goto(`${EDUCATION_ORIGIN}/exams`);
   if (!(await bodyIncludes(page, `Ujian Relasi E2E ${MARK}`, 30_000))) {
     throw new Error('ujian anak tidak tampil di education app ortu');
@@ -297,14 +297,14 @@ test('relasi materi: guru upload materi → siswa & ortu melihatnya di education
 
   try {
     const siswaTok = await login('student@demo.sch.id');
-    await injectSession(page, siswaTok);
+    await injectSession(page, 'student@demo.sch.id');
     await page.goto(`${EDUCATION_ORIGIN}/materials`);
     if (!(await bodyIncludes(page, materialTitle, 30_000))) {
       throw new Error('materi guru tidak tampil di education app siswa');
     }
 
     const ortuTok = await login('parent@demo.sch.id');
-    await injectSession(page, ortuTok);
+    await injectSession(page, 'parent@demo.sch.id');
     await page.goto(`${EDUCATION_ORIGIN}/materials`);
     if (!(await bodyIncludes(page, materialTitle, 30_000))) {
       throw new Error('materi guru tidak tampil di education app orang tua');
@@ -352,7 +352,7 @@ test('relasi rapor: guru terbitkan rapor → siswa & ortu melihatnya', async ({ 
   const snooped = await gql('query($sid: ID!) { reportCards(studentId: $sid) { id } }', { sid: '00000000-0000-0000-0000-000000000001' }, ortuTok);
   if (!snooped.errors) throw new Error('ortu bisa melihat rapor siswa acak — batasan bocor');
 
-  await injectSession(page, siswaTok);
+  await injectSession(page, 'student@demo.sch.id');
   await page.goto(`${EDUCATION_ORIGIN}/grades`);
   if (!(await bodyIncludes(page, 'Rapor', 30_000))) {
     throw new Error('bagian Rapor tidak tampil di halaman Nilai siswa');
@@ -362,7 +362,7 @@ test('relasi rapor: guru terbitkan rapor → siswa & ortu melihatnya', async ({ 
 test('orang tua: halaman Video Pembelajaran menampilkan video guru', async ({ page }) => {
   const fx = await ensureFixture();
   const ortuTok = await login('parent@demo.sch.id');
-  await injectSession(page, ortuTok);
+  await injectSession(page, 'parent@demo.sch.id');
   await page.goto(`${EDUCATION_ORIGIN}/videos`);
   if (!(await bodyIncludes(page, fx.videoTitle, 30_000))) {
     throw new Error(`video "${fx.videoTitle}" tidak tampil di education app orang tua`);
@@ -413,7 +413,7 @@ test('relasi admin: izin guru disetujui owner; chat kelas parent terpantau admin
   );
   if (!createdEx.data?.createExtracurricular?.id) throw new Error(`createExtracurricular gagal: ${JSON.stringify(createdEx.errors)}`);
   const ortuTok2 = await login('parent@demo.sch.id');
-  await injectSession(page, ortuTok2);
+  await injectSession(page, 'parent@demo.sch.id');
   await page.goto(`${EDUCATION_ORIGIN}/extracurriculars`);
   if (!(await bodyIncludes(page, exName, 30_000))) {
     throw new Error(`ekstrakurikuler "${exName}" tidak tampil di education app`);

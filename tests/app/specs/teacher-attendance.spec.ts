@@ -38,7 +38,7 @@ test.describe('app · teacher attendance (POM)', () => {
     );
     const sessionId = session.createAttendanceSession.id;
 
-    await seedAppSession(page, teacherToken);
+    await seedAppSession(page, { identifier: DEMO_ACCOUNTS.teacher });
     await teacherAttendancePage.open({ classId: cls.id, date, slotId: slot.id, sessionId });
     expect(await teacherAttendancePage.hasReasonField()).toBe(true);
 
