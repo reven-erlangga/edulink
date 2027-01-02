@@ -2,7 +2,7 @@
  * Pelaporan error client tanpa PII → backend /telemetry/client-error.
  * Fire-and-forget (sendBeacon/fetch keepalive), tidak pernah memblokir UI.
  */
-const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8101/graphql').replace(/\/graphql$/, '');
+const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3002/graphql').replace(/\/graphql$/, '');
 
 export function reportClientError(message: string, stack?: string): void {
   try {

@@ -20,7 +20,7 @@ function deriveClientUrl(): string {
 export const CLIENT_URL: string = deriveClientUrl();
 
 export const CONFIG: ApiConfig = {
-  apiUrl: import.meta.env.VITE_API_URL ?? 'http://localhost:8101/graphql',
+  apiUrl: import.meta.env.VITE_API_URL ?? 'http://localhost:3002/graphql',
   issuer: import.meta.env.VITE_HYDRA_ISSUER ?? 'http://localhost:4444',
   clientId: 'edulink-education',
   tenant: tenantSlugFromHost(window.location.hostname, import.meta.env.VITE_TENANT_SLUG ?? 'demo'),

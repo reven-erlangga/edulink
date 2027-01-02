@@ -8,7 +8,7 @@
 const BACKEND_URL =
   process.env.EDULINK_BACKEND_URL ??
   (import.meta.env as Record<string, string | undefined>).EDULINK_BACKEND_URL ??
-  'http://localhost:8100/graphql';
+  'http://localhost:3002/graphql';
 
 export { AT_COOKIE, RT_COOKIE, SD_COOKIE } from '@/lib/session-cookies';
 
