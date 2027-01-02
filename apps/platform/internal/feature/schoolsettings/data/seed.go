@@ -310,6 +310,48 @@ func SeedRegistry() []RegistrySeed {
 			MinValue: nil, MaxValue: nil,
 		},
 		{
+			Key: "auth.mfa_enabled", ValueType: "bool", DefaultValue: json.RawMessage("true"),
+			Label: "MFA dua langkah aktif?", Description: "Resolved by the auth service through the platform config engine", Group: "Keamanan", SortOrder: 0, IsSensitive: false,
+			Scopes: []string{"organization"}, AllowedValues: nil,
+			MinValue: nil, MaxValue: nil,
+		},
+		{
+			Key: "auth.mfa_required_roles", ValueType: "string", DefaultValue: json.RawMessage("\"\""),
+			Label: "Role wajib MFA (pisah koma)", Description: "Contoh: owner,admin — kosong berarti tidak ada role yang diwajibkan", Group: "Keamanan", SortOrder: 0, IsSensitive: false,
+			Scopes: []string{"organization"}, AllowedValues: nil,
+			MinValue: nil, MaxValue: nil,
+		},
+		{
+			Key: "auth.mfa_pending_ttl_minutes", ValueType: "int", DefaultValue: json.RawMessage("10"),
+			Label: "Masa berlaku tantangan MFA login (menit)", Description: "Resolved by the auth service through the platform config engine", Group: "Keamanan", SortOrder: 0, IsSensitive: false,
+			Scopes: []string{"organization"}, AllowedValues: nil,
+			MinValue: ptr(1), MaxValue: ptr(60),
+		},
+		{
+			Key: "auth.mfa_totp_period_seconds", ValueType: "int", DefaultValue: json.RawMessage("30"),
+			Label: "Periode kode TOTP (detik)", Description: "Standar aplikasi autentikator adalah 30 detik", Group: "Keamanan", SortOrder: 0, IsSensitive: false,
+			Scopes: []string{"organization"}, AllowedValues: nil,
+			MinValue: ptr(15), MaxValue: ptr(120),
+		},
+		{
+			Key: "auth.mfa_totp_digits", ValueType: "int", DefaultValue: json.RawMessage("6"),
+			Label: "Jumlah digit kode TOTP", Description: "6-8 digit", Group: "Keamanan", SortOrder: 0, IsSensitive: false,
+			Scopes: []string{"organization"}, AllowedValues: nil,
+			MinValue: ptr(6), MaxValue: ptr(8),
+		},
+		{
+			Key: "auth.mfa_max_attempts", ValueType: "int", DefaultValue: json.RawMessage("5"),
+			Label: "Maksimal percobaan kode MFA per tantangan", Description: "Tantangan hangus setelah batas tercapai; login harus diulang", Group: "Keamanan", SortOrder: 0, IsSensitive: false,
+			Scopes: []string{"organization"}, AllowedValues: nil,
+			MinValue: ptr(1), MaxValue: ptr(20),
+		},
+		{
+			Key: "auth.email_verification_ttl_minutes", ValueType: "int", DefaultValue: json.RawMessage("15"),
+			Label: "Masa berlaku kode verifikasi email (menit)", Description: "Resolved by the auth service through the platform config engine", Group: "Keamanan", SortOrder: 0, IsSensitive: false,
+			Scopes: []string{"organization"}, AllowedValues: nil,
+			MinValue: ptr(1), MaxValue: ptr(1440),
+		},
+		{
 			Key: "integrations.default_channel", ValueType: "enum", DefaultValue: json.RawMessage("\"wa\""),
 			Label: "Kanal undangan wali default", Description: "US-05 AC4: WA → SMS → print", Group: "Integrasi", SortOrder: 0, IsSensitive: false,
 			Scopes: []string{"organization"}, AllowedValues: []string{"wa", "sms", "print"},

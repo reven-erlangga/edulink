@@ -202,27 +202,34 @@ type ConfigInput struct {
 // service. Durations are intentionally represented in the same integer units
 // as the platform registry so the internal endpoint stays easy to validate.
 type AuthPolicy struct {
-	OrganizationID             string `json:"org_id"`
-	MaxFailedAttempts          int    `json:"max_failed_attempts"`
-	LockMinutes                int    `json:"lock_minutes"`
-	IPMaxAttempts              int    `json:"ip_max_attempts"`
-	IPWindowMinutes            int    `json:"ip_window_minutes"`
-	PasswordMinLength          int    `json:"password_min_length"`
-	PasswordMaxLength          int    `json:"password_max_length"`
-	PasswordRequireUppercase   bool   `json:"password_require_uppercase"`
-	PasswordRequireLowercase   bool   `json:"password_require_lowercase"`
-	PasswordRequireDigit       bool   `json:"password_require_digit"`
-	PasswordRequireSymbol      bool   `json:"password_require_symbol"`
-	ResetTTLHours              int    `json:"reset_ttl_hours"`
-	ResetCooldownSeconds       int    `json:"reset_cooldown_seconds"`
-	ResetIPMaxRequests         int    `json:"reset_ip_max_requests"`
-	ResetAccountMaxRequests    int    `json:"reset_account_max_requests"`
-	ResetRateWindowMinutes     int    `json:"reset_rate_window_minutes"`
-	InvitationTTLDays          int    `json:"invitation_ttl_days"`
-	ActivationTTLDays          int    `json:"activation_ttl_days"`
-	SessionTTLHours            int    `json:"session_ttl_hours"`
-	IntrospectionCacheSeconds  int    `json:"introspection_cache_seconds"`
-	RevokeOtherSessionsOnReset bool   `json:"revoke_other_sessions_on_reset"`
+	OrganizationID              string `json:"org_id"`
+	MaxFailedAttempts           int    `json:"max_failed_attempts"`
+	LockMinutes                 int    `json:"lock_minutes"`
+	IPMaxAttempts               int    `json:"ip_max_attempts"`
+	IPWindowMinutes             int    `json:"ip_window_minutes"`
+	PasswordMinLength           int    `json:"password_min_length"`
+	PasswordMaxLength           int    `json:"password_max_length"`
+	PasswordRequireUppercase    bool   `json:"password_require_uppercase"`
+	PasswordRequireLowercase    bool   `json:"password_require_lowercase"`
+	PasswordRequireDigit        bool   `json:"password_require_digit"`
+	PasswordRequireSymbol       bool   `json:"password_require_symbol"`
+	ResetTTLHours               int    `json:"reset_ttl_hours"`
+	ResetCooldownSeconds        int    `json:"reset_cooldown_seconds"`
+	ResetIPMaxRequests          int    `json:"reset_ip_max_requests"`
+	ResetAccountMaxRequests     int    `json:"reset_account_max_requests"`
+	ResetRateWindowMinutes      int    `json:"reset_rate_window_minutes"`
+	InvitationTTLDays           int    `json:"invitation_ttl_days"`
+	ActivationTTLDays           int    `json:"activation_ttl_days"`
+	SessionTTLHours             int    `json:"session_ttl_hours"`
+	IntrospectionCacheSeconds   int    `json:"introspection_cache_seconds"`
+	RevokeOtherSessionsOnReset  bool   `json:"revoke_other_sessions_on_reset"`
+	MfaEnabled                  bool   `json:"mfa_enabled"`
+	MfaRequiredRoles            string `json:"mfa_required_roles"`
+	MfaPendingTTLMinutes        int    `json:"mfa_pending_ttl_minutes"`
+	MfaTotpPeriodSeconds        int    `json:"mfa_totp_period_seconds"`
+	MfaTotpDigits               int    `json:"mfa_totp_digits"`
+	MfaMaxAttempts              int    `json:"mfa_max_attempts"`
+	EmailVerificationTTLMinutes int    `json:"email_verification_ttl_minutes"`
 }
 
 // GeofenceInput updates a school geofence. Both coordinates must be set or
