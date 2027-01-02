@@ -1,0 +1,10 @@
+###
+# Pingap basic configuration for EduLink API gateway.
+# See https://github.com/vicanso/pingap/blob/main/conf/basic.toml
+###
+[basic]
+name = "edulink-gateway"
+log_level = "info"
+threads = 2
+# Keep the mounted config directory free of runtime snapshot artifacts.
+traffic_file = "off"

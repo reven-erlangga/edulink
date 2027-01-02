@@ -1,0 +1,55 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  openobserve:
+    image: openobserve/openobserve:v1.2.0
+    container_name: edulink-openobserve
+    profiles: ["observability"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "5080:5080"
+    volumes:
+      - openobserve-data:/data
+    environment:
+      ZO_DATA_DIR: /data
+      ZO_HTTP_PORT: "5080"
+      ZO_ROOT_USER_EMAIL: "${ZO_ROOT_USER_EMAIL:-root@edulink.local}"
+      ZO_ROOT_USER_PASSWORD: "${ZO_ROOT_USER_PASSWORD:-Dev-only-change-me-root1!}"
+    mem_reservation: 384M
+    deploy:
+      resources:
+        limits:       { cpus: "0.75", memory: 768M }
+        reservations: { cpus: "0.10", memory: 384M }
+
+  openobserve-init:
+    image: python:3.12-alpine
+    container_name: edulink-openobserve-init
+    profiles: ["observability"]
+    restart: "no"
+    logging: *default-logging
+    depends_on:
+      openobserve:
+        condition: service_started
+    volumes:
+      - ../../observability/provision-openobserve.py:/provision.py:ro
+      - ../../observability/dashboards:/dashboards:ro
+    environment:
+      OPENOBSERVE_URL: http://openobserve:5080
+      OPENOBSERVE_ORG: default
+      DASHBOARDS_DIR: /dashboards
+      ZO_ROOT_USER_EMAIL: "${ZO_ROOT_USER_EMAIL:-root@edulink.local}"
+      ZO_ROOT_USER_PASSWORD: "${ZO_ROOT_USER_PASSWORD:-Dev-only-change-me-root1!}"
+    command: ["python", "/provision.py"]
+    mem_reservation: 32M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 64M }
+        reservations: { cpus: "0.05", memory: 32M }
+
+volumes:
+  openobserve-data:

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "tools": [["node", "--version"]],
+  "groups": [
+    {
+      "id": "frontend-unit",
+      "run": ["sh", "-c", "node --test tests/frontend/unit/*.test.mjs"],
+      "needs": ["**"],
+      "cores": 1,
+      "seconds": 120
+    }
+  ]
+}

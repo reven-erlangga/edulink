@@ -1,0 +1,79 @@
+server:
+  host: "0.0.0.0"
+  port: 8110
+
+database:
+  # memory is dev/test only. Docker Compose and production use postgres.
+  store: memory
+  url: "postgresql://media:media@127.0.0.1:5443/edulink_media"
+
+auth:
+  # Same shared HS256 secret as platform/auth services.
+  jwt_secret: "dev-only-media-jwt-secret-change-me"
+  jwt_issuer: "edulink"
+  jwt_audience: ""
+  jwt_leeway_seconds: 0
+  # Normalized token introspection contract (POST /api/v1/auth/introspect).
+  # Empty disables introspection (legacy HS256 only).
+  introspection_url: ""
+  introspection_client_id: ""
+  introspection_client_secret: ""
+  introspection_timeout: 3
+
+gateways:
+  # Academic owns classes/rosters/attendance; platform owns school settings.
+  academic_url: ""
+  platform_url: ""
+  timeout_seconds: 5
+
+storage:
+  # memory | fs | s3 (MinIO/S3)
+  driver: "memory"
+  dir: ""
+  endpoint: "http://127.0.0.1:9500"
+  access_key: "minioadmin"
+  secret_key: "minioadmin"
+  region: "us-east-1"
+  bucket: "edulink-media"
+  public_base_url: ""
+  frontend_url: "http://localhost:4321"
+  subdomain: "demo"
+
+uploads:
+  http_max_body_mb: 512
+  avatar_max_bytes: 1500000
+  chat_max_bytes: 5242880
+  attendance_max_bytes: 5242880
+  material_max_upload_mb: 25
+
+video:
+  max_upload_mb: 512
+  hls_segment_seconds: 6
+  rendition_heights: "360,720,1080"
+  ffmpeg_bin: "ffmpeg"
+  ffprobe_bin: "ffprobe"
+
+stt:
+  provider: "local"  # local (faster-whisper) | stub (test/dev)
+  model: "small"
+  device: "cpu"
+  compute_type: "int8"
+  model_dir: ""
+  timeout_seconds: 45
+  stub_text: "semua hadir"
+  max_audio_seconds: 30
+
+voice:
+  enabled: false
+  require_consent: false
+  max_audio_mb: 5
+  max_audio_seconds: 30
+  rate_per_minute: 10
+  match_min_score: 0.72
+  ambiguous_margin: 0.08
+  status_lexicon:
+    sakit: ["sakit", "demam", "flu", "masuk angin", "opname"]
+    izin: ["izin", "permisi", "dispensasi", "acara keluarga"]
+    alpa: ["alpa", "tidak hadir", "tidak masuk", "bolos", "tanpa keterangan"]
+    terlambat: ["terlambat", "telat"]
+    hadir: ["hadir", "masuk", "datang"]

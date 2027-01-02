@@ -1,0 +1,377 @@
+# Self-hosted ReportPortal core stack (https://reportportal.io), pull-only images.
+# Enabled with the `reporting` Compose profile. Based on official ReportPortal
+# docker-compose release 26.0.12 core services (analyzer/OpenSearch omitted to
+# keep the local development footprint smaller).
+x-logging: &logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-database:
+  db_host: &db_host rp-postgres
+  db_port: &db_port 5432
+  db_user: &db_user ${RP_POSTGRES_USER:-rpuser}
+  db_password: &db_password ${RP_POSTGRES_PASSWORD:-rppass}
+  db_name: &db_name ${RP_POSTGRES_DB:-reportportal}
+
+x-amqp:
+  rabbitmq_host: &rabbitmq_host rp-rabbitmq
+  rabbitmq_port: &rabbitmq_port 5672
+  rabbitmq_apiport: &rabbitmq_apiport 15672
+  rabbitmq_user: &rabbitmq_user ${RP_RABBITMQ_USER:-rabbitmq}
+  rabbitmq_password: &rabbitmq_password ${RP_RABBITMQ_PASSWORD:-rabbitmq}
+
+x-environment: &common-environment
+  RP_DB_HOST: *db_host
+  RP_DB_PORT: *db_port
+  RP_DB_USER: *db_user
+  RP_DB_PASS: *db_password
+  RP_DB_NAME: *db_name
+  RP_AMQP_HOST: *rabbitmq_host
+  RP_AMQP_PORT: *rabbitmq_port
+  RP_AMQP_APIPORT: *rabbitmq_apiport
+  RP_AMQP_USER: *rabbitmq_user
+  RP_AMQP_PASS: *rabbitmq_password
+  RP_AMQP_APIUSER: *rabbitmq_user
+  RP_AMQP_APIPASS: *rabbitmq_password
+  RP_AMQP_ANALYZER-VHOST: analyzer
+  DATASTORE_TYPE: filesystem
+
+services:
+  rp-gateway:
+    image: traefik:v2.11.64
+    container_name: edulink-rp-gateway
+    profiles: ["reporting"]
+    restart: "no"
+    logging: *logging
+    ports:
+      - "8090:8080"
+      - "127.0.0.1:8091:8081"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command:
+      - --providers.docker=true
+      # ReportPortal labels use `traefik.expose=true` + the constraint below;
+      # exposedByDefault=true lets those labels enable only ReportPortal containers.
+      - --providers.docker.exposedByDefault=true
+      - --providers.docker.constraints=Label(`traefik.expose`, `true`)
+      - --entrypoints.web.address=:8080
+      - --entrypoints.traefik.address=:8081
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.tls=true
+      - --api.dashboard=true
+      - --api.insecure=true
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8081/api/http/routers || wget -q --spider http://localhost:8081/api/http/routers || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    networks:
+      - reportportal
+
+  rp-postgres:
+    image: postgres:18.6
+    container_name: edulink-rp-postgres
+    profiles: ["reporting"]
+    restart: "no"
+    logging: *logging
+    shm_size: "512m"
+    environment:
+      POSTGRES_USER: *db_user
+      POSTGRES_PASSWORD: *db_password
+      POSTGRES_DB: *db_name
+    volumes:
+      - reportportal-postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d $$POSTGRES_DB -U $$POSTGRES_USER"]
+      interval: 10s
+      timeout: 120s
+      retries: 10
+    networks:
+      - reportportal
+
+  rp-rabbitmq:
+    image: rabbitmq:4.4.0-management
+    container_name: edulink-rp-rabbitmq
+    profiles: ["reporting"]
+    restart: "no"
+    logging: *logging
+    environment:
+      RABBITMQ_DEFAULT_USER: *rabbitmq_user
+      RABBITMQ_DEFAULT_PASS: *rabbitmq_password
+    configs:
+      - source: rabbitmq_extra_config
+        target: /etc/rabbitmq/conf.d/99-extra.conf
+      - source: rabbitmq_enabled_plugins
+        target: /etc/rabbitmq/enabled_plugins
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 30s
+      retries: 5
+      start_period: 60s
+    networks:
+      - reportportal
+
+  rp-migrations:
+    image: reportportal/migrations:5.15.6
+    container_name: edulink-rp-migrations
+    profiles: ["reporting"]
+    restart: on-failure
+    logging: *logging
+    depends_on:
+      rp-postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_SERVER: *db_host
+      POSTGRES_PORT: *db_port
+      POSTGRES_DB: *db_name
+      POSTGRES_USER: *db_user
+      POSTGRES_PASSWORD: *db_password
+    networks:
+      - reportportal
+
+  rp-index:
+    image: reportportal/service-index:5.15.2
+    container_name: edulink-rp-index
+    profiles: ["reporting"]
+    restart: "no"
+    logging: *logging
+    depends_on:
+      rp-gateway:
+        condition: service_started
+    environment:
+      LB_URL: http://rp-gateway:8081
+      TRAEFIK_V2_MODE: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health || wget -q --spider http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    labels:
+      - "traefik.http.routers.index.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.index.service=index"
+      - "traefik.http.routers.index.entrypoints=web"
+      - "traefik.http.routers.index-secure.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.index-secure.service=index"
+      - "traefik.http.routers.index-secure.entrypoints=websecure"
+      - "traefik.http.services.index.loadbalancer.server.port=8080"
+      - "traefik.http.services.index.loadbalancer.server.scheme=http"
+      - "traefik.expose=true"
+    networks:
+      - reportportal
+
+  rp-ui:
+    image: reportportal/service-ui:5.15.7
+    container_name: edulink-rp-ui
+    profiles: ["reporting"]
+    restart: "no"
+    logging: *logging
+    environment:
+      RP_SERVER_PORT: "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health || wget -q --spider http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    labels:
+      - "traefik.http.middlewares.ui-strip-prefix.stripprefix.prefixes=/ui"
+      - "traefik.http.routers.ui.middlewares=ui-strip-prefix@docker"
+      - "traefik.http.routers.ui.rule=PathPrefix(`/ui`)"
+      - "traefik.http.routers.ui.service=ui"
+      - "traefik.http.routers.ui.entrypoints=web"
+      - "traefik.http.routers.ui-secure.middlewares=ui-strip-prefix@docker"
+      - "traefik.http.routers.ui-secure.rule=PathPrefix(`/ui`)"
+      - "traefik.http.routers.ui-secure.service=ui"
+      - "traefik.http.routers.ui-secure.entrypoints=websecure"
+      - "traefik.http.services.ui.loadbalancer.server.port=8080"
+      - "traefik.http.services.ui.loadbalancer.server.scheme=http"
+      - "traefik.expose=true"
+    networks:
+      - reportportal
+
+  rp-api:
+    image: reportportal/service-api:5.15.9
+    container_name: edulink-rp-api
+    profiles: ["reporting"]
+    restart: "no"
+    logging: *logging
+    depends_on:
+      rp-rabbitmq:
+        condition: service_healthy
+      rp-gateway:
+        condition: service_started
+      rp-postgres:
+        condition: service_healthy
+      rp-jobs:
+        condition: service_healthy
+    environment:
+      <<: *common-environment
+      LOGGING_LEVEL_ORG_HIBERNATE_SQL: info
+      RP_REQUESTLOGGING: "false"
+      AUDIT_LOGGER: "OFF"
+      MANAGEMENT_HEALTH_ELASTICSEARCH_ENABLED: "false"
+      RP_ENVIRONMENT_VARIABLE_ALLOW_DELETE_ACCOUNT: "false"
+      JAVA_OPTS: >-
+        -Xmx1g
+        -XX:+HeapDumpOnOutOfMemoryError
+        -XX:HeapDumpPath=/tmp
+      RP_JOBS_BASEURL: http://rp-jobs:8686
+      COM_TA_REPORTPORTAL_JOB_INTERRUPT_BROKEN_LAUNCHES_CRON: PT1H
+      RP_ENVIRONMENT_VARIABLE_PATTERN-ANALYSIS_BATCH-SIZE: 100
+      RP_ENVIRONMENT_VARIABLE_PATTERN-ANALYSIS_PREFETCH-COUNT: 1
+      RP_ENVIRONMENT_VARIABLE_PATTERN-ANALYSIS_CONSUMERS-COUNT: 1
+      COM_TA_REPORTPORTAL_JOB_LOAD_PLUGINS_CRON: PT10S
+      COM_TA_REPORTPORTAL_JOB_CLEAN_OUTDATED_PLUGINS_CRON: PT10S
+      REPORTING_QUEUES_COUNT: 10
+      REPORTING_CONSUMER_PREFETCHCOUNT: 10
+      REPORTING_PARKINGLOT_TTL_DAYS: 7
+    volumes:
+      - reportportal-storage:/data/storage
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8585/health || wget -q --spider http://localhost:8585/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    labels:
+      - "traefik.http.middlewares.api-strip-prefix.stripprefix.prefixes=/api"
+      - "traefik.http.routers.api.middlewares=api-strip-prefix@docker"
+      - "traefik.http.routers.api.rule=PathPrefix(`/api`)"
+      - "traefik.http.routers.api.service=api"
+      - "traefik.http.routers.api.entrypoints=web"
+      - "traefik.http.routers.api-secure.middlewares=api-strip-prefix@docker"
+      - "traefik.http.routers.api-secure.rule=PathPrefix(`/api`)"
+      - "traefik.http.routers.api-secure.service=api"
+      - "traefik.http.routers.api-secure.entrypoints=websecure"
+      - "traefik.http.services.api.loadbalancer.server.port=8585"
+      - "traefik.http.services.api.loadbalancer.server.scheme=http"
+      - "traefik.expose=true"
+    networks:
+      - reportportal
+
+  rp-uat:
+    image: reportportal/service-authorization:5.15.4
+    container_name: edulink-rp-uat
+    profiles: ["reporting"]
+    restart: "no"
+    logging: *logging
+    depends_on:
+      rp-postgres:
+        condition: service_healthy
+    environment:
+      <<: *common-environment
+      RP_SESSION_LIVE: 86400
+      RP_SAML_SESSION-LIVE: 4320
+      RP_INITIAL_ADMIN_PASSWORD: ${RP_INITIAL_ADMIN_PASSWORD:-erebus}
+      JAVA_OPTS: >-
+        -Djava.security.egd=file:/dev/./urandom
+        -XX:MinRAMPercentage=60.0
+        -XX:MaxRAMPercentage=90.0
+        --add-opens=java.base/java.lang=ALL-UNNAMED
+    volumes:
+      - reportportal-storage:/data/storage
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9999/health || wget -q --spider http://localhost:9999/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    labels:
+      - "traefik.http.middlewares.uat-strip-prefix.stripprefix.prefixes=/uat"
+      - "traefik.http.routers.uat.middlewares=uat-strip-prefix@docker"
+      - "traefik.http.routers.uat.rule=PathPrefix(`/uat`)"
+      - "traefik.http.routers.uat.service=uat"
+      - "traefik.http.routers.uat.entrypoints=web"
+      - "traefik.http.routers.uat-secure.middlewares=uat-strip-prefix@docker"
+      - "traefik.http.routers.uat-secure.rule=PathPrefix(`/uat`)"
+      - "traefik.http.routers.uat-secure.service=uat"
+      - "traefik.http.routers.uat-secure.entrypoints=websecure"
+      - "traefik.http.services.uat.loadbalancer.server.port=9999"
+      - "traefik.http.services.uat.loadbalancer.server.scheme=http"
+      - "traefik.expose=true"
+    networks:
+      - reportportal
+
+  rp-jobs:
+    image: reportportal/service-jobs:5.15.4
+    container_name: edulink-rp-jobs
+    profiles: ["reporting"]
+    restart: "no"
+    logging: *logging
+    depends_on:
+      rp-rabbitmq:
+        condition: service_healthy
+      rp-gateway:
+        condition: service_started
+      rp-postgres:
+        condition: service_healthy
+    environment:
+      <<: *common-environment
+      RP_ENVIRONMENT_VARIABLE_CLEAN_ATTACHMENT_CRON: 0 0 */24 * * *
+      RP_ENVIRONMENT_VARIABLE_CLEAN_LOG_CRON: 0 0 */24 * * *
+      RP_ENVIRONMENT_VARIABLE_CLEAN_LAUNCH_CRON: 0 0 */24 * * *
+      RP_ENVIRONMENT_VARIABLE_BATCH-SIZE: 10000
+      RP_ENVIRONMENT_VARIABLE_CLEAN_STORAGE_CRON: 0 0 */24 * * *
+      RP_ENVIRONMENT_VARIABLE_STORAGE_PROJECT_CRON: 0 */5 * * * *
+      RP_ENVIRONMENT_VARIABLE_CLEAN_EXPIREDUSER_CRON: 0 0 */24 * * *
+      RP_ENVIRONMENT_VARIABLE_CLEAN_EXPIREDUSER_RETENTIONPERIOD: 365
+      RP_ENVIRONMENT_VARIABLE_NOTIFICATION_EXPIREDUSER_CRON: 0 0 */24 * * *
+      RP_ENVIRONMENT_VARIABLE_CLEAN_EVENTS_RETENTIONPERIOD: 365
+      RP_ENVIRONMENT_VARIABLE_CLEAN_EVENTS_CRON: 0 30 05 * * *
+      RP_ENVIRONMENT_VARIABLE_CLEAN_STORAGE_CHUNKSIZE: 20000
+      RP_PROCESSING_LOG_MAXBATCHSIZE: 2000
+      RP_PROCESSING_LOG_MAXBATCHTIMEOUT: 6000
+      RP_AMQP_MAXLOGCONSUMER: 1
+      JAVA_OPTS: >-
+        -Djava.security.egd=file:/dev/./urandom
+        -XX:+UseG1GC
+        -XX:+UseStringDeduplication
+        -XX:G1ReservePercent=20
+        -XX:InitiatingHeapOccupancyPercent=60
+        -XX:MaxRAMPercentage=70.0
+        -XX:+HeapDumpOnOutOfMemoryError
+        -XX:HeapDumpPath=/tmp
+    volumes:
+      - reportportal-storage:/data/storage
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8686/health || wget -q --spider http://localhost:8686/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    labels:
+      - "traefik.http.middlewares.jobs-strip-prefix.stripprefix.prefixes=/jobs"
+      - "traefik.http.routers.jobs.middlewares=jobs-strip-prefix@docker"
+      - "traefik.http.routers.jobs.rule=PathPrefix(`/jobs`)"
+      - "traefik.http.routers.jobs.service=jobs"
+      - "traefik.http.routers.jobs.entrypoints=web"
+      - "traefik.http.routers.jobs-secure.middlewares=jobs-strip-prefix@docker"
+      - "traefik.http.routers.jobs-secure.rule=PathPrefix(`/jobs`)"
+      - "traefik.http.routers.jobs-secure.service=jobs"
+      - "traefik.http.routers.jobs-secure.entrypoints=websecure"
+      - "traefik.http.services.jobs.loadbalancer.server.port=8686"
+      - "traefik.http.services.jobs.loadbalancer.server.scheme=http"
+      - "traefik.expose=true"
+    networks:
+      - reportportal
+
+configs:
+  rabbitmq_extra_config:
+    content: |
+      deprecated_features.permit.queue_master_locator = true
+      disk_free_limit.absolute = 50MB
+  rabbitmq_enabled_plugins:
+    content: |
+      [rabbitmq_management,rabbitmq_consistent_hash_exchange,rabbitmq_auth_backend_ldap,rabbitmq_shovel,rabbitmq_shovel_management].
+
+volumes:
+  reportportal-postgres:
+  reportportal-storage:
+
+networks:
+  reportportal:

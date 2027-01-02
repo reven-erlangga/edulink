@@ -1,0 +1,86 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  platform:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: edulink-platform:dev
+    container_name: edulink-platform
+    profiles: ["platform"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "8104:8104"
+      - "9104:9104"
+    environment:
+      PLATFORM_CONFIG_PATH: /app/configs/config.yaml
+      PLATFORM_HTTP_ADDR: ":8104"
+      PLATFORM_GRPC_ADDR: ":9104"
+      PLATFORM_DB_STORE: "postgres"
+      PLATFORM_DATABASE_URL: "postgres://platform:platform@platform-postgres:5432/edulink_platform?sslmode=disable"
+      PLATFORM_JWT_SECRET: "${PLATFORM_JWT_SECRET:-dev-only-platform-jwt-secret-change-me}"
+      PLATFORM_JWT_ISSUER: "${PLATFORM_JWT_ISSUER:-edulink}"
+      PLATFORM_JWT_AUDIENCE: "${PLATFORM_JWT_AUDIENCE:-}"
+      PLATFORM_AUTH_INTROSPECTION_URL: "${PLATFORM_AUTH_INTROSPECTION_URL:-http://auth:8102/api/v1/auth/introspect}"
+      # Temporal activation workflow + transactional email (Mailpit via Plunk stack).
+      PLATFORM_TEMPORAL_ADDRESS: "${PLATFORM_TEMPORAL_ADDRESS:-temporal:7233}"
+      PLATFORM_TEMPORAL_NAMESPACE: "${PLATFORM_TEMPORAL_NAMESPACE:-default}"
+      PLATFORM_SMTP_HOST: "${PLATFORM_SMTP_HOST:-plunk-mailpit}"
+      PLATFORM_SMTP_PORT: "${PLATFORM_SMTP_PORT:-1025}"
+      PLATFORM_MAIL_FROM: "${PLATFORM_MAIL_FROM:-no-reply@edulink.local}"
+      PLATFORM_ACTIVATION_BASE_URL: "${PLATFORM_ACTIVATION_BASE_URL:-http://localhost:4321}"
+      PLATFORM_INTERNAL_SECRET: "${PLATFORM_INTERNAL_SECRET:-dev-only-platform-internal-secret-change-me}"
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: platform/development
+      DOPBASE_TOKEN: "${DOPBASE_PLATFORM_TOKEN:-${DOPBASE_AUTH_TOKEN:-}}"
+    depends_on:
+      platform-postgres:
+        condition: service_healthy
+      dopbase:
+        condition: service_healthy
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+  platform-postgres:
+    image: postgres:19.0-alpine
+    container_name: edulink-platform-postgres
+    profiles: ["platform"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: platform
+      POSTGRES_PASSWORD: platform
+      POSTGRES_DB: edulink_platform
+    ports:
+      - "127.0.0.1:5438:5432"
+    volumes:
+      - platform-pgdata:/var/lib/postgresql
+      - ./migrations/0001_init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+      - ./migrations/0002_settings_module.sql:/docker-entrypoint-initdb.d/02_settings_module.sql:ro
+      - ./migrations/0003_school_settings.sql:/docker-entrypoint-initdb.d/03_school_settings.sql:ro
+      - ./migrations/0004_school_admin.sql:/docker-entrypoint-initdb.d/04_school_admin.sql:ro
+      - ./migrations/0005_rename_tables.sql:/docker-entrypoint-initdb.d/05_rename_tables.sql:ro
+      - ./migrations/0006_config_settings.sql:/docker-entrypoint-initdb.d/06_config_settings.sql:ro
+      - ./scripts/seed_dev.sql:/docker-entrypoint-initdb.d/07_seed_dev.sql:ro
+      - ./scripts/seed_settings.sql:/docker-entrypoint-initdb.d/08_seed_settings.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U platform -d edulink_platform"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 96M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 96M }
+
+volumes:
+  platform-pgdata:

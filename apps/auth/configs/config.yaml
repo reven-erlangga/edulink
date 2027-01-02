@@ -1,0 +1,81 @@
+server:
+  http_addr: ":8102"
+  timeout: 15s
+
+hydra:
+  # Browser/public issuer values and container-internal URLs can differ.
+  public_url: "http://localhost:4444"
+  internal_url: "http://localhost:4444"
+  admin_url: "http://127.0.0.1:4445"
+  issuer: "http://localhost:4444/"
+  client_id: "edulink-auth"
+  # Dev fallback only. Preferred source: DopBase environment auth/development.
+  client_secret: "dev-only-hydra-auth-secret"
+  redirect_uri: "http://localhost:8102/api/v1/auth/callback"
+  audience: "https://api.edulink.id"
+  scopes:
+    - openid
+    - offline_access
+  timeout: 5s
+
+database:
+  # memory is dev/test only. Docker Compose and production use postgres.
+  user_store: memory
+  url: ""
+
+password_reset:
+  # Fallback frontend page that accepts ?token=<raw-token>.
+  url: "http://localhost:4321/auth/forgot-password"
+  # Tenant-aware reset link template ({tenant} = tenant subdomain).
+  url_template: "http://{tenant}.localhost:4321/auth/forgot-password"
+  token_ttl: 30m
+  cooldown: 60s
+  min_password_length: 8
+  # Per-IP and per-account request budgets within rate_window.
+  ip_max_requests: 20
+  account_max_requests: 5
+  rate_window: 15m
+
+password_policy:
+  min_length: 8
+  max_length: 128
+  require_uppercase: false
+  require_lowercase: false
+  require_digit: false
+  require_symbol: false
+
+plunk:
+  # Self-hosted Plunk API. Compose overrides url with http://plunk:80.
+  base_url: "http://localhost:8092"
+  # Dev fallback matching infra/plunk seeder. Prefer DopBase in real environments.
+  api_key: "sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx"
+  template_id: "11111111-1111-4111-8111-111111111111"
+  # Dedicated template from infra/plunk/templates/password-reset.html.
+  password_reset_template_id: "11111111-1111-4111-8111-111111111111"
+  from_email: "noreply@edulink.local"
+  from_name: "EduLink"
+  timeout: 5s
+
+security:
+  # Login throttling and lockout (backend parity).
+  login_max_attempts: 5
+  login_lock_minutes: 15
+  ip_max_attempts: 5
+  ip_window_seconds: 900
+  session_ttl: 720h
+  introspection_cache_ttl: 30s
+  activation_ttl: 168h
+
+invitations:
+  url: "http://localhost:4321/auth/invite"
+  ttl: 168h
+
+internal:
+  # Protects /api/v1/auth/internal/* (role sync from access/backfill).
+  secret: "dev-only-auth-internal-secret-change-me"
+
+legacy_jwt:
+  # Optional dual-mode verification of legacy HS256 tokens during migration.
+  # Empty disables legacy verification; new tokens are always Hydra tokens.
+  secret: ""
+  issuer: "edulink"

@@ -37,7 +37,7 @@ const httpDuration = otelMeter.createHistogram('http.server.duration', {
 const BACKEND_URL =
   process.env.EDULINK_BACKEND_URL ??
   (import.meta.env as Record<string, string | undefined>).EDULINK_BACKEND_URL ??
-  'http://localhost:8100/graphql';
+  'http://localhost:3002/graphql';
 const AT_COOKIE = 'edulink_at';
 const RT_COOKIE = 'edulink_rt';
 const SD_COOKIE = 'edulink_sd';

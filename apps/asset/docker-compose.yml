@@ -1,0 +1,41 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Asset service compose. Includes the shared DopBase module for secret loading.
+# PostgreSQL and MinIO are provided by the dev environment (EnvKit) and
+# reached through host.docker.internal from inside the container.
+services:
+  asset:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: edulink-asset:dev
+    container_name: edulink-asset
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "8103:8103"
+      - "9103:9103"
+    environment:
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: edulink-asset/development
+      DOPBASE_TOKEN: "${DOPBASE_ASSET_TOKEN}"
+      ASSET_CONFIG_PATH: /app/configs/config.yaml
+      ASSET_GRPC_ADDR: "0.0.0.0:9103"
+      # EnvKit Postgres is reachable on the host gateway; MinIO is the
+      # compose-managed media-minio service (host :9500 is occupied locally).
+      ASSET_DATABASE_URL: "${ASSET_DATABASE_URL:-postgres://postgres:postgres@host.docker.internal:5432/edulink_asset}"
+      ASSET_S3_ENDPOINT: "${ASSET_S3_ENDPOINT:-http://media-minio:9000}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      dopbase:
+        condition: service_healthy
+    mem_reservation: 128M
+    deploy:
+      resources:
+        limits:       { cpus: "1.00", memory: 512M }
+        reservations: { cpus: "0.10", memory: 128M }

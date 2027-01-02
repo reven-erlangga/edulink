@@ -1,0 +1,41 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Pingap API gateway (https://github.com/vicanso/pingap).
+# Routed services are the applications in apps/*; see
+# infra/pingap/conf/locations.toml for the complete routing table.
+services:
+  pingap:
+    image: vicanso/pingap:0.19.0
+    container_name: edulink-pingap
+    profiles: ["gateway"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "${PINGAP_HTTP_PORT:-3002}:3002"
+      - "127.0.0.1:${PINGAP_ADMIN_HOST_PORT:-3018}:3018"
+    environment:
+      PINGAP_CONF: /opt/pingap/conf
+      PINGAP_ADMIN_ADDR: "${PINGAP_ADMIN_ADDR:-0.0.0.0:3018}"
+      PINGAP_ADMIN_USER: "${PINGAP_ADMIN_USER:-pingap}"
+      PINGAP_ADMIN_PASSWORD: "${PINGAP_ADMIN_PASSWORD:-dev-only-pingap-admin-password-change-me}"
+    volumes:
+      - ./conf:/opt/pingap/conf
+    command:
+      - pingap
+      - --autoreload
+      - --strict
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/3002'"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    mem_reservation: 32M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 128M }
+        reservations: { cpus: "0.05", memory: 32M }

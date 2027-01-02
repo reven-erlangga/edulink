@@ -6,6 +6,9 @@ import TextField from '@edulink/ui/molecules/text-field/TextField.svelte';
 import '@edulink/ui/styles';
 const err = Astro.url.searchParams.get('error') ?? '';
 const ok = Astro.url.searchParams.get('ok') ?? '';
+// Prefilled when the guardian opens the activation link sent by email / copied by admin.
+const prefillCode = Astro.url.searchParams.get('code') ?? '';
+const prefillSubdomain = Astro.url.searchParams.get('subdomain') ?? '';
 const locale = Astro.locals.locale ?? 'id';
 const STR = pageStrings(locale, 'auth-activate-guardian');
 ---
@@ -16,8 +19,8 @@ const STR = pageStrings(locale, 'auth-activate-guardian');
     {err && <div role="alert" class="mt-3 rounded-md bg-danger-50 border border-danger-200 px-3 py-2 text-sm text-danger-600">{err}</div>}
     {ok && <p class="mt-3 rounded-md bg-emerald-50 border px-3 py-2 text-sm">{STR.activatedPrefix} <a class="underline" href="/auth/login">{STR.signInLink}</a>.</p>}
     <form method="POST" action="/api/auth/activate-code" class="mt-6 space-y-4">
-      <TextField label={STR.subdomainLabel} name="subdomain" required placeholder="cth. sekolahku" />
-      <TextField label={STR.codeLabel} name="code" required inputClass="uppercase" placeholder="cth. ABC123" />
+      <TextField label={STR.subdomainLabel} name="subdomain" required placeholder="cth. sekolahku" value={prefillSubdomain} />
+      <TextField label={STR.codeLabel} name="code" required inputClass="uppercase" placeholder="cth. ABC123" value={prefillCode} />
       <TextField label={STR.emailLabel} name="email" type="email" autocomplete="email" required placeholder="cth. nama@sekolah.sch.id" />
       <TextField label={STR.fullNameLabel} name="fullName" type="text" autocomplete="name" placeholder="cth. Budi Santoso" />
       <TextField label={STR.passwordLabel} name="password" type="password" autocomplete="new-password" required minlength={8} placeholder="••••••••" />

@@ -142,7 +142,13 @@ const blockedMsg = !tenant && challenge
           autocomplete="current-password"
           state={errMsg ? 'error' : 'default'} placeholder="••••••••" />
         <Button type="submit" fullWidth>{STR.signInButton}</Button>
-          </form>
+        <div class="text-center">
+          <a
+            href={`/auth/forgot-password${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ''}`}
+            class="text-sm font-medium text-brand-600 hover:underline"
+          >{STR.forgotLink}</a>
+        </div>
+      </form>
         )}
         </div>
       </div>

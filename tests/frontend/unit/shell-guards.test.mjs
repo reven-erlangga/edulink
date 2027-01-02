@@ -37,9 +37,11 @@ const remap = (p) => {
   for (const [from, to] of SHARED) if (p === from) return to;
   return p;
 };
+const HAS_BACKEND = existsSync(join(root, 'backend'));
 let backendGraphqlCache = null;
 function backendGraphqlAggregate() {
   if (backendGraphqlCache) return backendGraphqlCache;
+  if (!HAS_BACKEND) return (backendGraphqlCache = '');
   const files = [
     'backend/app/api/graphql/tenant.py',
     'backend/app/api/graphql/tenant_extensions.py',
@@ -59,6 +61,7 @@ const read = (p) => {
   if (p === 'backend/app/api/graphql/tenant.py' || p === 'backend/app/api/graphql/tenant_extensions.py') {
     return backendGraphqlAggregate();
   }
+  if (p.startsWith('backend/') && !HAS_BACKEND) return '';
   return readFileSync(join(root, remap(p)), 'utf8');
 };
 const TABBAR = 'frontend/app/teacher/src/components/TabBar.svelte';
@@ -263,6 +266,11 @@ test('PageHeader reusable dipakai semua halaman; halaman detail punya tombol bac
     for (const file of readdirSync(dir).filter((f) => f.endsWith('.svelte'))) {
       if (file === 'ChatRoomPage.svelte') continue; // memakai ChatRoomScreen bersama (berisi PageHeader)
       const src = read(`${dir}/${file}`);
+      if (file === 'ForgotPasswordPage.svelte') {
+        assert.match(src, /ForgotPasswordFlow/, `${app}/${file}: memakai ForgotPasswordFlow shared`);
+        assert.match(read('frontend/packages/mobile-core/src/ui/organisms/forgot-password/ForgotPasswordFlow.svelte'), /<PageHeader/, `${app}/${file}: flow memakai PageHeader`);
+        continue;
+      }
       assert.match(src, /import PageHeader from '@edulink\/mobile-core\/ui\/molecules\/PageHeader\.svelte'/, `${app}/${file}: import PageHeader bersama`);
       assert.match(src, /<PageHeader/, `${app}/${file}: memakai PageHeader`);
     }
@@ -350,13 +358,15 @@ test('P0: keep-session ganti sandi, auth upload, back hardware, error state', ()
     assert.match(main, /installDetailBackGuard\(\)/, `${app}: guard dipasang di App`);
     assert.match(main, /armDetailBackGuard\(\)/, `${app}: guard di-arm tiap routeChanged`);
   }
-  const tenant = read('backend/app/features/identity_access/api/resolvers.py');
-  assert.match(tenant, /keep_refresh_token: str \| None = None/, 'backend: arg keep_refresh_token');
-  assert.match(tenant, /keep_refresh_token or info\.context\.request\.cookies\.get\("edulink_rt"\)/, 'backend: refresh token dipakai sebagai keep hash');
-  const mainpy = read('backend/app/main.py');
-  assert.match(mainpy, /auth_header\.lower\(\)\.startswith\("bearer "\)/, 'backend: upload wajib bearer');
-  assert.match(mainpy, /\\x89PNG/, 'backend: validasi magic bytes PNG');
-  assert.match(mainpy, /RIFF/, 'backend: validasi magic bytes WebP');
+  if (HAS_BACKEND) {
+    const tenant = read('backend/app/features/identity_access/api/resolvers.py');
+    assert.match(tenant, /keep_refresh_token: str \| None = None/, 'backend: arg keep_refresh_token');
+    assert.match(tenant, /keep_refresh_token or info\.context\.request\.cookies\.get\("edulink_rt"\)/, 'backend: refresh token dipakai sebagai keep hash');
+    const mainpy = read('backend/app/main.py');
+    assert.match(mainpy, /auth_header\.lower\(\)\.startswith\("bearer "\)/, 'backend: upload wajib bearer');
+    assert.match(mainpy, /\\x89PNG/, 'backend: validasi magic bytes PNG');
+    assert.match(mainpy, /RIFF/, 'backend: validasi magic bytes WebP');
+  }
 });
 
 test('P1–P5: modul guru, backend per-tenant, migrasi & telemetri', () => {
@@ -380,15 +390,17 @@ test('P1–P5: modul guru, backend per-tenant, migrasi & telemetri', () => {
   assert.match(read('frontend/app/teacher/src/pages/ReportsPage.svelte'), /publishReportCard/, 'terbitkan rapor');
   assert.match(read('frontend/app/teacher/src/pages/AnalyticsPage.svelte'), /analytics\.summary/, 'analitik distribusi nilai');
   // backend tenant sync
-  assert.ok(existsSync(join(root, 'backend/migrations/tenant/versions/0019_teacher_extras.py')), 'migrasi tenant 0019');
-  const ext = read('backend/app/api/graphql/tenant_extensions.py');
-  assert.doesNotMatch(ext, /Permission\.GRADE_MANAGE/, 'bug GRADE_MANAGE hilang');
-  for (const q of ['teacher_directory', 'materials', 'teacher_leaves', 'extracurriculars', 'mark_all_notifications_read', 'create_material', 'create_teacher_leave', 'create_extracurricular']) {
-    assert.ok(ext.includes(q), `resolver backend ${q}`);
+  if (HAS_BACKEND) {
+    assert.ok(existsSync(join(root, 'backend/migrations/tenant/versions/0019_teacher_extras.py')), 'migrasi tenant 0019');
+    const ext = read('backend/app/api/graphql/tenant_extensions.py');
+    assert.doesNotMatch(ext, /Permission\.GRADE_MANAGE/, 'bug GRADE_MANAGE hilang');
+    for (const q of ['teacher_directory', 'materials', 'teacher_leaves', 'extracurriculars', 'mark_all_notifications_read', 'create_material', 'create_teacher_leave', 'create_extracurricular']) {
+      assert.ok(ext.includes(q), `resolver backend ${q}`);
+    }
+    assert.match(read('backend/migrations/tenant/versions/0019_teacher_extras.py'), /class_materials/, 'tabel class_materials');
+    assert.match(read('backend/migrations/tenant/versions/0019_teacher_extras.py'), /teacher_leaves/, 'tabel teacher_leaves');
+    assert.match(read('backend/migrations/tenant/versions/0019_teacher_extras.py'), /extracurriculars/, 'tabel extracurriculars');
   }
-  assert.match(read('backend/migrations/tenant/versions/0019_teacher_extras.py'), /class_materials/, 'tabel class_materials');
-  assert.match(read('backend/migrations/tenant/versions/0019_teacher_extras.py'), /teacher_leaves/, 'tabel teacher_leaves');
-  assert.match(read('backend/migrations/tenant/versions/0019_teacher_extras.py'), /extracurriculars/, 'tabel extracurriculars');
   // P3 offline cache + P4 telemetry/backoff/pagination
   for (const app of ['teacher', 'education']) {
     assert.match(read(`${APP_DIRS[app]}/src/lib/cache.ts`), /cachedFetch/, `${app}: cache baca offline`);
@@ -399,11 +411,13 @@ test('P1–P5: modul guru, backend per-tenant, migrasi & telemetri', () => {
   assert.match(queue, /retryBackoffMs/, 'backoff antrean');
   assert.match(queue, /canRetry/, 'canRetry antrean');
   assert.match(read('frontend/app/teacher/src/pages/AttendancePage.svelte'), /canRetry\(item\)/, 'presensi menghormati backoff');
-  const tenant = read('backend/app/api/graphql/tenant.py');
-  assert.match(tenant, /limit: int = 500, offset: int = 0/, 'pagination enrollments');
-  const mainpy = read('backend/app/main.py');
-  assert.match(mainpy, /\/telemetry\/client-error/, 'endpoint telemetri backend');
-  assert.match(mainpy, /pii\.sub/, 'proteksi PII telemetri');
+  if (HAS_BACKEND) {
+    const tenant = read('backend/app/api/graphql/tenant.py');
+    assert.match(tenant, /limit: int = 500, offset: int = 0/, 'pagination enrollments');
+    const mainpy = read('backend/app/main.py');
+    assert.match(mainpy, /\/telemetry\/client-error/, 'endpoint telemetri backend');
+    assert.match(mainpy, /pii\.sub/, 'proteksi PII telemetri');
+  }
   // ikon header sama ukuran
   const css = read('frontend/app/teacher/src/styles/native.css');
   assert.match(css, /\.pg-avatar \{[^}]*box-sizing: border-box;[^}]*width: 40px;[^}]*height: 40px;/, 'avatar 40px border-box');
@@ -567,13 +581,15 @@ test('Peningkatan UI & fitur guru: tugas kepsek, push PWA, i18n/Tolgee, polish h
   assert.match(tasks, /extracurricular_head/, 'jenis tugas ketua ekstrakurikuler');
   assert.match(tasks, /duty_teacher/, 'jenis tugas guru piket');
   assert.match(tasks, /updateStaffTaskStatus/, 'ubah status tugas');
-  const ext = read('backend/app/api/graphql/tenant_extensions.py');
-  for (const q of ['assign_staff_task', 'update_staff_task_status', 'delete_staff_task', 'register_push_subscription', 'unregister_push_subscription', 'staff_tasks', 'my_tasks']) {
-    assert.ok(ext.includes(q), `backend resolver ${q}`);
+  if (HAS_BACKEND) {
+    const ext = read('backend/app/api/graphql/tenant_extensions.py');
+    for (const q of ['assign_staff_task', 'update_staff_task_status', 'delete_staff_task', 'register_push_subscription', 'unregister_push_subscription', 'staff_tasks', 'my_tasks']) {
+      assert.ok(ext.includes(q), `backend resolver ${q}`);
+    }
+    assert.match(ext, /coach_user_id: strawberry\.ID \| None = None/, 'createExtracurricular menerima coach');
+    assert.ok(existsSync(join(root, 'backend/migrations/tenant/versions/0020_push_tasks.py')), 'migrasi 0020 push+tasks');
+    assert.ok(existsSync(join(root, 'backend/app/services/push.py')), 'layanan web push');
   }
-  assert.match(ext, /coach_user_id: strawberry\.ID \| None = None/, 'createExtracurricular menerima coach');
-  assert.ok(existsSync(join(root, 'backend/migrations/tenant/versions/0020_push_tasks.py')), 'migrasi 0020 push+tasks');
-  assert.ok(existsSync(join(root, 'backend/app/services/push.py')), 'layanan web push');
   // Push PWA real-time (web/android/ios)
   const push = read('frontend/packages/mobile-core/src/push.ts');
   assert.match(push, /Notification\.requestPermission/, 'izin notifikasi diminta otomatis');
@@ -595,8 +611,8 @@ test('Peningkatan UI & fitur guru: tugas kepsek, push PWA, i18n/Tolgee, polish h
   assert.ok(existsSync(join(root, 'frontend/app/teacher/src/i18n/id.json')), 'kamus id');
   assert.ok(existsSync(join(root, 'frontend/app/teacher/src/i18n/en.json')), 'kamus en');
   assert.ok(existsSync(join(root, 'frontend/app/teacher/src/lib/i18n.svelte.ts')), 'modul i18n');
-  assert.ok(existsSync(join(root, 'backend/scripts/seed_tolgee.py')), 'seed Tolgee');
-  assert.match(read('docker-compose.yml'), /tolgee-init:/, 'service seed Tolgee otomatis');
+  if (HAS_BACKEND) assert.ok(existsSync(join(root, 'backend/scripts/seed_tolgee.py')), 'seed Tolgee');
+  assert.match(read('infra/tolgee/docker-compose.yml'), /tolgee-init:/, 'service seed Tolgee otomatis');
   assert.match(read('frontend/app/teacher/src/components/TabBar.svelte'), /label: t\('nav\.home'\)/, 'label tab dilokalkan lewat i18n');
   // Polish UI
   assert.ok(exists('frontend/packages/mobile-core/src/ui/atoms/EmptyState.svelte'), 'komponen EmptyState berikon');
@@ -634,12 +650,14 @@ test('Select mobile: tidak ada <label> membungkus <select> (target klik F7 konsi
 });
 
 test('Tolgee seed memakai endpoint REST v3 asli + polish enam halaman', () => {
-  const seed = read('backend/scripts/seed_tolgee.py');
-  assert.match(seed, /\/api\/public\/generatetoken/, 'login JWT Tolgee');
-  assert.match(seed, /\/v2\/projects\?size=100/, 'list project');
-  assert.match(seed, /"organizationId": org_id/, 'create project wajib organizationId');
-  assert.match(seed, /f"\/v2\/projects\/\{project_id\}\/translations"/, 'set translations per key');
-  assert.match(seed, /f"\/v2\/projects\/\{project_id\}\/translations\/id,en"/, 'verifikasi baca kembali translations');
+  if (HAS_BACKEND) {
+    const seed = read('backend/scripts/seed_tolgee.py');
+    assert.match(seed, /\/api\/public\/generatetoken/, 'login JWT Tolgee');
+    assert.match(seed, /\/v2\/projects\?size=100/, 'list project');
+    assert.match(seed, /"organizationId": org_id/, 'create project wajib organizationId');
+    assert.match(seed, /f"\/v2\/projects\/\{project_id\}\/translations"/, 'set translations per key');
+    assert.match(seed, /f"\/v2\/projects\/\{project_id\}\/translations\/id,en"/, 'verifikasi baca kembali translations');
+  }
   // polish halaman
   assert.match(read('frontend/app/teacher/src/pages/AssignmentsPage.svelte'), /edu-card-icon/, 'assignments: kartu berikon');
   assert.match(read('frontend/app/teacher/src/pages/AttendanceRecapPage.svelte'), /recap-progress/, 'recap: progress kehadiran');
@@ -647,7 +665,7 @@ test('Tolgee seed memakai endpoint REST v3 asli + polish enam halaman', () => {
   assert.match(read('frontend/app/teacher/src/pages/ReportsPage.svelte'), /report-card/, 'reports: kartu siswa dengan avatar');
   assert.match(read('frontend/app/teacher/src/pages/LeavePage.svelte'), /edu-card-icon/, 'leave: kartu berikon');
   assert.match(read('frontend/app/teacher/src/pages/ClassesPage.svelte'), /roster-card/, 'classes: kartu roster');
-  assert.ok(existsSync(join(root, 'backend/tests/test_push.py')), 'test web push backend');
+  if (HAS_BACKEND) assert.ok(existsSync(join(root, 'backend/tests/test_push.py')), 'test web push backend');
 });
 
 
@@ -778,6 +796,11 @@ test('Shimmer merata: Home reservasi tinggi + semua halaman punya state shimmer'
   assert.match(read('frontend/packages/mobile-core/src/styles/native.css'), /\.edu-btn-loading::after/, 'shimmer tombol saat menyimpan');
   for (const file of readdirSync(join(root, 'frontend/app/teacher/src/pages')).filter((f) => f.endsWith('.svelte'))) {
     if (file === 'CallbackPage.svelte' || file === 'AllServicesPage.svelte') continue;
+    if (file === 'ForgotPasswordPage.svelte') {
+      const flow = read('frontend/packages/mobile-core/src/ui/organisms/forgot-password/ForgotPasswordFlow.svelte');
+      assert.ok(flow.includes('edu-btn-loading'), `frontend/app/teacher/${file}: flow punya shimmer tombol`);
+      continue;
+    }
     const src = read(`frontend/app/teacher/src/pages/${file}`);
     assert.ok(src.includes('edu-skeleton') || src.includes('edu-btn-loading') || src.includes('ChatRoomScreen'), `frontend/app/teacher/${file}: punya shimmer loading`);
   }
@@ -803,10 +826,12 @@ test('FAB konsentris dengan cradle: center horizontal & vertikal presisi', () =>
 
 test('Plan Midtrans + Education + Chat: i18n frontend/app/education/Tolgee, chart, chat, payment backend', () => {
   // Tolgee dua project
-  const seed = read('backend/scripts/seed_tolgee.py');
-  assert.match(seed, /edulink-teacher/, 'seed teacher');
-  assert.match(seed, /edulink-education/, 'seed education');
-  assert.match(seed, /def seed_project\(/, 'seed multi-project');
+  if (HAS_BACKEND) {
+    const seed = read('backend/scripts/seed_tolgee.py');
+    assert.match(seed, /edulink-teacher/, 'seed teacher');
+    assert.match(seed, /edulink-education/, 'seed education');
+    assert.match(seed, /def seed_project\(/, 'seed multi-project');
+  }
   for (const f of ['frontend/app/education/src/i18n/id.json', 'frontend/app/education/src/i18n/en.json', 'frontend/app/education/src/lib/i18n.svelte.ts']) {
     assert.ok(existsSync(join(root, f)), `file i18n education ${f}`);
   }
@@ -835,18 +860,20 @@ test('Plan Midtrans + Education + Chat: i18n frontend/app/education/Tolgee, char
   assert.match(read('frontend/app/teacher/src/pages/GroupsPage.svelte'), /chooseAudience\('parent'\)/, 'pilih grup orang tua');
   assert.match(read('frontend/app/teacher/src/pages/GroupsPage.svelte'), /chooseAudience\('student'\)/, 'pilih grup siswa');
   // backend payment + chat + webhook + SSE
-  const ext = read('backend/app/api/graphql/tenant_extensions.py');
-  for (const s of ['save_payment_gateway_settings', 'test_payment_gateway_connection', 'create_bill_payment_link', 'student_analytics', 'class_chat_rooms', 'send_class_chat_message', 'mark_class_chat_read', 'my_bills']) {
-    assert.ok(ext.includes(s), `resolver backend ${s}`);
+  if (HAS_BACKEND) {
+    const ext = read('backend/app/api/graphql/tenant_extensions.py');
+    for (const s of ['save_payment_gateway_settings', 'test_payment_gateway_connection', 'create_bill_payment_link', 'student_analytics', 'class_chat_rooms', 'send_class_chat_message', 'mark_class_chat_read', 'my_bills']) {
+      assert.ok(ext.includes(s), `resolver backend ${s}`);
+    }
+    const mainpy = read('backend/app/main.py');
+    assert.match(mainpy, /\/webhooks\/midtrans\/\{subdomain\}/, 'endpoint webhook Midtrans');
+    assert.match(mainpy, /verify_midtrans_signature/, 'verifikasi signature webhook');
+    assert.match(mainpy, /\/events\/chat/, 'SSE chat');
+    assert.ok(existsSync(join(root, 'backend/app/services/secrets.py')), 'service enkripsi');
+    assert.ok(existsSync(join(root, 'backend/app/services/payments.py')), 'provider Midtrans');
+    assert.ok(existsSync(join(root, 'backend/migrations/tenant/versions/0021_payment_gateway.py')), 'migrasi 0021');
+    assert.ok(existsSync(join(root, 'backend/migrations/tenant/versions/0022_class_chat.py')), 'migrasi 0022');
   }
-  const mainpy = read('backend/app/main.py');
-  assert.match(mainpy, /\/webhooks\/midtrans\/\{subdomain\}/, 'endpoint webhook Midtrans');
-  assert.match(mainpy, /verify_midtrans_signature/, 'verifikasi signature webhook');
-  assert.match(mainpy, /\/events\/chat/, 'SSE chat');
-  assert.ok(existsSync(join(root, 'backend/app/services/secrets.py')), 'service enkripsi');
-  assert.ok(existsSync(join(root, 'backend/app/services/payments.py')), 'provider Midtrans');
-  assert.ok(existsSync(join(root, 'backend/migrations/tenant/versions/0021_payment_gateway.py')), 'migrasi 0021');
-  assert.ok(existsSync(join(root, 'backend/migrations/tenant/versions/0022_class_chat.py')), 'migrasi 0022');
   assert.match(read('frontend/client/src/pages/settings/integrations.astro'), /savePaymentGatewaySettings|api\/settings\/integrations/, 'UI admin integrasi pembayaran');
   assert.ok(existsSync(join(root, 'frontend/client/src/pages/api/settings/integrations.ts')), 'BFF simpan integrasi');
   assert.match(read('frontend/app/education/src/pages/BillsPage.svelte'), /createBillPaymentLink/, 'tombol bayar online education');
@@ -865,6 +892,12 @@ test('Plan gap: localization education menyeluruh, komponen shared, tanpa raw em
   for (const file of pages) {
     const src = read(`frontend/app/education/src/pages/${file}`);
     assert.ok(src.includes("from '../lib/i18n.svelte'"), `frontend/app/education/${file}: import i18n`);
+    if (file === 'ForgotPasswordPage.svelte') {
+      const flow = read('frontend/packages/mobile-core/src/ui/organisms/forgot-password/ForgotPasswordFlow.svelte');
+      assert.match(flow, /\bt\(/, `frontend/app/education/${file}: flow memakai t()`);
+      assert.match(flow, /edu-btn-loading/, `frontend/app/education/${file}: flow punya shimmer tombol`);
+      continue;
+    }
     assert.match(src, /\bt\(/, `frontend/app/education/${file}: memakai t()`);
     assert.doesNotMatch(src, /class="dash-empty"/, `frontend/app/education/${file}: raw dash-empty dihapus`);
     assert.doesNotMatch(src, /class="edu-empty"|class="block strong inset edu-empty"/, `frontend/app/education/${file}: raw edu-empty dihapus`);
@@ -888,12 +921,14 @@ test('Plan gap: localization education menyeluruh, komponen shared, tanpa raw em
     assert.match(read(`frontend/app/education/src/pages/${f}`), /EmptyState/, `frontend/app/education/${f}: memakai EmptyState shared`);
   }
   // Redis pub/sub + test isolation membership + DopBase secret nyata
-  const broker = read('backend/app/services/chat_broker.py');
-  assert.match(broker, /redis\.asyncio/, 'broker memakai Redis pub/sub');
-  assert.match(broker, /async def listen\(/, 'listen pub/sub iterator');
-  assert.ok(existsSync(join(root, 'backend/tests/test_chat_isolation.py')), 'test isolasi chat negatif ditulis');
-  assert.ok(existsSync(join(root, 'backend/tests/test_chat_broker.py')), 'test broker realtime');
-  assert.ok(existsSync(join(root, 'backend/tests/test_payments_secrets.py')), 'test enkripsi/signature');
+  if (HAS_BACKEND) {
+    const broker = read('backend/app/services/chat_broker.py');
+    assert.match(broker, /redis\.asyncio/, 'broker memakai Redis pub/sub');
+    assert.match(broker, /async def listen\(/, 'listen pub/sub iterator');
+    assert.ok(existsSync(join(root, 'backend/tests/test_chat_isolation.py')), 'test isolasi chat negatif ditulis');
+    assert.ok(existsSync(join(root, 'backend/tests/test_chat_broker.py')), 'test broker realtime');
+    assert.ok(existsSync(join(root, 'backend/tests/test_payments_secrets.py')), 'test enkripsi/signature');
+  }
 });
 
 
@@ -907,15 +942,17 @@ test('Objective: auto-buka grup 1 kelas, lampiran chat, dan race bubble mine (SS
   assert.match(eGroups, /role === 'student' && rooms\.length === 1/, 'siswa auto-buka room');
   assert.match(eGroups, /goTab\(`\/groups\/\$\{rooms\[0\]\.id\}`\)/, 'siswa goTab ke room');
   // Lampiran chat backend + migrasi + endpoint upload.
-  const ext = read('backend/app/api/graphql/tenant_extensions.py');
-  assert.match(ext, /class ChatAttachmentGql:/, 'tipe attachment GQL');
-  assert.match(ext, /async def send_class_chat_message\([\s\S]*?attachment: ChatAttachmentInput \| None = None/, 'mutation menerima attachment');
-  assert.match(ext, /_validate_chat_attachment/, 'validasi URL lampiran');
-  assert.match(ext, /INSERT INTO chat_attachments/, 'simpan baris attachment');
-  assert.match(ext, /FROM chat_attachments/, 'query attachment');
-  assert.ok(existsSync(join(root, 'backend/migrations/tenant/versions/0023_chat_attachments.py')), 'migrasi 0023');
-  assert.match(read('backend/app/main.py'), /@application\.post\("\/uploads\/chat"\)/, 'endpoint upload chat');
-  assert.ok(existsSync(join(root, 'backend/tests/test_chat_attachments.py')), 'test validasi attachment');
+  if (HAS_BACKEND) {
+    const ext = read('backend/app/api/graphql/tenant_extensions.py');
+    assert.match(ext, /class ChatAttachmentGql:/, 'tipe attachment GQL');
+    assert.match(ext, /async def send_class_chat_message\([\s\S]*?attachment: ChatAttachmentInput \| None = None/, 'mutation menerima attachment');
+    assert.match(ext, /_validate_chat_attachment/, 'validasi URL lampiran');
+    assert.match(ext, /INSERT INTO chat_attachments/, 'simpan baris attachment');
+    assert.match(ext, /FROM chat_attachments/, 'query attachment');
+    assert.ok(existsSync(join(root, 'backend/migrations/tenant/versions/0023_chat_attachments.py')), 'migrasi 0023');
+    assert.match(read('backend/app/main.py'), /@application\.post\("\/uploads\/chat"\)/, 'endpoint upload chat');
+    assert.ok(existsSync(join(root, 'backend/tests/test_chat_attachments.py')), 'test validasi attachment');
+  }
   // Client shared: upload + render gambar/file + preview.
   const api = read('frontend/packages/mobile-core/src/chat-api.ts');
   assert.match(api, /export async function uploadChatAttachment/, 'fungsi upload shared');
@@ -939,8 +976,11 @@ test('Objective: auto-buka grup 1 kelas, lampiran chat, dan race bubble mine (SS
   assert.match(screen, /m\.mine \|\| incoming\.mine/, 'merge placeholder SSE tanpa menimpa mine');
   assert.match(screen, /m\.id === sent\.id \? \{ \.\.\.m, \.\.\.sent, mine: true \}/, 'mutation mengganti placeholder');
   // Backend: event publish membawa sender_role + attachments.
-  assert.match(ext, /"sender_role": sender_role/, 'event SSE menyertakan role');
-  assert.match(ext, /"attachments": event_atts/, 'event SSE menyertakan lampiran');
+  if (HAS_BACKEND) {
+    const ext = read('backend/app/api/graphql/tenant_extensions.py');
+    assert.match(ext, /"sender_role": sender_role/, 'event SSE menyertakan role');
+    assert.match(ext, /"attachments": event_atts/, 'event SSE menyertakan lampiran');
+  }
   // i18n education untuk label lampiran.
   const id = JSON.parse(read('frontend/app/education/src/i18n/id.json'));
   const en = JSON.parse(read('frontend/app/education/src/i18n/en.json'));
@@ -1033,10 +1073,12 @@ test('Objective: tombol gambar chat, tanpa tag role, animasi kirim/terima', () =
 
 test('Objective: avatar pengirim di chat (foto/initial) dan back chat tidak loop ke chat', () => {
   // Backend: field foto pengirim di query & event SSE.
-  const ext = read('backend/app/api/graphql/tenant_extensions.py');
-  assert.match(ext, /sender_photo_url: str \| None/, 'tipe GQL sender_photo_url');
-  assert.match(ext, /u\.photo_url/, 'query users.photo_url');
-  assert.match(ext, /"sender_photo_url": sender_photo/, 'event SSE foto pengirim');
+  if (HAS_BACKEND) {
+    const ext = read('backend/app/api/graphql/tenant_extensions.py');
+    assert.match(ext, /sender_photo_url: str \| None/, 'tipe GQL sender_photo_url');
+    assert.match(ext, /u\.photo_url/, 'query users.photo_url');
+    assert.match(ext, /"sender_photo_url": sender_photo/, 'event SSE foto pengirim');
+  }
   // Shared client: field mengalir ke UI.
   assert.match(read('frontend/packages/mobile-core/src/chat-api.ts'), /senderPhotoUrl: string \| null/, 'tipe ChatMessageItem');
   assert.match(read('frontend/packages/mobile-core/src/chat-api.ts'), /id roomId senderUserId senderName senderRole senderPhotoUrl/, 'query mengikutkan senderPhotoUrl');
@@ -1066,6 +1108,7 @@ test('Objective: avatar pengirim di chat (foto/initial) dan back chat tidak loop
 
 
 test('Objective: Fase 0 presensi otomatis — config engine fix + UI admin, auto-jadwal, default hadir, auto-sync', () => {
+  if (HAS_BACKEND) {
   // Migrasi fondasi 0024
   const mig = read('backend/migrations/tenant/versions/0024_attendance_automation.py');
   for (const token of ['attendance_checkins', 'checkin_enabled', 'qr_secret', 'geo_lat', 'preferred_name', 'source']) {
@@ -1087,6 +1130,7 @@ test('Objective: Fase 0 presensi otomatis — config engine fix + UI admin, auto
   assert.ok(ext.includes('INSERT INTO config_overrides') && ext.includes('(config_key, scope, organization_id, school_id, config_value, set_by, set_at)'), 'insert override sesuai skema');
   assert.match(ext, /Permission\.ORG_CONFIG_UPDATE if scope == "organization" else Permission\.SCHOOL_CONFIG_UPDATE/, 'guard permission config sesuai scope');
   assert.match(ext, /async def config_settings[\s\S]*?school_id: strawberry\.ID \| None = None/, 'query configSettings menerima schoolId');
+  }
   // UI admin config: form presensi + API route
   const cfgPage = read('frontend/client/src/pages/settings/config.astro');
   assert.match(cfgPage, /attendanceTitle/, 'seksi presensi otomatis (STR dari Tolgee JSON)');
@@ -1124,11 +1168,12 @@ test('Objective: Fase 0 presensi otomatis — config engine fix + UI admin, auto
   assert.match(css, /\.edu-sync-bar \{/, 'style sync bar');
   assert.match(css, /\.edu-quick-btn \{/, 'style tombol cepat');
   // test backend fase 0 ditulis
-  assert.ok(existsSync(join(root, 'backend/tests/test_attendance_foundation.py')), 'test foundation');
+  if (HAS_BACKEND) assert.ok(existsSync(join(root, 'backend/tests/test_attendance_foundation.py')), 'test foundation');
 });
 
 
 test('Objective: Fase 1 presensi — QR dinamis + geofence (backend, guru, siswa, admin)', () => {
+  if (HAS_BACKEND) {
   // Backend service & resolver
   const geo = read('backend/app/domains/tenant/services/geo.py');
   assert.match(geo, /def haversine_m/, 'haversine');
@@ -1156,6 +1201,7 @@ test('Objective: Fase 1 presensi — QR dinamis + geofence (backend, guru, siswa
   const insertCheckin = tenant.slice(tenant.indexOf('INSERT INTO attendance_checkins'), tenant.indexOf('INSERT INTO attendance_records', tenant.indexOf('INSERT INTO attendance_checkins')));
   assert.ok(insertCheckin.length > 0, 'insert checkin dipanggil');
   assert.doesNotMatch(insertCheckin, /latitude|longitude|geo_lat|geo_lng/, 'tidak simpan lat/lng mentah');
+  }
   // Shared client API + geo + scanner + QR sheet
   const api = read('frontend/packages/mobile-core/src/attendance-checkin.ts');
   for (const fn of ['startAttendanceCheckin', 'getAttendanceQrToken', 'getAttendanceLive', 'checkInAttendance', 'parseCheckinQrToken']) {
@@ -1221,11 +1267,12 @@ test('Objective: Fase 1 presensi — QR dinamis + geofence (backend, guru, siswa
   assert.match(geoApi, /setSchoolGeofence/, 'api setSchoolGeofence');
   assert.match(geoApi, /setClassGeofence/, 'api setClassGeofence');
   // Test backend fase 1 ada
-  assert.ok(existsSync(join(root, 'backend/tests/test_attendance_qr_geofence.py')), 'test QR/geofence');
+  if (HAS_BACKEND) assert.ok(existsSync(join(root, 'backend/tests/test_attendance_qr_geofence.py')), 'test QR/geofence');
 });
 
 
 test('Objective: Fase 2 presensi — push check-in + geofence, deep link siswa, fallback QR tetap', () => {
+  if (HAS_BACKEND) {
   // Backend: mode push/both, blast push sekali per jendela, info siswa, check-in push
   const tenant = read('backend/app/api/graphql/tenant.py');
   assert.match(tenant, /mode_n not in \("qr", "push", "both"\)/, 'mode qr/push/both');
@@ -1245,6 +1292,7 @@ test('Objective: Fase 2 presensi — push check-in + geofence, deep link siswa, 
   const testFile = read('backend/tests/test_attendance_qr_geofence.py');
   for (const token of ['fake_schedule_push', 'push_calls', 'attendance.push_checkin_enabled', 'method:\\"push\\"', 'attendanceCheckinInfo', 'push_dup']) {
     assert.ok(testFile.includes(token), `test fase 2: ${token}`);
+  }
   }
   // Shared: API check-in push + token optional + info
   const api = read('frontend/packages/mobile-core/src/attendance-checkin.ts');
@@ -1303,6 +1351,7 @@ test('Objective: Fase 2 presensi — push check-in + geofence, deep link siswa, 
 });
 
 test('presensi Fase 3–4: input suara guru review-first + hardening', () => {
+  if (HAS_BACKEND) {
   // Backend adapter STT, parser, endpoint, config, metrik
   assert.ok(existsSync(join(root, 'backend/app/services/speech.py')), 'adapter speech');
   assert.ok(existsSync(join(root, 'backend/app/domains/tenant/services/attendance_voice.py')), 'parser voice');
@@ -1333,6 +1382,7 @@ test('presensi Fase 3–4: input suara guru review-first + hardening', () => {
   assert.ok(tenant.includes('preferred_name'), 'graphql voice: preferred_name');
   assert.ok(existsSync(join(root, 'backend/tests/test_attendance_voice.py')), 'test voice backend');
 
+  }
   // Shared: API client + sheet review-first (tanpa auto-apply)
   const vapi = read('frontend/packages/mobile-core/src/attendance-voice.ts');
   assert.match(vapi, /export async function transcribeAttendanceVoice/, 'klien upload voice');
@@ -1370,6 +1420,7 @@ test('presensi Fase 3–4: input suara guru review-first + hardening', () => {
 });
 
 test('CBT / ujian daring + proctoring browser (plans/32): backend, proctor, guru, siswa, i18n', () => {
+  if (HAS_BACKEND) {
   // Migration & RLS
   const mig = read('backend/migrations/tenant/versions/0025_cbt_exam.py');
   for (const table of ['exams', 'exam_questions', 'exam_options', 'exam_attempts', 'exam_answers', 'exam_events']) {
@@ -1403,6 +1454,7 @@ test('CBT / ujian daring + proctoring browser (plans/32): backend, proctor, guru
   const testFile = read('backend/tests/test_exam_cbt.py');
   for (const token of ['tab_hidden', 'window_blur', 'tab_visible', 'auto_submitted', 'violation_limit', 'time_expired', 'counted', 'examAttemptEvents', 'isCorrect', 'notifications']) {
     assert.ok(testFile.includes(token), `test cbt: ${token}`);
+  }
   }
   // Shared API + proctor module
   const api = read('frontend/packages/mobile-core/src/cbt.ts');
@@ -1664,6 +1716,7 @@ test('Konteks akademik reusable (sekolah/tahun/semester) + Pelajaran Berikutnya 
   const acadRepo = read('backend/app/features/academics/infrastructure/repository.py');
   const mobileIndex = read('frontend/packages/mobile-core/src/index.ts');
 
+  if (HAS_BACKEND) {
   // Backend: resolver konteks reusable + sumber waktu dari zona sekolah & config engine.
   assert.match(acadResolver, /academic_context/, 'GraphQL academicContext tersedia');
   assert.match(acadResolver, /resolve_academic_context/, 'resolver memakai konteks bersama');
@@ -1686,6 +1739,7 @@ test('Konteks akademik reusable (sekolah/tahun/semester) + Pelajaran Berikutnya 
   assert.match(migration, /create_index\("ix_timetable_semester"/, 'index filter semester');
   assert.match(migration, /"ix_classes_school_year"/, 'index filter kelas per tahun');
 
+  }
   // Shared frontend: modul konteks + molekul pemilih reusable.
   assert.match(mobileIndex, /academic-context/, 'mobile-core mengekspor modul konteks');
   assert.match(ctxModule, /saveAcademicSelection|edulink_academic_context/, 'pilihan konteks dipersist');

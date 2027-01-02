@@ -1,0 +1,57 @@
+import type { Page } from '@playwright/test';
+import { test as base } from './test';
+import { bloodBrowserEnabled, connectBloodBrowser } from '../../support/blood-browser';
+import { ActivationStudentPage } from '../pages/ActivationStudentPage';
+import { ActivationGuardianPage } from '../pages/ActivationGuardianPage';
+import { ForgotPasswordPage } from '../pages/ForgotPasswordPage';
+import {
+  educationForgotPassword,
+  teacherForgotPassword,
+  type MobileForgotPasswordPage,
+} from '../pages/MobileForgotPasswordPage';
+
+type BloodFixtures = {
+  /**
+   * Page routed through Blood Browser (CDP) when BLOOD_BROWSER_CDP_URL is
+   * set, otherwise the regular Playwright page. Does not depend on the
+   * `page` fixture when CDP is used, so no Chromium is launched.
+   */
+  bloodPage: Page;
+  activationStudentPage: ActivationStudentPage;
+  activationGuardianPage: ActivationGuardianPage;
+  forgotPasswordPage: ForgotPasswordPage;
+  teacherForgotPasswordPage: MobileForgotPasswordPage;
+  educationForgotPasswordPage: MobileForgotPasswordPage;
+};
+
+export const test = base.extend<BloodFixtures>({
+  bloodPage: async ({ page, playwright }, use) => {
+    if (!bloodBrowserEnabled()) {
+      await use(page);
+      return;
+    }
+    const { browser, page: bloodPage } = await connectBloodBrowser(playwright);
+    try {
+      await use(bloodPage);
+    } finally {
+      await browser.close().catch(() => undefined);
+    }
+  },
+  activationStudentPage: async ({ bloodPage }, use) => {
+    await use(new ActivationStudentPage(bloodPage));
+  },
+  activationGuardianPage: async ({ bloodPage }, use) => {
+    await use(new ActivationGuardianPage(bloodPage));
+  },
+  forgotPasswordPage: async ({ bloodPage }, use) => {
+    await use(new ForgotPasswordPage(bloodPage));
+  },
+  teacherForgotPasswordPage: async ({ bloodPage }, use) => {
+    await use(teacherForgotPassword(bloodPage));
+  },
+  educationForgotPasswordPage: async ({ bloodPage }, use) => {
+    await use(educationForgotPassword(bloodPage));
+  },
+});
+
+export { expect } from './test';

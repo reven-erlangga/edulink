@@ -1,0 +1,2 @@
+# Optional local STT runtime (faster-whisper small int8 CPU).
+faster-whisper>=1.2,<2

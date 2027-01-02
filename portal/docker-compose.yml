@@ -1,0 +1,99 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  portal:
+    build:
+      context: ..
+      dockerfile: portal/Dockerfile
+    image: edulink-portal:dev
+    container_name: edulink-portal
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "4324:4322"
+    environment:
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: edulink-portal/development
+      DOPBASE_TOKEN: "${DOPBASE_PORTAL_TOKEN}"
+      HASH_DRIVER: argon2id
+      TEMPORAL_ADDRESS: temporal:7233
+      # Portal owns its platform database and Redis instance.
+      DB_CONNECTION: pgsql
+      DB_HOST: portal-postgres
+      DB_PORT: "5432"
+      DB_DATABASE: edulink_platform
+      DB_USERNAME: edulink_portal
+      DB_PASSWORD: edulink-portal
+      PORTAL_DB_ADMIN_URL: postgresql://edulink:edulink@portal-postgres:5432/postgres
+      PORTAL_TENANT_DB_BASE_URL: postgresql://edulink_api:edulink-api@portal-postgres:5432
+      REDIS_CLIENT: phpredis
+      REDIS_HOST: portal-redis
+      REDIS_PORT: "6379"
+    depends_on:
+      portal-postgres:
+        condition: service_healthy
+      portal-redis:
+        condition: service_healthy
+      dopbase:
+        condition: service_healthy
+    mem_reservation: 128M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 384M }
+        reservations: { cpus: "0.10", memory: 128M }
+
+  portal-postgres:
+    image: postgres:19.0-alpine
+    container_name: edulink-portal-postgres
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: edulink
+      POSTGRES_PASSWORD: edulink
+      POSTGRES_DB: edulink_platform
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+    ports:
+      - "127.0.0.1:5436:5432"
+    volumes:
+      - portal-pgdata:/var/lib/postgresql
+      - ../db/init/02-create-roles.sql:/docker-entrypoint-initdb.d/02-create-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edulink -d edulink_platform"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 128M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 384M }
+        reservations: { cpus: "0.10", memory: 128M }
+
+  portal-redis:
+    image: redis:8.6.10-alpine
+    container_name: edulink-portal-redis
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "127.0.0.1:6381:6379"
+    volumes:
+      - portal-redisdata:/data
+    command: ["redis-server", "--appendonly", "yes",
+              "--maxmemory", "100mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 192M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+volumes:
+  portal-pgdata:
+  portal-redisdata:

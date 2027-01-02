@@ -1,0 +1,24 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.158.0
+    container_name: edulink-otel-collector
+    profiles: ["observability"]
+    restart: "no"
+    logging: *default-logging
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ../../observability/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on:
+      openobserve:
+        condition: service_started
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.10", memory: 64M }

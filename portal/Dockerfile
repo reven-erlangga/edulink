@@ -19,7 +19,7 @@ RUN apk add --no-cache icu-libs libzip libpng libjpeg-turbo freetype libpq \
     && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev libpng-dev libjpeg-turbo-dev freetype-dev libpq-dev linux-headers \
     && docker-php-ext-configure gd --with-jpeg --with-freetype \
     && docker-php-ext-install pdo_pgsql pgsql intl zip gd bcmath sockets \
-    && install-php-extensions grpc \
+    && install-php-extensions grpc redis \
     && apk del .build-deps
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY --from=dopbase-cli /usr/local/bin/dopbase /usr/local/bin/dopbase
@@ -35,7 +35,7 @@ RUN composer dump-autoload --no-dev --optimize --no-scripts \
     && php artisan package:discover --ansi \
     && php artisan filament:upgrade --ansi
 COPY portal/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh
 EXPOSE 4322
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 --start-period=20s \
     CMD wget -q -O /dev/null http://127.0.0.1:4322/up || exit 1

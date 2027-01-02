@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 /** Base class for all Page Objects: shared navigation + text polling helpers. */
 export abstract class BasePage {
-  constructor(protected readonly page: Page) {}
+  constructor(readonly page: Page) {}
 
   async goto(url: string): Promise<void> {
     await this.page.goto(url, { waitUntil: 'domcontentloaded' });

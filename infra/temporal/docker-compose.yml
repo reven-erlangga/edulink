@@ -1,0 +1,111 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  temporal-postgres:
+    image: postgres:19.0-alpine
+    container_name: edulink-temporal-postgres
+    profiles: ["workflow"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: "${TEMPORAL_POSTGRES_PASSWORD:-temporal}"
+    volumes:
+      - temporalpgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temporal"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+  temporal:
+    image: temporalio/auto-setup:1.29.7
+    container_name: edulink-temporal
+    profiles: ["workflow"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: "${TEMPORAL_POSTGRES_PASSWORD:-temporal}"
+      POSTGRES_SEEDS: temporal-postgres
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CLI_ADDRESS: temporal:7233
+      PROMETHEUS_ENDPOINT: 0.0.0.0:9090
+    ports:
+      - "7233:7233"
+    depends_on:
+      temporal-postgres:
+        condition: service_healthy
+    mem_reservation: 256M
+    deploy:
+      resources:
+        limits:       { cpus: "0.75", memory: 768M }
+        reservations: { cpus: "0.10", memory: 256M }
+
+  temporal-ui:
+    image: temporalio/ui:2.61.0
+    container_name: edulink-temporal-ui
+    profiles: ["workflow"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:8083
+    ports:
+      - "8083:8080"
+    depends_on:
+      temporal:
+        condition: service_started
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+  temporal-worker:
+    build:
+      context: ../..
+      dockerfile: portal/Dockerfile
+    image: edulink-portal:dev
+    container_name: edulink-temporal-worker
+    profiles: ["workflow"]
+    restart: "no"
+    logging: *default-logging
+    command: ["rr", "serve"]
+    environment:
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: edulink-portal/development
+      DOPBASE_TOKEN: "${DOPBASE_PORTAL_TOKEN}"
+      TEMPORAL_ADDRESS: temporal:7233
+      DB_CONNECTION: pgsql
+      DB_HOST: portal-postgres
+      DB_PORT: "5432"
+      DB_DATABASE: edulink_platform
+      DB_USERNAME: edulink_portal
+      DB_PASSWORD: edulink-portal
+      PORTAL_DB_ADMIN_URL: postgresql://edulink:edulink@portal-postgres:5432/postgres
+      PORTAL_TENANT_DB_BASE_URL: postgresql://edulink_api:edulink-api@portal-postgres:5432
+    depends_on:
+      portal-postgres:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+    mem_reservation: 128M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 384M }
+        reservations: { cpus: "0.10", memory: 128M }
+
+volumes:
+  temporalpgdata:

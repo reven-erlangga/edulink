@@ -1,0 +1,273 @@
+version: 1
+architecture: 6 domain services + 1 api gateway
+migration_mode: strangler
+services:
+  - id: S1
+    name: identity_core
+    display_name: Identity & Core
+    type: domain
+    responsibilities:
+      - authentication and sessions
+      - RBAC and permissions
+      - users and invitations
+      - organizations and schools
+      - school settings and config engine
+      - audit logging
+    owns_data:
+      - organizations
+      - schools
+      - users
+      - user_roles
+      - user_invitations
+      - user_sessions
+      - password_resets
+      - roles
+      - permissions
+      - audit_logs
+      - config_registry
+      - config_overrides
+      - organization_settings
+      - consent_records
+      - dpa_acceptances
+      - dpa_versions
+    source_modules:
+      - backend/app/features/identity_access
+      - backend/app/features/organizations
+      - backend/app/features/school_settings
+      - backend/app/domains/tenant/services/auth.py
+      - backend/app/domains/tenant/services/roles.py
+      - backend/app/domains/tenant/services/scope.py
+      - backend/app/domains/tenant/services/onboarding.py
+      - backend/app/domains/tenant/services/audit.py
+      - backend/app/services/config.py
+      - backend/app/services/config_repo.py
+    consumes:
+      - platform.tenant_lookup
+    depends_on: [S6]
+
+  - id: S1A
+    name: access
+    display_name: Access (RBAC)
+    type: domain
+    implementation:
+      language: Rust
+      framework: Rocket
+      database: PostgreSQL
+    responsibilities:
+      - role catalog and default role seeder (student, teacher, parent, owner)
+      - per-foundation user-role assignment and revocation
+      - permission checks for role actions
+      - bearer token verification through the auth service/Hydra introspection and HS256 JWT
+    owns_data:
+      - roles
+      - user_roles
+    source_modules:
+      - apps/access
+    consumes:
+      - auth.token_verification
+    depends_on: [S1]
+
+  - id: S2
+    name: academic
+    display_name: Academic
+    type: domain
+    responsibilities:
+      - academic years and semesters
+      - curricula and subjects
+      - classes and teaching loads (no enrollment)
+      - timetable slots
+      - assessments, grades, report cards
+      - assignments, materials, and learning content metadata
+    owns_data:
+      - curr
+      - year
+      - term
+      - subj
+      - cls
+      - teach
+      - slot
+      - exam
+      - grade
+      - card
+      - task
+      - work
+      - mat
+      - file
+      - vid
+    source_modules:
+      - backend/app/features/academics
+      - backend/app/features/assessments
+      - backend/app/features/assignments
+    consumes:
+      - identity.permission_check
+      - identity.config
+      - platform.student_lookup
+      - platform.teacher_lookup
+    depends_on: [S1, S6]
+
+  - id: S3
+    name: attendance_cbt
+    display_name: Attendance & CBT
+    type: domain
+    responsibilities:
+      - attendance sessions and records
+      - QR, geofence, and voice attendance
+      - offline attendance sync
+      - exams, attempts, answers, auto-grading
+      - proctoring events and monitoring
+    owns_data:
+      - attendance_sessions
+      - attendance_records
+      - attendance_checkins
+      - attendance_record_attachments
+      - attendance_sync_logs
+      - exams
+      - exam_questions
+      - exam_options
+      - exam_attempts
+      - exam_answers
+      - exam_events
+    source_modules:
+      - backend/app/features/attendance
+      - backend/app/features/cbt
+      - backend/app/domains/tenant/services/attendance_qr.py
+      - backend/app/domains/tenant/services/attendance_voice.py
+      - backend/app/domains/tenant/services/geo.py
+      - backend/app/domains/tenant/services/cbt.py
+    consumes:
+      - identity.permission_check
+      - identity.config
+      - platform.student_lookup
+      - academic.class_lookup
+    depends_on: [S1, S2, S5, S6]
+
+  - id: S5
+    name: communication
+    display_name: Communication
+    type: domain
+    implementation:
+      language: Rust
+      framework: Rocket
+      database: MongoDB
+    responsibilities:
+      - direct user chat (1:1)
+      - group chat rooms and membership
+      - chat messages, attachments metadata, and read state
+    owns_data:
+      - room
+      - msg
+      - read
+    source_modules:
+      - apps/communication
+    consumes:
+      - identity.permission_check
+    depends_on: [S1]
+
+  - id: S5A
+    name: asset
+    display_name: Asset
+    type: domain
+    implementation:
+      language: Rust
+      framework: Rocket
+    responsibilities:
+      - asset uploads and retrieval by unique code (HTTP and protobuf/gRPC)
+      - S3-compatible object storage (MinIO now, AWS S3 later)
+      - image and video compression
+      - asset metadata persistence in PostgreSQL
+    owns_data:
+      - assets
+      - object storage buckets and keys (assets/<code>)
+    source_modules:
+      - new
+    consumes: []
+    depends_on: []
+
+  - id: S6
+    name: platform
+    display_name: Platform & School Admin
+    type: domain
+    implementation:
+      language: Go
+      framework: Kratos
+      database: PostgreSQL
+    responsibilities:
+      - platform admin authentication and permissions
+      - /admin/graphql
+      - tenant catalog and resolution metadata
+      - tenant provisioning and activation
+      - platform billing gates and subscriptions
+      - platform audit and support operations
+      - users, staff, students, parents, and school profiles (S4 People merged here)
+      - activation codes, student imports/exports, guardian links
+      - PPDB admissions, staff attendance, teacher leaves, extracurriculars, staff tasks
+      - school/class settings, attendance geofence, consent (S1 school settings merged here)
+    owns_data:
+      - edulink_platform database
+      - platform_users
+      - tenants
+      - tenant_provisioning_jobs
+      - subscriptions
+      - invoices
+      - plans
+      - platform_audit_logs
+      - product_events
+      - school_invitations
+      - support tickets and messages
+      - portal_settings
+      - users
+      - staff
+      - students
+      - parents
+      - tickets
+      - teachers
+      - guardians
+      - codes
+      - admissions
+      - attendances
+      - leaves
+      - extracurriculars
+      - tasks
+      - school
+      - class
+      - settings
+      - consent
+    source_modules:
+      - backend/app/api/graphql/platform.py
+      - backend/app/domains/platform
+      - migrations/platform
+      - backend/app/features/people
+      - backend/app/features/operations
+      - backend/app/domains/tenant/services/import_engine.py
+      - backend/app/features/school_settings
+      - apps/platform
+    consumes:
+      - identity_core.organization_onboard
+      - identity_core.cache_invalidate
+      - identity.permission_check
+      - identity.config
+    depends_on: [S1]
+
+  - id: G0
+    name: gateway
+    display_name: API Gateway
+    type: infrastructure
+    implementation:
+      framework: Pingap
+      image: vicanso/pingap:0.19.0
+      compose: infra/pingap/docker-compose.yml
+      config: infra/pingap/conf
+    responsibilities:
+      - public REST API routing to all services
+      - /graphql and /admin/graphql routing to backend
+      - WebSocket upgrade passthrough
+      - upstream health checks and reverse proxy headers
+      - service-prefix alias rewrites and overlap precedence
+    owns_data: []
+    source_modules: [infra/pingap]
+    consumes:
+      - all domain service HTTP APIs
+      - backend.tenant_graphql
+      - backend.platform_graphql
+      - service health endpoints (/healthz)
+    depends_on: [S1, S2, S3, S5, S6]

@@ -1,0 +1,28 @@
+server:
+  http_addr: "0.0.0.0:8111"
+
+database:
+  # Overridden by ACCESS_DATABASE_URL injected from DopBase.
+  url: "postgres://access:access@127.0.0.1:5444/edulink_access"
+  max_connections: 10
+
+auth:
+  # Shared HS256 secret for legacy access tokens (iss=edulink), same scheme
+  # as the backend and the other microservices.
+  jwt_secret: "dev-only-access-jwt-secret-change-me"
+  jwt_issuer: "edulink"
+  jwt_audience: ""
+  jwt_leeway_secs: 0
+  # Fallback organization when a token omits org/org_id/organization_id.
+  default_org_id: "00000000-0000-0000-0000-000000000001"
+  # Ory Hydra admin introspection endpoint used to verify OAuth2 access tokens
+  # issued by the auth service. Empty disables introspection (HS256 only).
+  hydra_introspection_url: ""
+  hydra_client_id: "edulink-access"
+  hydra_client_secret: ""
+  hydra_issuer: "http://localhost:4444/"
+  hydra_audience: ""
+  # Internal identity-sync contract: role assignments are pushed to auth so the
+  # next login token carries the updated roles/schools. Empty disables sync.
+  auth_sync_url: ""
+  auth_sync_secret: ""

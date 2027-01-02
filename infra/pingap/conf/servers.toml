@@ -1,0 +1,22 @@
+###
+# Pingap HTTP listeners.
+# Public API gateway listens on :3002. The embedded admin UI/API runs on the
+# separate address configured by PINGAP_ADMIN_ADDR (default :3018).
+###
+[servers.gateway]
+addr = "0.0.0.0:3002"
+access_log = "tiny"
+locations = [
+    "retained_asset_upload",
+    "retained_asset_content",
+    "retained_room_attachments",
+    "retained_media_speech",
+    "retained_attendance_uploads",
+    "retained_attendance_record_attachments",
+    "retained_student_imports",
+    "retained_school_export",
+    "retained_uploads",
+    "retained_video_upload",
+    "retained_media_objects",
+    "finance_midtrans",
+]

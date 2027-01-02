@@ -1,0 +1,613 @@
+// EduLink Platform Service API.
+//
+// Single protobuf contract shared by the HTTP/JSON and gRPC transports so
+// every consumer receives the same field names, types, and enum values.
+syntax = "proto3";
+
+package edulink.platform.v1;
+
+option go_package = "github.com/edulink/platform/gen/platform/v1;platformv1";
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+// ---------------------------------------------------------------------------
+// Users (1 : 1 with Staff, Student, Parent)
+// ---------------------------------------------------------------------------
+
+message User {
+  string id = 1;
+  string email = 2;
+  string full_name = 3;
+  string phone = 4;
+  string photo_url = 5;
+  repeated string roles = 6;
+  bool is_active = 7;
+  google.protobuf.Timestamp last_login_at = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+message CreateUserRequest {
+  string email = 1;
+  string full_name = 2;
+  string phone = 3;
+  string photo_url = 4;
+  repeated string roles = 5;
+}
+
+message CreateUserResponse {
+  User user = 1;
+}
+
+message GetUserRequest {
+  string id = 1;
+}
+
+message GetUserResponse {
+  User user = 1;
+}
+
+message ListUsersRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  string search = 3;
+}
+
+message ListUsersResponse {
+  repeated User items = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+  int64 total = 4;
+}
+
+message UpdateUserRequest {
+  string id = 1;
+  string email = 2;
+  string full_name = 3;
+  string phone = 4;
+  string photo_url = 5;
+  repeated string roles = 6;
+  bool is_active = 7;
+}
+
+message UpdateUserResponse {
+  User user = 1;
+}
+
+message DeleteUserRequest {
+  string id = 1;
+}
+
+message DeleteUserResponse {
+  string id = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Staff (1 : 1 with User)
+// ---------------------------------------------------------------------------
+
+message Staff {
+  string id = 1;
+  string user_id = 2;
+  string nip = 3;
+  string position = 4;
+  string department = 5;
+  string phone = 6;
+  string address = 7;
+  string employment_status = 8;
+  string joined_at = 9;
+  bool is_active = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+}
+
+message CreateStaffRequest {
+  string user_id = 1;
+  string nip = 2;
+  string position = 3;
+  string department = 4;
+  string phone = 5;
+  string address = 6;
+  string employment_status = 7;
+  string joined_at = 8;
+}
+
+message CreateStaffResponse {
+  Staff staff = 1;
+}
+
+message GetStaffRequest {
+  string id = 1;
+}
+
+message GetStaffResponse {
+  Staff staff = 1;
+}
+
+message GetStaffByUserRequest {
+  string user_id = 1;
+}
+
+message GetStaffByUserResponse {
+  Staff staff = 1;
+}
+
+message ListStaffRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  string search = 3;
+}
+
+message ListStaffResponse {
+  repeated Staff items = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+  int64 total = 4;
+}
+
+message UpdateStaffRequest {
+  string id = 1;
+  string nip = 2;
+  string position = 3;
+  string department = 4;
+  string phone = 5;
+  string address = 6;
+  string employment_status = 7;
+  string joined_at = 8;
+  bool is_active = 9;
+}
+
+message UpdateStaffResponse {
+  Staff staff = 1;
+}
+
+message DeleteStaffRequest {
+  string id = 1;
+}
+
+message DeleteStaffResponse {
+  string id = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Students (1 : 1 with User)
+// ---------------------------------------------------------------------------
+
+message Student {
+  string id = 1;
+  string user_id = 2;
+  string nis = 3;
+  string nisn = 4;
+  string gender = 5;
+  string birth_date = 6;
+  string birth_place = 7;
+  string address = 8;
+  string religion = 9;
+  string entry_year = 10;
+  string preferred_name = 11;
+  bool is_active = 12;
+  google.protobuf.Timestamp created_at = 13;
+  google.protobuf.Timestamp updated_at = 14;
+}
+
+message CreateStudentRequest {
+  string user_id = 1;
+  string nis = 2;
+  string nisn = 3;
+  string gender = 4;
+  string birth_date = 5;
+  string birth_place = 6;
+  string address = 7;
+  string religion = 8;
+  string entry_year = 9;
+  string preferred_name = 10;
+}
+
+message CreateStudentResponse {
+  Student student = 1;
+}
+
+message GetStudentRequest {
+  string id = 1;
+}
+
+message GetStudentResponse {
+  Student student = 1;
+}
+
+message GetStudentByUserRequest {
+  string user_id = 1;
+}
+
+message GetStudentByUserResponse {
+  Student student = 1;
+}
+
+message ListStudentsRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  string search = 3;
+}
+
+message ListStudentsResponse {
+  repeated Student items = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+  int64 total = 4;
+}
+
+message UpdateStudentRequest {
+  string id = 1;
+  string nis = 2;
+  string nisn = 3;
+  string gender = 4;
+  string birth_date = 5;
+  string birth_place = 6;
+  string address = 7;
+  string religion = 8;
+  string entry_year = 9;
+  string preferred_name = 10;
+  bool is_active = 11;
+}
+
+message UpdateStudentResponse {
+  Student student = 1;
+}
+
+message DeleteStudentRequest {
+  string id = 1;
+}
+
+message DeleteStudentResponse {
+  string id = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Parents (1 : 1 with User)
+// ---------------------------------------------------------------------------
+
+message Parent {
+  string id = 1;
+  string user_id = 2;
+  string relationship = 3;
+  string occupation = 4;
+  string phone = 5;
+  string address = 6;
+  bool is_active = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message CreateParentRequest {
+  string user_id = 1;
+  string relationship = 2;
+  string occupation = 3;
+  string phone = 4;
+  string address = 5;
+}
+
+message CreateParentResponse {
+  Parent parent = 1;
+}
+
+message GetParentRequest {
+  string id = 1;
+}
+
+message GetParentResponse {
+  Parent parent = 1;
+}
+
+message GetParentByUserRequest {
+  string user_id = 1;
+}
+
+message GetParentByUserResponse {
+  Parent parent = 1;
+}
+
+message ListParentsRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  string search = 3;
+}
+
+message ListParentsResponse {
+  repeated Parent items = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+  int64 total = 4;
+}
+
+message UpdateParentRequest {
+  string id = 1;
+  string relationship = 2;
+  string occupation = 3;
+  string phone = 4;
+  string address = 5;
+  bool is_active = 6;
+}
+
+message UpdateParentResponse {
+  Parent parent = 1;
+}
+
+message DeleteParentRequest {
+  string id = 1;
+}
+
+message DeleteParentResponse {
+  string id = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Support tickets
+// ---------------------------------------------------------------------------
+
+enum TicketCategory {
+  TICKET_CATEGORY_UNSPECIFIED = 0;
+  TICKET_CATEGORY_TECHNICAL = 1;
+  TICKET_CATEGORY_BILLING = 2;
+  TICKET_CATEGORY_FEATURE_REQUEST = 3;
+  TICKET_CATEGORY_ACCOUNT = 4;
+}
+
+enum TicketPriority {
+  TICKET_PRIORITY_UNSPECIFIED = 0;
+  TICKET_PRIORITY_LOW = 1;
+  TICKET_PRIORITY_NORMAL = 2;
+  TICKET_PRIORITY_HIGH = 3;
+  TICKET_PRIORITY_URGENT = 4;
+}
+
+enum TicketStatus {
+  TICKET_STATUS_UNSPECIFIED = 0;
+  TICKET_STATUS_OPEN = 1;
+  TICKET_STATUS_IN_PROGRESS = 2;
+  TICKET_STATUS_RESOLVED = 3;
+  TICKET_STATUS_CLOSED = 4;
+}
+
+message Ticket {
+  string id = 1;
+  string ticket_number = 2;
+  string subject = 3;
+  string description = 4;
+  TicketCategory category = 5;
+  TicketPriority priority = 6;
+  TicketStatus status = 7;
+  string created_by = 8;
+  string assigned_to = 9;
+  google.protobuf.Timestamp resolved_at = 10;
+  google.protobuf.Timestamp closed_at = 11;
+  google.protobuf.Timestamp last_message_at = 12;
+  google.protobuf.Timestamp created_at = 13;
+  google.protobuf.Timestamp updated_at = 14;
+}
+
+message CreateTicketRequest {
+  string subject = 1;
+  string description = 2;
+  TicketCategory category = 3;
+  TicketPriority priority = 4;
+  string assigned_to = 5;
+}
+
+message CreateTicketResponse {
+  Ticket ticket = 1;
+}
+
+message GetTicketRequest {
+  string id = 1;
+}
+
+message GetTicketResponse {
+  Ticket ticket = 1;
+}
+
+message ListTicketsRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  string search = 3;
+  TicketStatus status = 4;
+  TicketCategory category = 5;
+  TicketPriority priority = 6;
+}
+
+message ListTicketsResponse {
+  repeated Ticket items = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+  int64 total = 4;
+}
+
+message UpdateTicketRequest {
+  string id = 1;
+  string subject = 2;
+  string description = 3;
+  TicketCategory category = 4;
+  TicketPriority priority = 5;
+  TicketStatus status = 6;
+  string assigned_to = 7;
+}
+
+message UpdateTicketResponse {
+  Ticket ticket = 1;
+}
+
+message DeleteTicketRequest {
+  string id = 1;
+}
+
+message DeleteTicketResponse {
+  string id = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Settings (typed key/value configuration with localized descriptions)
+// ---------------------------------------------------------------------------
+
+enum SettingType {
+  SETTING_TYPE_UNSPECIFIED = 0;
+  SETTING_TYPE_JSON = 1;
+  SETTING_TYPE_INT = 2;
+  SETTING_TYPE_BOOL = 3;
+  SETTING_TYPE_TEXT = 4;
+  SETTING_TYPE_STRING = 5;
+  SETTING_TYPE_FLOAT = 6;
+}
+
+message Setting {
+  string id = 1;
+  string key = 2;
+  string name = 3;
+  map<string, string> description = 4;
+  google.protobuf.Value value = 5;
+  SettingType type = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+  string module = 9;
+}
+
+message CreateSettingRequest {
+  string key = 1;
+  string name = 2;
+  map<string, string> description = 3;
+  google.protobuf.Value value = 4;
+  SettingType type = 5;
+  string module = 6;
+}
+
+message CreateSettingResponse {
+  Setting setting = 1;
+}
+
+message GetSettingRequest {
+  string key = 1;
+}
+
+message GetSettingResponse {
+  Setting setting = 1;
+}
+
+message UpdateSettingRequest {
+  string key = 1;
+  string name = 2;
+  map<string, string> description = 3;
+  google.protobuf.Value value = 4;
+  SettingType type = 5;
+  string module = 6;
+}
+
+message UpdateSettingResponse {
+  Setting setting = 1;
+}
+
+message DeleteSettingRequest {
+  string key = 1;
+}
+
+message DeleteSettingResponse {
+  string key = 1;
+}
+
+message ListSettingsRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  string search = 3;
+}
+
+message ListSettingsResponse {
+  repeated Setting items = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+  int64 total = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Profile (current authenticated user)
+// ---------------------------------------------------------------------------
+
+message Profile {
+  User user = 1;
+  Staff staff = 2;
+  Student student = 3;
+  Parent parent = 4;
+}
+
+message GetMeRequest {}
+
+message GetMeResponse {
+  Profile profile = 1;
+}
+
+message UpdateProfileRequest {
+  string full_name = 1;
+  string phone = 2;
+  string photo_url = 3;
+}
+
+message UpdateProfileResponse {
+  Profile profile = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Services
+// ---------------------------------------------------------------------------
+
+service UserService {
+  rpc CreateUser(CreateUserRequest) returns (CreateUserResponse);
+  rpc GetUser(GetUserRequest) returns (GetUserResponse);
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
+  rpc UpdateUser(UpdateUserRequest) returns (UpdateUserResponse);
+  rpc DeleteUser(DeleteUserRequest) returns (DeleteUserResponse);
+}
+
+service StaffService {
+  rpc CreateStaff(CreateStaffRequest) returns (CreateStaffResponse);
+  rpc GetStaff(GetStaffRequest) returns (GetStaffResponse);
+  rpc GetStaffByUser(GetStaffByUserRequest) returns (GetStaffByUserResponse);
+  rpc ListStaff(ListStaffRequest) returns (ListStaffResponse);
+  rpc UpdateStaff(UpdateStaffRequest) returns (UpdateStaffResponse);
+  rpc DeleteStaff(DeleteStaffRequest) returns (DeleteStaffResponse);
+}
+
+service StudentService {
+  rpc CreateStudent(CreateStudentRequest) returns (CreateStudentResponse);
+  rpc GetStudent(GetStudentRequest) returns (GetStudentResponse);
+  rpc GetStudentByUser(GetStudentByUserRequest) returns (GetStudentByUserResponse);
+  rpc ListStudents(ListStudentsRequest) returns (ListStudentsResponse);
+  rpc UpdateStudent(UpdateStudentRequest) returns (UpdateStudentResponse);
+  rpc DeleteStudent(DeleteStudentRequest) returns (DeleteStudentResponse);
+}
+
+service ParentService {
+  rpc CreateParent(CreateParentRequest) returns (CreateParentResponse);
+  rpc GetParent(GetParentRequest) returns (GetParentResponse);
+  rpc GetParentByUser(GetParentByUserRequest) returns (GetParentByUserResponse);
+  rpc ListParents(ListParentsRequest) returns (ListParentsResponse);
+  rpc UpdateParent(UpdateParentRequest) returns (UpdateParentResponse);
+  rpc DeleteParent(DeleteParentRequest) returns (DeleteParentResponse);
+}
+
+service TicketService {
+  rpc CreateTicket(CreateTicketRequest) returns (CreateTicketResponse);
+  rpc GetTicket(GetTicketRequest) returns (GetTicketResponse);
+  rpc ListTickets(ListTicketsRequest) returns (ListTicketsResponse);
+  rpc UpdateTicket(UpdateTicketRequest) returns (UpdateTicketResponse);
+  rpc DeleteTicket(DeleteTicketRequest) returns (DeleteTicketResponse);
+}
+
+service SettingService {
+  rpc CreateSetting(CreateSettingRequest) returns (CreateSettingResponse);
+  rpc GetSetting(GetSettingRequest) returns (GetSettingResponse);
+  rpc ListSettings(ListSettingsRequest) returns (ListSettingsResponse);
+  rpc UpdateSetting(UpdateSettingRequest) returns (UpdateSettingResponse);
+  rpc DeleteSetting(DeleteSettingRequest) returns (DeleteSettingResponse);
+}
+
+service ProfileService {
+  rpc GetMe(GetMeRequest) returns (GetMeResponse);
+  rpc UpdateProfile(UpdateProfileRequest) returns (UpdateProfileResponse);
+}

@@ -44,14 +44,6 @@ receivers:
     endpoint: redis:6379
     collection_interval: 15s
 
-  prometheus/rabbitmq:
-    config:
-      scrape_configs:
-        - job_name: rabbitmq
-          scrape_interval: 15s
-          static_configs:
-            - targets: ["rabbitmq:15692"]
-
   prometheus/tolgee:
     config:
       scrape_configs:
@@ -102,14 +94,6 @@ processors:
       - key: db.system
         value: redis
         action: upsert
-  resource/rabbitmq:
-    attributes:
-      - key: server.address
-        value: rabbitmq
-        action: upsert
-      - key: host.name
-        value: rabbitmq
-        action: upsert
   resource/tolgee:
     attributes:
       - key: server.address
@@ -150,10 +134,6 @@ service:
     metrics/redis:
       receivers: [redis]
       processors: [memory_limiter, resource/redis, batch]
-      exporters: [otlphttp/openobserve]
-    metrics/rabbitmq:
-      receivers: [prometheus/rabbitmq]
-      processors: [memory_limiter, resource/rabbitmq, batch]
       exporters: [otlphttp/openobserve]
     metrics/tolgee:
       receivers: [prometheus/tolgee]

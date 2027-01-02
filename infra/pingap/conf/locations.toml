@@ -1,0 +1,109 @@
+###
+# EduLink gateway routing (plans/35 Phase 6 public surface).
+#
+# Public allowlist:
+#   - (GraphQL /graphql and /admin/graphql pending rewiring to apps/* services)
+#   - media/binary uploads: /uploads/*, /videos (+ retry), /media/object/*, HLS /media/t/*,
+#     /attendance/voice, /api/v1/media/speech/transcribe
+#   - asset binary/content: POST /api/v1/assets, GET /api/v1/assets/{code}/content
+#   - chat attachment upload: /api/v1/rooms/{id}/attachments
+#   - attendance evidence uploads: /api/v1/attendance/uploads,
+#     /api/v1/attendance/records/{id}/attachments, /api/v1/attendance/attachments/{id}
+#   - exports: /api/v1/student-imports/template|export, /api/v1/schools/{id}/export
+#   - webhook: /webhooks/midtrans/{subdomain}
+#
+# All other /api/v1/* service REST routes are internal-only: unmatched paths
+# fall through to the gateway 404. Services remain reachable on the compose
+# network for gateway/internal calls.
+###
+# Routing priorities follow Pingap's auto weight rules:
+#   exact path  = 1024 + path length
+#   prefix path =  512 + path length
+#   regex path  =  256 + path length (capped at 64)
+# Explicit higher weights (900/1000) win over the catch-all REST guard (800).
+###
+
+[locations.retained_asset_upload]
+path = "= /api/v1/assets"
+weight = 1000
+upstream = "asset"
+enable_reverse_proxy_headers = true
+remark = "Retained asset multipart upload (binary transfer)"
+
+[locations.retained_asset_content]
+path = "~^/api/v1/assets/[^/]+/content$"
+weight = 1000
+upstream = "asset"
+enable_reverse_proxy_headers = true
+remark = "Retained asset binary content"
+
+[locations.retained_room_attachments]
+path = "~^/api/v1/rooms/[^/]+/attachments$"
+weight = 1000
+upstream = "communication"
+enable_reverse_proxy_headers = true
+remark = "Retained chat attachment upload (binary transfer)"
+
+[locations.retained_media_speech]
+path = "~^/api/v1/media/speech/transcribe$"
+weight = 1000
+upstream = "media"
+enable_reverse_proxy_headers = true
+remark = "Retained raw-audio speech transcription fallback"
+
+[locations.retained_attendance_uploads]
+path = "~^/api/v1/attendance/(uploads|attachments/[^/]+)$"
+weight = 1000
+upstream = "academic"
+enable_reverse_proxy_headers = true
+remark = "Retained attendance evidence upload/delete"
+
+[locations.retained_attendance_record_attachments]
+path = "~^/api/v1/attendance/records/[^/]+/attachments$"
+weight = 1000
+upstream = "academic"
+enable_reverse_proxy_headers = true
+remark = "Retained attendance record attachment metadata (binary transported over HTTP)"
+
+[locations.retained_student_imports]
+path = "~^/api/v1/student-imports/(template|export)$"
+weight = 1000
+upstream = "platform"
+enable_reverse_proxy_headers = true
+remark = "Retained student import template/export download"
+
+[locations.retained_school_export]
+path = "~^/api/v1/schools/[^/]+/export$"
+weight = 1000
+upstream = "academic"
+enable_reverse_proxy_headers = true
+remark = "Retained school dataset export download"
+
+# ── Media: uploads, video processing trigger, streaming/object proxy ────────
+[locations.retained_uploads]
+path = "~^(/uploads|/attendance/voice)(/|$)"
+weight = 1000
+upstream = "media"
+enable_reverse_proxy_headers = true
+remark = "Retained binary uploads (avatar/logo/chat/attendance/material) and attendance voice audio"
+
+[locations.retained_video_upload]
+path = "~^/videos(/[^/]+/retry)?/?$"
+weight = 1000
+upstream = "media"
+enable_reverse_proxy_headers = true
+remark = "Retained multipart video upload and processing retry trigger"
+
+[locations.retained_media_objects]
+path = "~^/media(/|$)"
+weight = 1000
+upstream = "media"
+enable_reverse_proxy_headers = true
+remark = "Retained public object proxy and HLS/video streaming"
+
+# ── Retained webhook ────────────────────────────────────────────────────────
+[locations.finance_midtrans]
+path = "/webhooks/midtrans"
+upstream = "finance"
+enable_reverse_proxy_headers = true
+remark = "Retained Midtrans payment webhook (raw body + signature verified by finance service)"

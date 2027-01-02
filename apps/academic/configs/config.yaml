@@ -1,0 +1,76 @@
+server:
+  http_addr: ":8105"
+  grpc_addr: ":9105"
+  timeout: 15s
+
+database:
+  # memory is dev/test only. Docker Compose and production use postgres.
+  store: memory
+  url: ""
+
+auth:
+  # Same shared HS256 secret as the platform/auth services.
+  jwt_secret: "dev-only-academic-jwt-secret-change-me"
+  jwt_issuer: "edulink"
+  jwt_audience: ""
+  jwt_leeway: 0s
+  # Normalized token introspection contract (POST /api/v1/auth/introspect).
+  # Empty disables introspection (legacy HS256 only).
+  introspection_url: ""
+  introspection_client_id: ""
+  introspection_client_secret: ""
+  introspection_timeout: 3s
+
+integration:
+  # Platform service owns users/students/settings. Empty URL disables calls
+  # (memory/dev mode) and features fall back to configured defaults.
+  platform_base_url: ""
+  platform_timeout: 3s
+  default_school_id: "00000000-0000-0000-0000-000000000001"
+  default_school_name: "Sekolah Demo"
+  timezone: "Asia/Jakarta"
+  subdomain: "demo"
+  public_base_url: "http://localhost:8105"
+  frontend_url: "http://localhost:4321"
+  # storage driver: memory | fs
+  storage_driver: "memory"
+  storage_dir: ""
+
+academic:
+  class_capacity_min: 1
+  class_capacity_max: 200
+  class_default_capacity: 32
+  weekly_hours_min: 1
+  weekly_hours_max: 40
+  weekly_hours_default: 2
+  passing_grade_min: 0
+  passing_grade_max: 100
+  timetable_day_min: 0
+  timetable_day_max: 6
+  teacher_weekly_jp_warning: 24
+  period_min_days: 60
+  period_max_days: 400
+  auto_years_min: 1
+  auto_years_max: 10
+  max_grades_per_batch: 500
+  default_passing_grade: 70
+  weight_daily: 0.4
+  weight_midterm: 0.3
+  weight_final: 0.3
+  completeness_min: 0.5
+  max_remedial_per_subject: 2
+  material_max_upload_mb: 25
+  video_segment_seconds: 6
+  attendance_checkin_enabled: false
+  attendance_push_checkin_enabled: false
+  attendance_qr_rotation_seconds: 20
+  attendance_qr_ttl_grace_buckets: 1
+  attendance_checkin_window_minutes: 30
+  attendance_checkin_before_minutes: 10
+  attendance_late_after_minutes: 10
+  attendance_geofence_enabled: true
+  attendance_geofence_radius_m: 100
+  attendance_geofence_required_for_checkin: true
+  attendance_geofence_max_accuracy_m: 100
+  attendance_allow_empty_submit: true
+  attendance_max_upload_mb: 5

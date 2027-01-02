@@ -1,0 +1,102 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Communication service compose: Rust + Rocket chat service and its MongoDB.
+# Includes the shared DopBase module for secret loading.
+services:
+  communication:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: edulink-communication:dev
+    container_name: edulink-communication
+    profiles: ["communication"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "8106:8106"
+    environment:
+      COMM_CONFIG_PATH: /app/configs/config.yaml
+      COMM_HTTP_ADDR: "0.0.0.0:8106"
+      COMM_MONGO_URI: "mongodb://comm:comm@communication-mongo:27017/edulink_communication?authSource=admin"
+      COMM_MONGO_DB: "edulink_communication"
+      COMM_JWT_SECRET: "${COMM_JWT_SECRET:-dev-only-communication-jwt-secret-change-me}"
+      COMM_JWT_ISSUER: "${COMM_JWT_ISSUER:-edulink}"
+      COMM_AUTH_INTROSPECTION_URL: "http://auth:8102/api/v1/auth/introspect"
+      COMM_AUTH_INTROSPECTION_CLIENT_ID: "${COMM_AUTH_INTROSPECTION_CLIENT_ID:-}"
+      COMM_AUTH_INTROSPECTION_CLIENT_SECRET: "${COMM_AUTH_INTROSPECTION_CLIENT_SECRET:-}"
+      COMM_AUTH_INTROSPECTION_TIMEOUT_SECS: "${COMM_AUTH_INTROSPECTION_TIMEOUT_SECS:-3}"
+      COMM_JWT_AUDIENCE: "${COMM_JWT_AUDIENCE:-}"
+      COMM_ASSET_GRPC_URL: "http://asset:9103"
+      COMM_ASSET_BASE_URL: "http://localhost:8103"
+      COMM_ASSET_TIMEOUT_SECS: "${COMM_ASSET_TIMEOUT_SECS:-5}"
+      COMM_MEILI_URL: "http://communication-meili:7700"
+      COMM_MEILI_KEY: "${COMM_MEILI_KEY:-dev-only-meili-master-key-change-me}"
+      COMM_MEILI_INDEX: "${COMM_MEILI_INDEX:-edulink_communication}"
+      COMM_MEILI_TIMEOUT_SECS: "${COMM_MEILI_TIMEOUT_SECS:-3}"
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: communication/development
+      DOPBASE_TOKEN: "${DOPBASE_COMMUNICATION_TOKEN:-${DOPBASE_AUTH_TOKEN:-}}"
+    depends_on:
+      communication-mongo:
+        condition: service_healthy
+      communication-meili:
+        condition: service_started
+      dopbase:
+        condition: service_healthy
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+  communication-mongo:
+    image: mongo:7
+    container_name: edulink-communication-mongo
+    profiles: ["communication"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: comm
+      MONGO_INITDB_ROOT_PASSWORD: comm
+    ports:
+      - "127.0.0.1:27019:27017"
+    volumes:
+      - communication-mongo:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' -u comm -p comm --authenticationDatabase admin | grep -q 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    mem_reservation: 128M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 512M }
+        reservations: { cpus: "0.05", memory: 128M }
+
+  communication-meili:
+    image: getmeili/meilisearch:v1.60.2
+    container_name: edulink-communication-meili
+    profiles: ["communication"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      MEILI_ENV: development
+      MEILI_MASTER_KEY: "${COMM_MEILI_KEY:-dev-only-meili-master-key-change-me}"
+      MEILI_NO_ANALYTICS: "true"
+    ports:
+      - "127.0.0.1:7700:7700"
+    volumes:
+      - communication-meili:/meili_data
+    mem_reservation: 128M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 512M }
+        reservations: { cpus: "0.05", memory: 128M }
+
+volumes:
+  communication-mongo:
+  communication-meili:

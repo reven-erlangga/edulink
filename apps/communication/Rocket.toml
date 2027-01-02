@@ -1,0 +1,7 @@
+# Rocket transport defaults for the Communication service.
+# Address/port are overridden from configs/config.yaml (and COMM_HTTP_ADDR env)
+# at startup. JSON request bodies are bounded by the configured chat policy.
+[default]
+# Keep the multipart file limit aligned with chat.max_attachment_bytes (5 MiB
+# default). Raise both Rocket.toml and COMM_MAX_ATTACHMENT_BYTES together.
+limits = { json = "2 MiB", file = "5 MiB" }

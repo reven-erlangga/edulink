@@ -7,7 +7,14 @@ any feature — the code is not the source of truth for behavior.
 
 | Working on | Read first |
 |---|---|
-| Any frontend code | `.opencode/skill/astro-frontend-rules/SKILL.md` |
+| Platform, tenancy, provisioning, or auth boundary | `.agents/rules/architecture.md` |
+| Creating/changing a service | `.agents/rules/coding-style.md` |
+| Infrastructure / Docker Compose | `.agents/rules/infra-guide.md` |
+| Any frontend code | `.agents/rules/frontend.md` + `.opencode/skill/astro-frontend-rules/SKILL.md` |
+| Creating a new app/service folder | `.agents/rules/app-guide.md` |
+| Tests / Test Pyramid | `.agents/rules/testing.md` |
+| Browser E2E journeys (POM, Blood Browser, ReportPortal) | `.agents/rules/e2e-pom.md` |
+| Test reporting / ReportPortal | `.agents/rules/reportportal-guide.md` |
 | Business rules, formulas | `plans/07-business-rules.md` |
 | Any hardcoded threshold? | `plans/17-dynamic-configuration.md` |
 | Permissions / who can see what | `plans/08-rbac-matrix.md` |
@@ -17,7 +24,26 @@ any feature — the code is not the source of truth for behavior.
 | Data model | `plans/04-data-model.md` |
 | Roadmap / what to build now | `plans/06-implementation-plan.md` |
 
----
+## Engineering guides (English)
+
+Detailed binding guides live in `.agents/` and are written in English:
+
+- [`.agents/README.md`](.agents/README.md) — index of all guides.
+- [`.agents/rules/architecture.md`](.agents/rules/architecture.md) — platform onboarding flow
+  (Portal registers foundation → subdomain + dedicated database), database-per-foundation
+  tenancy, future self-hosted/on-premise direction, and auth ownership boundaries.
+- [`.agents/rules/coding-style.md`](.agents/rules/coding-style.md) — Go Kratos best practices,
+  feature-driven service structure, APIs, config, errors, data ownership.
+- [`.agents/rules/infra-guide.md`](.agents/rules/infra-guide.md) — infra modules, profile
+  toggles, service-owned data stores, shared infra includes, secrets.
+- [`.agents/rules/frontend.md`](.agents/rules/frontend.md) — Astro/Svelte rules,
+  Atomic Design, states, accessibility, GraphQL/BFF, frontend testing.
+- [`.agents/rules/app-guide.md`](.agents/rules/app-guide.md) — required layout/files for new
+  deployables (`apps/<service>/`), compose, Dockerfile, DopBase, Definition of Done.
+- [`.agents/rules/testing.md`](.agents/rules/testing.md) — Test Pyramid structure
+  (unit → feature/service → E2E) and layer rules.
+- [`.agents/rules/reportportal-guide.md`](.agents/rules/reportportal-guide.md) — self-hosted
+  ReportPortal, `RP_*` env contract, runner integration, CI examples.
 
 ## Repo layout
 
@@ -28,25 +54,11 @@ portal/       **Laravel + Filament** — aplikasi platform super-admin, port 432
               → akses data tenant hanya lewat `/admin/graphql` (FastAPI)
 frontend/packages/ui/  Shared design system (workspace package @edulink/ui) — untuk `frontend/client/`
 backend/      FastAPI + Strawberry GraphQL (Fase 1 core selesai)
+apps/         Microservices (Go Kratos, Rust Rocket, etc.) — see `apps/README.md`
+.agents/       English engineering guides for services, infra, frontend, apps, testing, reporting
+infra/        Toggleable shared infrastructure Compose modules
 plans/        Dokumentasi produk & engineering — TIDAK di-commit (gitignore)
 ```
-
-⚠️ Skema database portal **tetap dibuat Alembic** — Laravel **tidak pernah**
-`php artisan migrate` di `edulink_platform` (migrations default dibuang).
-`portal/.env` → `DB_CONNECTION=pgsql`, `HASH_DRIVER=argon2id` (hash argon2id dari
-Python argon2-cffi diverifikasi fine oleh Laravel).
-
-Path alias di `frontend/client/`:
-`@/` → `src/` · `@lib/` → `src/lib/` · `@components/` → `src/components/`
-
-UI bersama datang dari package `@edulink/ui` dengan subpath per layer:
-`@edulink/ui/atoms/*` · `/molecules/*` · `/organisms/*` · `/layout/*` · `/charts/*`
-· `/templates/*` · `/icons` · `/styles`.
-
-Dua app **tidak pernah** import source satu sama lain (tidak ada `../client/` dari
-`portal/`). Yang mereka lawfully berbagi hanya `frontend/packages/ui/`.
-
----
 
 ## Stack
 
@@ -55,13 +67,11 @@ Dua app **tidak pernah** import source satu sama lain (tidak ada `../client/` da
 | Framework | Astro 7, `output: 'server'`, `@astrojs/node` standalone (client + portal) |
 | UI framework | **Svelte 5** (runes mode) — first and only choice |
 | Styling | Tailwind v4 via `@tailwindcss/vite`, tokens in `frontend/packages/ui/src/styles/index.css` |
-| API | FastAPI + Strawberry GraphQL |
+| API | apps/* microservices via Pingap gateway (backend monolith removed) |
 | Database | PostgreSQL with RLS for multi-tenancy |
 | Cache/Queue | Redis |
 | Monorepo | pnpm workspaces |
 | Language | TypeScript (strict), Indonesian for all UI copy |
-
----
 
 ## Non-negotiable rules
 
@@ -103,7 +113,32 @@ Dua app **tidak pernah** import source satu sama lain (tidak ada `../client/` da
 13. Authorization is enforced in the API (RLS + permissions), never in the frontend.
 14. No PII in logs, in analytics events, or in error messages.
 
----
+### Language & collaboration
+15. **English for engineering communication.** Assistant responses, code,
+    identifiers, comments, test names, branch names, commit messages, PR
+    titles/bodies, and technical documentation are written in English.
+    Indonesian is reserved for user-facing UI copy and i18n strings (rule 8).
+16. **Conventional commits.** Commit and PR titles use
+    `<type>(<scope>): <summary>` in English, e.g.
+    `feat(attendance): schedule-based attendance workflow`.
+17. **PR format.** Every PR body is in English and follows this structure:
+
+    ```markdown
+    ## Summary
+    - What changed and why.
+
+    ## Changes
+    - Key changes grouped by area.
+
+    ## Verification
+    - Commands/tests run and their results.
+
+    ## Notes
+    - Risks, migrations, follow-ups (optional).
+    ```
+
+    Keep the PR title/body updated when follow-up commits change scope, and
+    always use the base branch explicitly requested by the user.
 
 ## Commands
 
@@ -113,15 +148,13 @@ pnpm dev:portal                                 # portal → http://localhost:43
 pnpm check                                      # astro check for both (must be 0 errors)
 pnpm --filter @edulink/ui check                 # svelte-check design system (must be 0 errors)
 pnpm build                                      # build both apps — MUST pass
-pnpm format                                     # prettier
+pnpm format                                     # format prettier
 ```
 
 Per app: `pnpm --filter @edulink/client dev` · `pnpm --filter @edulink/portal dev`
 
 `pnpm build` is not optional — it is the only gate that catches rule 6b (Astro
 directives) and module-resolution problems. Run all three before claiming done.
-
----
 
 ## Agents & skills
 
@@ -133,27 +166,13 @@ directives) and module-resolution problems. Run all three before claiming done.
 
 ---
 
-## Current state
+Current state
 
 - Monorepo (pnpm workspaces) scaffolded with Astro 7 + Svelte 5 + Tailwind 4.
-- `frontend/packages/ui/` — shared design system, green on `svelte-check` (0/0):
-  - atoms (10): `Avatar`, `Badge`, `Button`, `Divider`, `Dot`, `IconButton`,
-    `Progress`, `Spinner`, `Toggle`
-  - molecules (15): `TextField`, `SearchField`, `SelectMenu`, `TabBar`, `Card`,
-    `CardHeader`, `StatCard`, `AlertBanner`, `ListRow`, `ProgressRow`, `ActionTile`,
-    `NavItem`, `NavGroup`, `ScrollArea` (OverlayScrollbars, SSR-aman)
-  - layout (5): `Stack`, `Grid`, `Split`, `Box`, `Container`
-  - charts (4): `BarChart`, `DonutChart`, `LineChart`, `Sparkline` — via library
-    ECharts (SVG renderer, import modular dari `echarts/core`); warna selalu
-    dari token via `resolveToken()` di `charts/echarts.ts` (bukan hex)
-  - icons: own path registry + `<Icon>`; no icon library
-  - organisms (12): `Sidebar` (gelap→putih per referensi; minimize/maximize mandiri +
-    persist localStorage; scroll via OverlayScrollbars; grup nav animasi grid-rows),
-    `Topbar`, `MobileNav`, `PageHeader`, `DashboardGrid`,
-    `WelcomeCard`, `ChartCard`, `ListCard`, `TodoCard`, `SummaryTiles`, `QuickLinks`,
-    `MiniCalendar`, `AttendanceGrid`, `DataTable`, `GradeGrid`
-  - templates (3): `TenantShell`, `PortalShell`, `DashboardShell` (`.astro`)
-  - `styles/index.css` — `@theme` tokens + tenant branding vars
+- `.agents/` — shared design system, green on `svelte-check` (0/0):
+  - rules (3): `coding-style.md`, `frontend.md`, `testing.md`
+  - skills (1): `astro-frontend-rules/SKILL.md`
+  - agents: placeholder for sub-agent definitions
 - `frontend/client/` — SSR config, tenant middleware, `src/lib/nav.ts` (role → menu, serializable),
   and a **UI slice** dashboard admin di `src/pages/index.astro` memakai data mock
   `src/lib/mock/dashboard.ts`. Mock akan dihapus saat backend siap.
@@ -167,7 +186,7 @@ directives) and module-resolution problems. Run all three before claiming done.
   (`services/config.py` + 20 key registry + plans seed), seed demo, 28 test unit hijau +
   3 isolasi RLS level-DB. DEV memakai layanan **EnvKit** (postgres :5432 · redis :6379
   · mailpit :8025; tanpa docker images — compose file kept untuk dockerization).
-  Jalankan: `make up && make db-test && make test && make dev` (:8100).
+  Jalankan: `make docker-up` (backend monolith removed; services from `apps/`).
   Next per `plans/06` Fase 1 lanjutan: wizard onboarding, admin schema CRUD,
   activation codes siswa/ortu, `own_subject` narrowing.
 - **Fase 1 core jadi (2026-10-30).** JWT auth — access 15m HS256 (sub+org),

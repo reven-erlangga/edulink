@@ -20,6 +20,3 @@ plans
 .logs
 .pytest_cache
 .ruff_cache
-backend/edulink_backend.egg-info
-backend/.pytest_cache
-backend/.ruff_cache

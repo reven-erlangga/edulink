@@ -1,0 +1,69 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  messaging:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: edulink-messaging:dev
+    container_name: edulink-messaging
+    profiles: ["messaging"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "8107:8107"
+    environment:
+      MESSAGING_CONFIG_PATH: /app/configs/config.yaml
+      MESSAGING_HTTP_ADDR: ":8107"
+      MESSAGING_DB_STORE: "postgres"
+      MESSAGING_DATABASE_URL: "postgres://messaging:messaging@messaging-postgres:5432/edulink_messaging?sslmode=disable"
+      MESSAGING_JWT_SECRET: "${MESSAGING_JWT_SECRET:-dev-only-messaging-jwt-secret-change-me}"
+      MESSAGING_JWT_ISSUER: "${MESSAGING_JWT_ISSUER:-edulink}"
+      MESSAGING_AUTH_INTROSPECTION_URL: "${MESSAGING_AUTH_INTROSPECTION_URL:-http://auth:8102/api/v1/auth/introspect}"
+      MESSAGING_AUTH_INTROSPECTION_TIMEOUT: "${MESSAGING_AUTH_INTROSPECTION_TIMEOUT:-3s}"
+      DOPBASE_SERVER: http://dopbase.local:8840
+      DOPBASE_ENV: messaging/development
+      DOPBASE_TOKEN: "${DOPBASE_MESSAGING_TOKEN:-${DOPBASE_AUTH_TOKEN:-}}"
+    depends_on:
+      messaging-postgres:
+        condition: service_healthy
+      dopbase:
+        condition: service_healthy
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+  messaging-postgres:
+    image: postgres:16-alpine
+    container_name: edulink-messaging-postgres
+    profiles: ["messaging"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: messaging
+      POSTGRES_PASSWORD: messaging
+      POSTGRES_DB: edulink_messaging
+    ports:
+      - "127.0.0.1:5440:5432"
+    volumes:
+      - messaging-pgdata:/var/lib/postgresql/data
+      - ./migrations/0001_init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U messaging -d edulink_messaging"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 96M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 256M }
+        reservations: { cpus: "0.05", memory: 96M }
+
+volumes:
+  messaging-pgdata:

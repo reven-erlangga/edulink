@@ -1,0 +1,91 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  tolgee-postgres:
+    image: postgres:19.0-alpine
+    container_name: edulink-tolgee-postgres
+    profiles: ["translation"]
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: tolgee
+      POSTGRES_PASSWORD: tolgee
+      POSTGRES_DB: tolgee
+    volumes:
+      - tolgee-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tolgee -d tolgee"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 64M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 256M }
+        reservations: { cpus: "0.05", memory: 64M }
+
+  tolgee:
+    image: tolgee/tolgee:v3.263.1
+    container_name: edulink-tolgee
+    profiles: ["translation"]
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "8085:8080"
+    environment:
+      TOLGEE_POSTGRES_AUTOSTART_ENABLED: "false"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://tolgee-postgres:5432/tolgee
+      SPRING_DATASOURCE_USERNAME: tolgee
+      SPRING_DATASOURCE_PASSWORD: tolgee
+      TOLGEE_AUTHENTICATION_ENABLED: "true"
+      TOLGEE_AUTHENTICATION_INITIAL_USERNAME: admin
+      TOLGEE_AUTHENTICATION_INITIAL_PASSWORD: admin
+      TOLGEE_AUTHENTICATION_JWT_SECRET: "${TOLGEE_JWT_SECRET:-dev-only-change-me-tolgee-jwt-secret}"
+      TOLGEE_FRONT_END_URL: http://localhost:8085
+      TOLGEE_TELEMETRY_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: "-Xmx512m -XX:+UseSerialGC"
+    volumes:
+      - tolgee-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/ || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      tolgee-postgres:
+        condition: service_healthy
+    mem_reservation: 512M
+    deploy:
+      resources:
+        limits:       { cpus: "1.00", memory: 1536M }
+        reservations: { cpus: "0.25", memory: 512M }
+
+  # Seed project edulink-teacher (key + terjemahan id/en) otomatis setelah Tolgee siap.
+  tolgee-init:
+    image: python:3.12-alpine
+    container_name: edulink-tolgee-init
+    profiles: ["translation"]
+    restart: "no"
+    network_mode: "service:tolgee"
+    environment:
+      TOLGEE_URL: http://localhost:8080
+      TOLGEE_ADMIN_USER: admin
+      TOLGEE_ADMIN_PASS: admin
+      TOLGEE_PROJECT_NAME: edulink-teacher
+    volumes:
+      - ../../frontend/app/teacher/src/i18n:/i18n/teacher:ro
+      - ../../frontend/app/education/src/i18n:/i18n/education:ro
+      - ../../frontend/client/src/i18n:/i18n/admin:ro
+      - ../../frontend/packages/ui/src/i18n:/i18n/ui:ro
+    command: ["python", "/seed_tolgee.py"]
+    depends_on:
+      tolgee:
+        condition: service_healthy
+
+volumes:
+  tolgee-data:
+  tolgee-pgdata:

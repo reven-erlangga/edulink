@@ -1,0 +1,5 @@
+# Rocket transport defaults for the Asset service.
+# Address/port are overridden from configs/config.yaml (and ASSET_HTTP_ADDR env)
+# at startup. The multipart limit matches ASSET_MAX_UPLOAD_MB (512 MiB default).
+[default]
+limits = { file = "512 MiB" }

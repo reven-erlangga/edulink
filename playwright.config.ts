@@ -1,13 +1,29 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, type ReporterDescription } from '@playwright/test';
 import { URLS } from './tests/support/env';
+import { playwrightReportPortalReporter } from './tests/support/reportportal';
 
 /**
  * Playwright Test configuration for the whole `/tests` tree:
- * - `backend-api`: GraphQL API contract/workflow tests (no browser needed)
  * - `app-e2e`: browser tests for admin, teacher, and education apps (POM)
  *
  * Reports: playwright-smart-reporter (single file, opens over file://) plus list.
+ * When RP_API_KEY is set, adds @reportportal/agent-js-playwright.
  */
+const reporters: ReporterDescription[] = [
+  ['list'],
+  [
+    'playwright-smart-reporter',
+    {
+      outputFile: '.e2e/smart-report.html',
+      historyFile: '.e2e/test-history.json',
+      maxHistoryRuns: 20,
+      relativeToCwd: true,
+    },
+  ],
+];
+const reportPortal = playwrightReportPortalReporter('e2e', 'frontend');
+if (reportPortal) reporters.push(reportPortal);
+
 export default defineConfig({
   testDir: './tests',
   outputDir: './.e2e/results',
@@ -17,18 +33,7 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   timeout: 90_000,
   expect: { timeout: 15_000 },
-  reporter: [
-    ['list'],
-    [
-      'playwright-smart-reporter',
-      {
-        outputFile: '.e2e/smart-report.html',
-        historyFile: '.e2e/test-history.json',
-        maxHistoryRuns: 20,
-        relativeToCwd: true,
-      },
-    ],
-  ],
+  reporter: reporters,
   use: {
     baseURL: URLS.client,
     trace: 'retain-on-failure',
@@ -37,11 +42,6 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
   },
   projects: [
-    {
-      name: 'backend-api',
-      testDir: './tests/backend',
-      testMatch: '**/*.spec.ts',
-    },
     {
       name: 'app-e2e',
       testDir: './tests/app',

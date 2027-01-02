@@ -1,200 +1,231 @@
-# Infra EduLink — Info & Inventaris Konfigurasi
+# EduLink Infrastructure
 
-Folder ini adalah **indeks informasi infrastruktur**. Pada tahap ini file konfigurasi
-yang benar-benar dibaca compose/script **belum dipindahkan** dari lokasinya sekarang;
-folder ini menunjuk ke lokasi aktifnya agar tidak ada referensi yang putus. Pemindahan
-fisik file infra (bila disetujui) dilakukan sebagai pekerjaan terpisah dengan gate
-compose/build yang sama seperti pemindahan folder frontend (selesai 2026-12-20).
+This directory holds reusable infrastructure Compose modules. Each folder owns
+its service definitions, volumes, ports, and health checks.
 
-## 1. Peta konfigurasi aktif
-
-| Area | File aktif saat ini | Fungsi |
-|---|---|---|
-| Orkestrasi lokal | `docker-compose.yml` | Semua service dev: Postgres, Redis, RabbitMQ, Meilisearch, Temporal, backend, client, portal, Tolgee, DopBase, OpenObserve, OTel Collector, Hydra |
-| Database bootstrap | `db/init/01-create-databases.sql`, `02-create-roles.sql`, `03-tolgee.sql` | Inisialisasi database dan role saat container Postgres pertama kali dibuat |
-| Database bootstrap/RLS | `db/bootstrap/rls.sql`, `db/bootstrap/rls_smoke.sql` | Helper policy RLS dan smoke check manual |
-| Observability collector | `observability/otel-collector.yml` | Receiver/processor/exporter OTel; saat ini pipeline metrics untuk Postgres/Redis/RabbitMQ/Tolgee/Temporal dan log DBM PostgreSQL ke OpenObserve |
-| Observability provisioning | `observability/provision-openobserve.py` | Membuat folder dan menerapkan dashboard OpenObserve secara idempotent |
-| Dashboard OpenObserve | `observability/dashboards/app/*.json` | Dashboard backend/frontend/portal |
-| Dashboard OpenObserve | `observability/dashboards/database/*.json` | Dashboard PostgreSQL/Redis |
-| Dashboard OpenObserve | `observability/dashboards/infra/*.json` | Dashboard RabbitMQ/Temporal/Tolgee |
-| Backend image | `backend/Dockerfile`, `backend/docker-entrypoint.sh` | Build dan startup API FastAPI |
-| Client image | `frontend/client/Dockerfile` | Build Astro SSR client; setelah plan 34 lokasinya menjadi `frontend/client/Dockerfile` dengan context repository root |
-| Portal image | `portal/Dockerfile` | Build aplikasi Laravel/Filament platform admin |
-| CI | `.github/workflows/ci.yml` | Test backend dan check/build frontend; path ini wajib tetap di root karena dibaca GitHub |
-| Laporan infra | `scripts/infra_report.py` | Ringkasan/report kebutuhan secret dan service untuk menjalankan stack |
-| Target Makefile | `Makefile` | `up`, `db-init`, `migrate*`, `seed*`, `test`, `db-test`, `dev`, `build*`, `report*`, `docker-up/down`, `seed-tolgee` |
-| Env template | `.env.example`, `frontend/client/.env.example`, `frontend/app/teacher/.env.example`, `frontend/app/education/.env.example`, `portal/.env.example` | Referensi variabel environment; file `.env` asli tidak di-commit |
-| Secret runtime | DopBase environment `edulink-backend/development`, `edulink-client/development`, `edulink-portal/development` | Secret compose dibaca lewat runner token DopBase; token runner berada di `.env` root yang tidak ter-track |
-
-## 2. Service pada `docker-compose.yml`
-
-### Data dan messaging
-
-| Service | Peran | Volume |
-|---|---|---|
-| `postgres` | PostgreSQL utama (`edulink_tenant`, `edulink_platform`, DB tenant lain) | `pgdata` |
-| `temporal-postgres` | Database Temporal | `temporalpgdata` |
-| `redis` | Cache, antrean ringan, pub/sub chat, rate-limit target shared store | `redisdata` |
-| `rabbitmq` | Messaging/broker, saat ini tersedia untuk pengembangan | `rabbitdata` |
-| `meilisearch` | Search engine yang disiapkan untuk pengembangan lanjutan | `meilidata` |
-
-### Aplikasi
-
-| Service | Peran | Port host dev |
-|---|---|---:|
-| `backend` | FastAPI GraphQL + HTTP edge endpoint | `8101` |
-| `client` | Astro SSR aplikasi sekolah/admin | `4323` pada compose dev host saat ini; port aplikasi tetap `4321` di dalam image/config |
-| `portal` | Laravel/Filament control plane platform | `4322` |
-
-### Platform pendukung
-
-| Service | Peran |
-|---|---|
-| `hydra-db`, `hydra` | Ory Hydra SSO; Admin API hanya jaringan internal |
-| `dopbase` | Secret manager development; hanya loopback/internal, tidak untuk dipublikasikan |
-| `tolgee` + `tolgee-init` | i18n; init membaca kamus dari `frontend/app/teacher/src/i18n` dan `frontend/app/education/src/i18n` (setelah plan 34: `frontend/app/teacher/src/i18n` dan `frontend/app/education/src/i18n`) |
-| `temporal`, `temporal-ui`, `temporal-worker` | Workflow/provisioning yang disiapkan pada compose |
-
-### Observability (profile `observability`)
-
-| Service | Peran |
-|---|---|
-| `openobserve` | Backend log/metric/trace; volume `openobserve-data` |
-| `openobserve-init` | Menerapkan folder dan dashboard dari `observability/dashboards/` |
-| `otel-collector` | Gateway pipeline metrics/logs; header Authorization saat ini masih literal dev di `observability/otel-collector.yml` dan wajib dipindah ke secret manager pada baseline security plan 33 |
-
-Pipeline log aplikasi yang ditargetkan plan 33 §8.5:
+The root `docker-compose.yml` includes the shared infrastructure modules once
+and then all deployable service composes:
 
 ```text
-backend structlog JSON → OTel LoggerProvider → OTLP → otel-collector → OpenObserve
-portal/worker stdout JSON → otel-collector → OpenObserve
-infrastruktur (Postgres/Redis/dll.) → collector receiver → OpenObserve
+docker-compose.yml
+├── infra/{dopbase,hydra,plunk,reportportal,temporal,openobserve,otel-collector,tolgee}/docker-compose.yml
+├── infra/pingap/docker-compose.yml      # Pingap API gateway (profile gateway)
+├── portal/docker-compose.yml            # portal + portal-postgres + portal-redis
+├── frontend/client/docker-compose.yml   # client admin app
+└── apps/*/docker-compose.yml            # microservices + their own data stores
 ```
 
-## 3. Target pengelompokan bila file infra dipindah
+Each service compose owns its own data stores. Shared infrastructure is
+centralized in the root include so loading all services does not duplicate
+shared service definitions or validated list fields.
 
-Saat ini folder ini hanya indeks; tidak ada config aktif yang dipindah pada tahap dokumentasi ini. Bila pemindahan fisik disetujui, target yang disarankan:
+## Layout
 
 ```text
 infra/
-├── README.md                  # file ini
-├── compose/
-│   └── docker-compose.yml     # HANYA bila context dan semua path di dalamnya diperbarui sekaligus
-├── observability/
-│   ├── otel-collector.yml
-│   ├── provision-openobserve.py
-│   └── dashboards/
-├── database/
-│   ├── init/
-│   └── bootstrap/
-└── scripts/
-    └── infra_report.py
+├── README.md
+├── dopbase/docker-compose.yml           # Development secret manager (core)
+├── openobserve/docker-compose.yml       # Logs/metrics/traces UI + dashboard init
+├── otel-collector/docker-compose.yml    # OpenTelemetry pipeline
+├── hydra/docker-compose.yml             # Ory Hydra SSO + Hydra DB
+├── temporal/docker-compose.yml          # Temporal server, UI, worker, Temporal DB
+├── tolgee/docker-compose.yml            # Translation management + Tolgee DB + seed init
+├── reportportal/docker-compose.yml      # Self-hosted ReportPortal test reporting
+└── pingap/
+    ├── docker-compose.yml               # Pingap API gateway (profile gateway)
+    └── conf/                            # Pingap TOML config: basic, servers, locations, upstreams
+
+backend/docker-compose.yml               # Backend app + backend-postgres + backend-redis
+portal/docker-compose.yml                # Portal app + portal-postgres + portal-redis
+frontend/client/docker-compose.yml       # Client admin app
+apps/auth/docker-compose.yml             # Go Kratos auth service (profile sso)
+apps/asset/docker-compose.yml            # Asset service (Rust + Rocket) + DopBase
 ```
 
-Catatan pemindahan:
+## Shared Modules
 
-- `.github/workflows/` harus tetap di repository root; GitHub tidak membaca workflow dari `infra/`.
-- `Dockerfile` tiap aplikasi sebaiknya tetap berdampingan dengan context aplikasinya (`backend/`, `frontend/client/` setelah plan 34, `portal/`) kecuali build context dan semua `COPY` path diperbarui dalam satu perubahan yang terverifikasi Docker build.
-- Memindahkan `docker-compose.yml` mengubah arti path relatif untuk volume/bind mount dan build context; perubahan ini tidak boleh dilakukan tanpa membaca ulang compose dari lokasi baru dan menjalankan build service terkait.
+Shared infrastructure modules (`dopbase`, `hydra`, `plunk`, `reportportal`,
+`temporal`, `openobserve`, `otel-collector`, `tolgee`) are included once from the
+root `docker-compose.yml`. Service compose files no longer include them
+individually, so run service stacks through the root compose with the relevant
+profiles (for example `COMPOSE_PROFILES=sso,email docker compose up -d auth`).
 
-## 4. File generated / tidak berguna untuk di-commit
+## Dynamic Toggles (Profiles)
 
-Kategori berikut sudah tertutup pola `.gitignore` yang ada dan aman dihasilkan ulang oleh tooling. Ukuran adalah potret working tree saat inventaris dibuat.
+Optional infrastructure is disabled by default and enabled through Docker Compose
+profiles. Set `COMPOSE_PROFILES` in `.env` or pass `--profile` on the command line.
 
-| Path | Ukuran teramati | Status | Keputusan |
-|---|---:|---|---|
-| `node_modules/` di root dan tiap app/package | root saja 619M | Sudah di-ignore (`node_modules/`) | Jangan commit; hasilkan ulang dengan `pnpm install` |
-| `.venv/` | 537M | Sudah di-ignore | Jangan commit; hasilkan ulang dari `backend/pyproject.toml` |
-| `portal/vendor/` | Bagian dari `portal/` 338M | Sudah di-ignore (`portal/vendor/`) | Jangan commit; hasilkan ulang dengan Composer |
-| `portal/node_modules/` | Ada lokal | Sudah di-ignore (`node_modules/`) | Jangan commit |
-| `frontend/client/dist/`, `frontend/app/teacher/dist/`, `frontend/app/education/dist/` | 3,7M / 2,3M / 2,3M | Sudah di-ignore (`dist/`) | Hasil build; hapus bebas |
-| `portal-astro-legacy/` | — | Dihapus 2026-12-20 | Arsip shell lama (deprecated) dihapus setelah dipastikan tidak ada referensi build aktif; riwayat tetap di git. |
-| `frontend/client/.astro/` | 160K | Sudah di-ignore (`.astro/`) | Cache Astro; hapus bebas |
-| `**/__pycache__/`, `*.pyc`, termasuk `observability/__pycache__/` dan `scripts/__pycache__/` | Kecil | Sudah di-ignore | Hapus bebas |
-| `.pytest_cache/`, `backend/.pytest_cache/`, `backend/.ruff_cache/` | 28K / 28K / 24K | Sudah di-ignore | Cache tool; hapus bebas |
-| `backend/edulink_backend.egg-info/` | 20K | Sudah di-ignore (`*.egg-info/`) | Artefak instalasi editable; hapus bebas |
-| `.DS_Store` di root | 8K | Sudah di-ignore | File OS; hapus bebas |
-| `.logs/*.log` | 8K | Sudah di-ignore (`.logs/`) | Log lokal; hapus bebas |
-| `.e2e/report.json`, `.e2e/results/` | Total `.e2e` 40K | Sudah di-ignore secara spesifik | Output test; hapus bebas |
-| `.opencode/node_modules/` | 61M di dalam `.opencode/` | Sudah di-ignore (`node_modules/`) | Cache tool lokal; hasilkan ulang |
-
-## 5. Kandidat tambahan untuk `.gitignore`
-
-Belum diterapkan pada tahap dokumentasi ini; direkomendasikan sebelum cleanup working tree:
-
-```gitignore
-# Runtime upload lokal backend (file user sekarang menuju object storage;
-# salinan lokal di folder ini bukan bagian dari source)
-backend/uploads/
-!backend/uploads/.gitkeep
-
-# Semua output e2e yang dihasilkan tool, bukan konfigurasinya di root
-.e2e/results/
-.e2e/cache/
-.e2e/sessions/
-.e2e/videos/
-.e2e/logs/
-
-# Log lokal lain dan dump database lokal
-*.log
-*.sql
-*.dump
-*.backup
-
-# Environment lokal selain template yang memang di-commit
-.env.*
-!.env.example
-
-# Coverage yang akan dihasilkan gate testing plan 33
-.coverage
-htmlcov/
-coverage/
-```
-
-Catatan:
-
-- `*.sql` perlu tinjauan karena `db/init/*.sql` dan `db/bootstrap/*.sql` adalah source infra yang memang harus ter-track. Pola global `*.sql` hanya boleh dipakai dengan whitelist pengecualian eksplisit atau dibatasi ke folder dump lokal.
-- `.env.*` harus tetap mengizinkan semua `.env.example` di subfolder (pola `!.env.example` pada Git saat ini hanya untuk file bernama persis itu di level yang relevan; verifikasi dengan `git check-ignore -v` sebelum mengadopsi).
-- `backend/uploads/` saat ini berisi 3 file avatar lokal (68 byte) dan belum ter-track maupun belum ter-ignore. Ini kandidat ignore terkuat dari inventaris ini.
-
-## 6. Kandidat obsolete / perlu keputusan manual
-
-Item berikut **tidak langsung dihapus** hanya karena terlihat lama. Setiap item perlu pemilik/keputusan terpisah.
-
-| Path / kelompok | Bukti | Rekomendasi |
+| Profile | Services enabled | Purpose |
 |---|---|---|
-| `frontend/client/src/lib/mock/*` | Ter-track dan masih diimpor komponen/halaman (mis. `academic-lms`, `peoples`) | **Bukan file tak berguna.** Jangan hapus. Perlakukan sebagai utang data demo/mock yang menyusut bertahap per halaman yang sudah memakai API nyata |
-| Konstanta `MOCK_USER` di banyak halaman client | Nilai shell placeholder, bukan data file | Utang kualitas UI per halaman; perbaiki saat halaman terkait disentuh, bukan cleanup file massal |
-| `.agents/`, `.claude/`, `.cursor/`, `.mcp.json` | Direktori/file tool lokal yang belum ter-track | Tentukan satu lokasi kanonis konfigurasi agent/tool yang di-commit (saat ini `.opencode/`), lalu putuskan apakah sisanya di-ignore sebagai konfigurasi mesin lokal atau dihapus dari working tree |
-| `.opencode/node_modules/`, `.opencode/package-lock.json` | Cache/lock tool lokal di dalam folder tool | `node_modules` aman diabaikan. Lockfile tool hanya disimpan bila memang bagian dari konfigurasi tim yang disengaja |
-| `db/bootstrap/rls_smoke.sql` | Script smoke manual untuk RLS | Tetap sampai ada pengganti test otomatis; jangan diklasifikasikan usang hanya karena bukan kode aplikasi |
-| `docs/tenant-login-flow.md`, `docs/presensi-suara-guru.md` | Dokumentasi operasional yang masih dirujuk plan | Tetap. `docs/` bukan artefak generated |
+| *(none)* | `backend`, `backend-postgres`, `backend-redis`, `portal`, `portal-postgres`, `portal-redis`, `client`, `dopbase` | Core local development stack |
+| `observability` | `openobserve`, `openobserve-init`, `otel-collector` | Logs, metrics, traces |
+| `sso` | `hydra-db`, `hydra-migrate`, `hydra`, `auth`, `auth-postgres` | Ory Hydra SSO + auth service |
+| `gateway` | `pingap` | API gateway (REST, GraphQL, WebSocket) in `infra/pingap/` |
+| `workflow` | `temporal-postgres`, `temporal`, `temporal-ui`, `temporal-worker` | Temporal workflows for portal provisioning |
+| `translation` | `tolgee-postgres`, `tolgee`, `tolgee-init` | Translation management tooling |
+| `reporting` | `rp-gateway`, `rp-postgres`, `rp-rabbitmq`, `rp-migrations`, `rp-index`, `rp-ui`, `rp-api`, `rp-uat`, `rp-jobs` | Self-hosted ReportPortal test reporting |
+| `email` | `plunk-postgres`, `plunk-redis`, `plunk-ses-mock`, `plunk-mailpit`, `plunk`, `plunk-seed` | Self-hosted Plunk transactional email + local SES mock + Mailpit |
 
-## 6B. Catatan implementasi berjalan
-
-- Backend: `configure_logging()` terpusat di `backend/app/shared/logging.py` (JSON, masking PII, context request/trace/tenant/school) dan dipasang dari `backend/app/main.py` bersama middleware request-id/security-header/body-limit. Telemetry backend mengaktifkan traces + metrics + logs (`LoggerProvider`, endpoint env `EDULINK_OTEL_LOGS_ENDPOINT`) bila `EDULINK_OTEL_ENABLED=true`; exporter terverifikasi lokal dengan fake OTLP receiver (`POST /v1/logs`, flush sukses). Bila exporter/collector mati, aplikasi tetap menulis JSON ke stdout.
-- Collector: pipeline `logs/app` menerima OTLP dari aplikasi dan mengekspor ke OpenObserve; pipeline metrics/log DBM yang lama tetap dipertahankan.
-- Database: migration tenant `0027_db_index_cleanup` sudah diterapkan ke `edulink_tenant` lokal — total index 168 → 165 pada migration `0027_db_index_cleanup`, lalu 165 → 160 pada migration `0028_drop_prefix_indexes` (4 index hot-path baru, total 12 index redundan dibuang, 4 constraint/index di-rename ke pola standar, 0 index invalid); migration `0029_column_renames` me-rename 10 kolom generik (config_registry.key/group, config_overrides.key/value, exam_events.metadata, staff_tasks.metadata, organization_settings.settings, material_attachments.key, users/students.extra). Fan-out terbukti 2026-12-20: pooled + template di 0029 (`migrate_all_tenants.py --check` OK), dedicated-DB clone 0028→0029 via `migrate_tenant_db.py` OK (up+down terverifikasi di scratch clone).. Inventory read-only tersedia di `backend/scripts/db_inventory.py` (duplikat exact saat ini 0; kandidat prefix-redundan dan FK tanpa leading index tetap dilaporkan untuk tindak lanjut berbasis `EXPLAIN`, bukan auto-hapus).
-- Fan-out migration ke template/dedicated tenant DB belum dijalankan di mesin ini karena database template tidak ada secara lokal; gunakan `backend/scripts/migrate_all_tenants.py` pada environment yang lengkap.
-
-## 7. Yang sengaja tidak di-commit tetapi bukan sampah
-
-| Path | Alasan tetap tidak di-commit |
-|---|---|
-| `plans/` kecuali `plans/README.md` | Keputusan pemilik: dokumen internal di-gitignore; folder ini tetap berguna sebagai sumber kerja lokal |
-| `.env` di root dan sub-aplikasi | Secret lokal; hanya `.env.example` yang menjadi template |
-| `docker-compose.yml` secret literal lama | Nilai dev di compose harus bermigrasi ke secret manager sesuai plan 33; file compose-nya sendiri tetap source yang harus ter-track |
-
-## 8. Perintah verifikasi inventaris
+Examples:
 
 ```bash
-# Folder/file ter-ignore yang sedang ada di working tree
-git status --ignored --short
+# Core stack only
+docker compose up -d
 
-# Ukuran kandidat artefak
-du -sh node_modules .venv portal/vendor frontend/client/dist frontend/app/teacher/dist frontend/app/education/dist
+# Enable selected toggles from the shell
+COMPOSE_PROFILES=observability,sso docker compose up -d
 
-# Pastikan sebuah path memang ter-ignore dan oleh pola mana
-git check-ignore -v <path>
+# Enable all optional infrastructure
+COMPOSE_PROFILES=observability,sso,gateway,workflow,translation,reporting,email docker compose up -d
+
+# Or persist toggles in .env (see .env.example)
+# COMPOSE_PROFILES=observability,sso
+# COMPOSE_PROFILES=sso,email  # auth + Plunk email delivery stack
+
+# Using Makefile
+make docker-up PROFILES=observability,sso
+```
+
+## Services
+
+| Folder | Services | Host port(s) | Profile | Notes |
+|---|---|---:|---|---|
+| `dopbase` | `dopbase` | `127.0.0.1:8840` | core | Development secret manager; network alias `dopbase.local` |
+| `openobserve` | `openobserve`, `openobserve-init` | `5080` | `observability` | Init applies dashboards from `observability/dashboards/` |
+| `otel-collector` | `otel-collector` | internal | `observability` | Config from `observability/otel-collector.yml` |
+| `hydra` | `hydra-db`, `hydra-migrate`, `hydra` | `4444`, `127.0.0.1:4445` | `sso` | Admin API stays loopback/internal only |
+| `temporal` | `temporal-postgres`, `temporal`, `temporal-ui`, `temporal-worker` | `7233`, `8083` | `workflow` | Worker uses `portal/Dockerfile` and the portal database |
+| `tolgee` | `tolgee-postgres`, `tolgee`, `tolgee-init` | `8085` | `translation` | Own PostgreSQL instance; init seeds dictionaries from frontend apps |
+| `reportportal` | `rp-gateway`, `rp-postgres`, `rp-rabbitmq`, `rp-migrations`, `rp-index`, `rp-ui`, `rp-api`, `rp-uat`, `rp-jobs` | `8090`, `127.0.0.1:8091` | `reporting` | Self-hosted ReportPortal core (analyzer/OpenSearch omitted); default login `default/1q2w3e` |
+| `plunk` | `plunk-postgres`, `plunk-redis`, `plunk-ses-mock`, `plunk-mailpit`, `plunk`, `plunk-seed` | `8092`, `127.0.0.1:8026` | `email` | Self-hosted Plunk 0.21.0 + SES mock + Mailpit; seeded admin `admin@edulink.local` / `edulink-plunk-dev`; see `infra/plunk/README.md` |
+| `pingap` | `pingap` | `3002`, `127.0.0.1:3018` | `gateway` | Pingap 0.19.0 API gateway; admin UI/API loopback-only; config mounted from `infra/pingap/conf/` |
+
+### Pingap API gateway
+
+`infra/pingap` is the single public entrypoint for the backend and all
+`apps/*` microservices. Configuration lives in plain TOML data files:
+
+| File | Purpose |
+|---|---|
+| `conf/basic.toml` | Process name, log level, worker threads |
+| `conf/servers.toml` | Public listener `0.0.0.0:3002` and its location list |
+| `conf/upstreams.toml` | Docker service upstreams + HTTP `/healthz` checks |
+| `conf/locations.toml` | REST, GraphQL, SSE and WebSocket routing table, rewrites and overlap precedence |
+
+Routing highlights:
+
+- backend fallback `/` (weight 1) serves `/graphql`, `/admin/graphql`,
+  `/events/chat`, `/telemetry/client-error`, `/healthz`, `/readyz` and any
+  remaining legacy backend route.
+- platform and communication keep their native routes and also accept
+  `/api/v1/platform/*` and `/api/v1/chat/*` aliases (rewritten to `/api/v1/*`).
+- academic owns `/api/v1/classes` and wins the overlapping
+  `/api/v1/students/{id}/analytics`, `/api/v1/students/{id}/assignments` and
+  `/api/v1/schools/{id}/export` endpoints via weighted regex locations.
+- direct `/api/v1/me` goes to platform; communication `/api/v1/me` is reachable
+  via `/api/v1/chat/me`.
+- `h1_upgrade = "websocket_only"` on every upstream so WebSocket upgrades pass
+  through Pingap; no read/write timeout is forced so SSE, WebSocket and large
+  media transfers are not cut off.
+
+Enable the gateway together with all microservice profiles:
+
+```bash
+COMPOSE_PROFILES=gateway,sso,access,platform,academic,communication,messaging,finance,cbt,media \
+  docker compose up -d
+```
+
+Admin UI/API is bound to `127.0.0.1:3018` (credentials from `PINGAP_ADMIN_USER`
+/ `PINGAP_ADMIN_PASSWORD`, defaults in `.env.example`). Validate the
+configuration without starting the server:
+
+```bash
+docker run --rm \
+  -v "$PWD/infra/pingap/conf:/opt/pingap/conf:ro" \
+  -e PINGAP_CONF=/opt/pingap/conf \
+  vicanso/pingap:0.19.0 -t --strict
+```
+
+Application service data stores live in their service compose:
+
+| Compose file | Services | Host port(s) | Notes |
+|---|---|---:|---|
+| `backend/docker-compose.yml` | `backend`, `backend-postgres`, `backend-redis` | `8101`, `5435`, `6380` | PostgreSQL holds `edulink_tenant` and `edulink_platform`; Redis for cache/rate limit/chat broker |
+| `portal/docker-compose.yml` | `portal`, `portal-postgres`, `portal-redis` | `4324`, `5436`, `6381` | PostgreSQL holds `edulink_platform`; Redis prepared for portal cache/queue/session drivers |
+| `frontend/client/docker-compose.yml` | `client` | `4323` | SSR admin panel |
+| `apps/auth/docker-compose.yml` | `auth`, `auth-postgres` | `8102`, `5437` | Profile `sso`; Hydra SSO login/logout/refresh + forgot/reset password via Plunk (profile `email`); own `edulink_auth` DB |
+| `apps/asset/docker-compose.yml` | `asset` | `8103` | Media asset service (Rust + Rocket); loads secrets via DopBase env `edulink-asset/development` |
+
+The backend PostgreSQL and Redis containers keep the Compose network aliases
+`postgres` and `redis` so existing DopBase secrets and the OTel collector config
+continue to resolve them.
+
+## Running
+
+```bash
+# Full core stack from the repository root
+docker compose up -d
+
+# Include selected profiles
+COMPOSE_PROFILES=observability,sso docker compose up -d
+
+# Inspect one infrastructure module directly (config only)
+docker compose -f infra/tolgee/docker-compose.yml config
+
+# Inspect the composed stack
+docker compose config --quiet
+COMPOSE_PROFILES=observability,sso,gateway,workflow,translation,reporting,email docker compose config --quiet
+```
+
+Compose resolves relative paths inside each module against that module's folder,
+so `../../observability/...` in `infra/*` points to the root `observability/`
+directory, and `../db/init` in `backend/docker-compose.yml` points to the
+repository root `db/init/`.
+
+## Configuration outside `infra/`
+
+These files are still the active source of truth and are referenced by the
+service modules:
+
+| Area | Path |
+|---|---|
+| Backend compose/config | `backend/docker-compose.yml`, `backend/Dockerfile`, `backend/docker-entrypoint.sh` |
+| Portal compose/config | `portal/docker-compose.yml`, `portal/Dockerfile` |
+| Client compose/config | `frontend/client/docker-compose.yml`, `frontend/client/Dockerfile` |
+| Gateway compose/config | `infra/pingap/docker-compose.yml`, `infra/pingap/conf/` |
+| Auth compose/config | `apps/auth/docker-compose.yml`, `apps/auth/configs/config.yaml` |
+| Plunk compose | `infra/plunk/docker-compose.yml`, `infra/plunk/seed/seed.sql`, `infra/plunk/ses-mock/mock_ses.py` |
+| ReportPortal compose | `infra/reportportal/docker-compose.yml` |
+| Database bootstrap | `db/init/01-create-databases.sql`, `02-create-roles.sql`, `03-tolgee.sql` |
+| RLS bootstrap | `db/bootstrap/rls.sql`, `db/bootstrap/rls_smoke.sql` |
+| OpenTelemetry pipeline | `observability/otel-collector.yml` |
+| OpenObserve provisioning | `observability/provision-openobserve.py` |
+| OpenObserve dashboards | `observability/dashboards/{app,database,infra}/*.json` |
+| Infra report | `scripts/infra_report.py` |
+| ReportPortal runners | `scripts/reportportal/` |
+| Environment template | `.env.example` and per-app `.env.example` files |
+
+Runtime secrets are loaded through DopBase environments
+(`edulink-backend/development`, `edulink-client/development`,
+`edulink-portal/development`); runner tokens live in the untracked root `.env`.
+
+## Observability pipeline
+
+```text
+backend structlog JSON -> OTel LoggerProvider -> OTLP -> otel-collector -> OpenObserve
+portal/worker stdout JSON -> otel-collector -> OpenObserve
+infrastructure (backend PostgreSQL/Redis, etc.) -> collector receiver -> OpenObserve
+```
+
+`otel-collector` currently reads its authorization header from the development
+value in `observability/otel-collector.yml`; migrate that value to the secret
+manager for non-development environments.
+
+## Verification
+
+```bash
+docker compose config --quiet
+COMPOSE_PROFILES=observability,sso,gateway,workflow,translation,reporting,email docker compose config --quiet
+docker compose config --services | sort
+COMPOSE_PROFILES=observability,sso,gateway,workflow,translation,reporting,email docker compose config --services | sort
 ```

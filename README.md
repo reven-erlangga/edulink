@@ -51,8 +51,9 @@ frontend/app/education/     Student & parent PWA
 frontend/packages/ui/       Shared design system (@edulink/ui)
 frontend/packages/mobile-core/  Shared mobile PWA core
 portal/                     Laravel + Filament — platform super-admin
-backend/                    FastAPI + GraphQL (tenant & admin/platform)
-infra/                      Infrastructure inventory & service stack notes
+apps/auth/                  Go Kratos auth service — Ory Hydra SSO login/logout/refresh
+apps/asset/                 Rust + Rocket media asset service — MinIO/S3 storage, lookup by code, compression
+infra/                      Toggleable shared infrastructure Compose modules (profiles)
 observability/              OpenObserve / OTel Collector configuration
 tests/                      Browser E2E — teacher→student→parent→admin relations
 ```
@@ -86,7 +87,6 @@ pnpm check                                   # astro check for the admin panel
 pnpm --filter @edulink/ui check              # svelte-check for the design system
 pnpm build                                   # build all apps (must pass)
 node --test tests/unit/*.test.mjs            # frontend guard tests
-cd backend && ../.venv/bin/python -m pytest -q
 ```
 
 ## Demo Accounts

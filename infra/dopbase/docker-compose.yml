@@ -1,0 +1,43 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  dopbase:
+    image: dopbase/dopbase:0.2.4
+    container_name: edulink-dopbase
+    restart: "no"
+    init: true
+    stop_grace_period: 15s
+    logging: *default-logging
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    ports:
+      - "127.0.0.1:8840:8840"
+    environment:
+      DOPBASE_ROOT_EMAIL: "${DOPBASE_ROOT_EMAIL:-root@edulink.local}"
+      DOPBASE_PUBLIC_URL: "${DOPBASE_PUBLIC_URL:-http://localhost:8840}"
+      DOPBASE_ERROR_REPORTING: "false"
+    volumes:
+      - dopbase-data:/data
+    networks:
+      default:
+        aliases:
+          - dopbase.local
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8840/api/v1/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_reservation: 16M
+    deploy:
+      resources:
+        limits:       { cpus: "0.50", memory: 128M }
+        reservations: { cpus: "0.05", memory: 16M }
+
+volumes:
+  dopbase-data:

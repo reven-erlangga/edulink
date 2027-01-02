@@ -6,181 +6,304 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  RP_ENDPOINT: ${{ secrets.RP_ENDPOINT }}
+  RP_PROJECT: edulink
+  RP_API_KEY: ${{ secrets.RP_API_KEY }}
+
 jobs:
-  backend:
+  auth:
+    name: Go Kratos auth (unit + feature + integration)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v5
         with:
-          python-version: "3.12"
-      - name: Install backend dependencies
+          go-version-file: apps/auth/go.mod
+          cache-dependency-path: apps/auth/go.sum
+      - name: Unit tests
+        env:
+          RP_LAUNCH: edulink-ci-auth-unit-${{ github.run_id }}
         run: |
-          python -m pip install --upgrade pip
-          pip install -e "./backend[dev]" || pip install -r backend/requirements.txt pytest pytest-asyncio
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-      - name: Lint and typecheck shared kernel
-        working-directory: backend
+          RP_SERVICE=auth RP_LAYER=unit scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-ci-unit ./tests/unit/...
+      - name: Feature tests
+        env:
+          RP_LAUNCH: edulink-ci-auth-feature-${{ github.run_id }}
         run: |
-          python -m ruff check app/shared app/features
-          python -m mypy app/shared app/features
-      - name: Run unit tests
-        run: pytest backend/tests -q
+          RP_SERVICE=auth RP_LAYER=feature scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-ci-feature ./tests/feature/...
+      - name: Start Hydra, auth Postgres, and Plunk for integration
+        run: |
+          COMPOSE_PROFILES=sso,email docker compose up -d hydra auth-postgres plunk plunk-seed
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4445/admin/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:4445/admin/health/ready
+          for i in $(seq 1 30); do
+            if docker exec edulink-auth-postgres pg_isready -U auth -d edulink_auth >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec edulink-auth-postgres pg_isready -U auth -d edulink_auth
+          for i in $(seq 1 60); do
+            status=$(docker inspect -f '{{.State.Status}}' edulink-plunk-seed 2>/dev/null || echo missing)
+            if [ "$status" = "exited" ]; then
+              code=$(docker inspect -f '{{.State.ExitCode}}' edulink-plunk-seed)
+              if [ "$code" != "0" ]; then
+                docker logs edulink-plunk-seed
+                exit 1
+              fi
+              break
+            fi
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Status}}' edulink-plunk-seed)" = "exited"
+          curl -sf http://127.0.0.1:8026/api/v1/messages >/dev/null
+      - name: Integration tests against real Hydra, Plunk, Mailpit, and Postgres
+        env:
+          RP_LAUNCH: edulink-ci-auth-integration-${{ github.run_id }}
+          AUTH_E2E_DATABASE_URL: postgres://auth:auth@127.0.0.1:5437/edulink_auth?sslmode=disable
+        run: |
+          RP_SERVICE=auth RP_LAYER=integration scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-ci-integration -tags integration ./tests/integration
 
-  backend-db:
-    name: Backend DB tests + coverage (MVP #6)
+  platform:
+    name: Go Kratos platform (unit + feature + integration)
     runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: platform
+          POSTGRES_PASSWORD: platform
+          POSTGRES_DB: edulink_platform
         options: >-
-          --health-cmd "pg_isready -U postgres"
+          --health-cmd "pg_isready -U platform -d edulink_platform"
           --health-interval 5s --health-timeout 3s --health-retries 10
         ports:
-          - 5432:5432
-      redis:
-        image: redis:7
-        ports:
-          - 6379:6379
-    env:
-      EDULINK_MIGRATION_URL_TENANT: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/edulink_tenant
-      EDULINK_MIGRATION_URL_PLATFORM: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/edulink_platform
-      EDULINK_DATABASE_URL_TENANT: postgresql+psycopg://edulink_api:edulink-api@127.0.0.1:5432/edulink_tenant
-      EDULINK_DATABASE_URL_PLATFORM: postgresql+psycopg://edulink_portal:edulink-portal@127.0.0.1:5432/edulink_platform
-      EDULINK_REDIS_URL: redis://127.0.0.1:6379/0
-      EDULINK_S3_ENDPOINT: http://127.0.0.1:9500
+          - 5438:5432
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v5
         with:
-          python-version: "3.12"
-      - name: Install backend dependencies
+          go-version-file: apps/platform/go.mod
+          cache-dependency-path: apps/platform/go.sum
+      - name: Unit tests
+        env:
+          RP_LAUNCH: edulink-ci-platform-unit-${{ github.run_id }}
         run: |
-          pip install -e "./backend[dev]"
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-      - name: Start MinIO (S3 media tests)
+          RP_SERVICE=platform RP_LAYER=unit scripts/reportportal/run-go-tests.sh apps/platform edulink-platform-ci-unit ./tests/unit/...
+      - name: Feature tests
+        env:
+          RP_LAUNCH: edulink-ci-platform-feature-${{ github.run_id }}
         run: |
-          docker run -d --name minio -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin -p 9500:9000 cgr.dev/chainguard/minio:latest server /data
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:9500/minio/health/live && break || sleep 2; done
-          curl -sf http://127.0.0.1:9500/minio/health/live
-      - name: Init DB + migrate + seed
-        working-directory: backend
+          RP_SERVICE=platform RP_LAYER=feature scripts/reportportal/run-go-tests.sh apps/platform edulink-platform-ci-feature ./tests/feature/...
+      - name: Integration tests against Postgres
+        env:
+          RP_LAUNCH: edulink-ci-platform-integration-${{ github.run_id }}
+          PLATFORM_E2E_DATABASE_URL: postgres://platform:platform@127.0.0.1:5438/edulink_platform?sslmode=disable
         run: |
-          python scripts/db_init.py
-          python -m alembic -c migrations/alembic-tenant.ini upgrade head
-          python -m alembic -c migrations/alembic-platform.ini upgrade head
-          python scripts/seed_config.py
-          python scripts/seed.py
-          python scripts/seed_platform.py
-          python scripts/seed_tenants_catalog.py
-          python scripts/seed_demo_surfaces.py
-      - name: Run DB tests with coverage gate
-        working-directory: backend
-        run: |
-          EDULINK_DB_TESTS=1 pytest -q \
-            --cov=app \
-            --cov-report=xml --cov-report=term \
-            --cov-fail-under=70
-        # Gate MVP #6: coverage backend total >=70% (terukur 70% pada 2026-12-22).
-      - name: Upload coverage report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: backend-coverage
-          path: backend/coverage.xml
+          RP_SERVICE=platform RP_LAYER=integration scripts/reportportal/run-go-tests.sh apps/platform edulink-platform-ci-integration -tags integration ./tests/integration
 
-  e2e:
-    name: Playwright E2E (MVP #6)
+  academic:
+    name: Go Kratos academic (unit + feature + integration)
     runs-on: ubuntu-latest
-    needs: [backend-db, frontend]
     services:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: academic
+          POSTGRES_PASSWORD: academic
+          POSTGRES_DB: edulink_academic
         options: >-
-          --health-cmd "pg_isready -U postgres"
+          --health-cmd "pg_isready -U academic -d edulink_academic"
           --health-interval 5s --health-timeout 3s --health-retries 10
         ports:
-          - 5432:5432
-      redis:
-        image: redis:7
+          - 5439:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/academic/go.mod
+          cache-dependency-path: apps/academic/go.sum
+      - name: Unit tests
+        env:
+          RP_LAUNCH: edulink-ci-academic-unit-${{ github.run_id }}
+        run: |
+          RP_SERVICE=academic RP_LAYER=unit scripts/reportportal/run-go-tests.sh apps/academic edulink-academic-ci-unit ./tests/unit/...
+      - name: Feature tests
+        env:
+          RP_LAUNCH: edulink-ci-academic-feature-${{ github.run_id }}
+        run: |
+          RP_SERVICE=academic RP_LAYER=feature scripts/reportportal/run-go-tests.sh apps/academic edulink-academic-ci-feature ./tests/feature/...
+      - name: Integration tests against Postgres
+        env:
+          RP_LAUNCH: edulink-ci-academic-integration-${{ github.run_id }}
+          ACADEMIC_E2E_DATABASE_URL: postgres://academic:academic@127.0.0.1:5439/edulink_academic?sslmode=disable
+        run: |
+          RP_SERVICE=academic RP_LAYER=integration scripts/reportportal/run-go-tests.sh apps/academic edulink-academic-ci-integration -tags integration ./tests/integration
+
+  communication:
+    name: Rust Rocket communication (unit + feature + integration)
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        env:
+          MONGO_INITDB_ROOT_USERNAME: comm
+          MONGO_INITDB_ROOT_PASSWORD: comm
         ports:
-          - 6379:6379
-    env:
-      EDULINK_MIGRATION_URL_TENANT: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/edulink_tenant
-      EDULINK_MIGRATION_URL_PLATFORM: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/edulink_platform
-      EDULINK_DATABASE_URL_TENANT: postgresql+psycopg://edulink_api:edulink-api@127.0.0.1:5432/edulink_tenant
-      EDULINK_DATABASE_URL_PLATFORM: postgresql+psycopg://edulink_portal:edulink-portal@127.0.0.1:5432/edulink_platform
-      EDULINK_REDIS_URL: redis://127.0.0.1:6379/0
-      EDULINK_S3_ENDPOINT: http://127.0.0.1:9500
-      TENANT_DEV_BYPASS: "true"
+          - 27019:27017
+      meilisearch:
+        image: getmeili/meilisearch:v1.60.2
+        env:
+          MEILI_ENV: development
+          MEILI_MASTER_KEY: dev-only-meili-master-key-change-me
+          MEILI_NO_ANALYTICS: "true"
+        ports:
+          - 7700:7700
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/communication -> target
+      - name: Unit tests
+        run: cargo test --manifest-path apps/communication/Cargo.toml --locked --lib
+      - name: Feature tests
+        run: cargo test --manifest-path apps/communication/Cargo.toml --locked --test feature_chat --test feature_asset_grpc
+      - name: Integration tests against MongoDB + Meilisearch
+        env:
+          COMM_E2E: "1"
+          COMM_E2E_MONGO_URI: mongodb://comm:comm@127.0.0.1:27019/?authSource=admin
+          COMM_E2E_MEILI_URL: http://127.0.0.1:7700
+          COMM_E2E_MEILI_KEY: dev-only-meili-master-key-change-me
+        run: cargo test --manifest-path apps/communication/Cargo.toml --locked --test integration_chat
+
+  media:
+    name: Flask media (unit + feature + integration)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: media
+          POSTGRES_PASSWORD: media
+          POSTGRES_DB: edulink_media
+        options: >-
+          --health-cmd "pg_isready -U media -d edulink_media"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 5443:5432
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: pnpm
-      - name: Install deps (python + node)
+      - name: Install media dependencies
         run: |
-          pip install -e "./backend[dev]"
-          pnpm install --frozen-lockfile
-      - name: Init DB + migrate + seed
-        working-directory: backend
-        run: |
-          python scripts/db_init.py
-          python -m alembic -c migrations/alembic-tenant.ini upgrade head
-          python -m alembic -c migrations/alembic-platform.ini upgrade head
-          python scripts/seed_config.py
-          python scripts/seed.py
-          python scripts/seed_platform.py
-          python scripts/seed_tenants_catalog.py
-          python scripts/seed_demo_surfaces.py
-      - name: Start MinIO (S3 media tests)
-        run: |
-          docker run -d --name minio -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin -p 9500:9000 cgr.dev/chainguard/minio:latest server /data
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:9500/minio/health/live && break || sleep 2; done
-          curl -sf http://127.0.0.1:9500/minio/health/live
-      - name: Seed portal operators (Shield roles)
-        working-directory: portal
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -r apps/media/requirements.txt
+      - name: Unit, feature, and integration tests
+        working-directory: apps/media
         env:
-          DB_CONNECTION: pgsql
-          DB_HOST: 127.0.0.1
-          DB_PORT: "5432"
-          DB_DATABASE: edulink_platform
-          DB_USERNAME: edulink_portal
-          DB_PASSWORD: edulink-portal
-          HASH_DRIVER: argon2id
-          CACHE_STORE: array
-          SESSION_DRIVER: file
-          APP_URL: http://127.0.0.1:4322
-        run: |
-          composer install --no-interaction --prefer-dist
-          test -f .env || cp .env.example .env
-          php artisan key:generate --force
-          php artisan shield:generate --all --panel=admin
-          php artisan db:seed --force
-      - name: Install Playwright chromium
-        run: pnpm --filter @edulink/client exec playwright install --with-deps chromium
-      - name: Run Playwright E2E
-        run: pnpm --filter @edulink/client exec playwright test
+          MEDIA_E2E_DATABASE_URL: postgresql://media:media@127.0.0.1:5443/edulink_media
+        run: pytest -q tests/unit tests/feature tests/integration
+
+  messaging:
+    name: Go Kratos messaging (unit + feature + integration)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
         env:
-          EDULINK_BACKEND_URL: http://127.0.0.1:8100/graphql
-      - name: Upload Playwright results
-        if: failure()
-        uses: actions/upload-artifact@v4
+          POSTGRES_USER: messaging
+          POSTGRES_PASSWORD: messaging
+          POSTGRES_DB: edulink_messaging
+        options: >-
+          --health-cmd "pg_isready -U messaging -d edulink_messaging"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 5440:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
-          name: playwright-results
-          path: frontend/client/test-results
+          go-version-file: apps/messaging/go.mod
+          cache-dependency-path: apps/messaging/go.sum
+      - name: Unit tests
+        run: |
+          RP_SERVICE=messaging RP_LAYER=unit scripts/reportportal/run-go-tests.sh apps/messaging edulink-ci-messaging-unit ./tests/unit/...
+      - name: Feature tests
+        run: |
+          RP_SERVICE=messaging RP_LAYER=feature scripts/reportportal/run-go-tests.sh apps/messaging edulink-ci-messaging-feature ./tests/feature/...
+      - name: Integration tests against Postgres
+        env:
+          MESSAGING_E2E_DATABASE_URL: postgres://messaging:messaging@127.0.0.1:5440/edulink_messaging?sslmode=disable
+        run: |
+          RP_SERVICE=messaging RP_LAYER=integration scripts/reportportal/run-go-tests.sh apps/messaging edulink-ci-messaging-integration -tags integration ./tests/integration/...
+  finance:
+    name: Spring Boot finance (unit + feature + integration)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: finance
+          POSTGRES_PASSWORD: finance
+          POSTGRES_DB: edulink_finance
+        options: >-
+          --health-cmd "pg_isready -U finance -d edulink_finance"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 5441:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Unit, feature, and integration tests
+        working-directory: apps/finance
+        env:
+          FINANCE_E2E_DB_URL: jdbc:postgresql://127.0.0.1:5441/edulink_finance
+          FINANCE_E2E_DB_USER: finance
+          FINANCE_E2E_DB_PASSWORD: finance
+        run: mvn -B -q test
+
+  cbt:
+    name: Flask CBT (unit + feature + integration)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cbt
+          POSTGRES_PASSWORD: cbt
+          POSTGRES_DB: edulink_cbt
+        options: >-
+          --health-cmd "pg_isready -U cbt -d edulink_cbt"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports:
+          - 5442:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CBT dependencies
+        run: pip install -r apps/cbt/requirements.txt
+      - name: Unit, feature, and integration tests
+        working-directory: apps/cbt
+        env:
+          CBT_E2E_DATABASE_URL: postgresql://cbt:cbt@127.0.0.1:5442/edulink_cbt
+        run: pytest -q tests/unit tests/feature tests/integration
 
   frontend:
     runs-on: ubuntu-latest
+    env:
+      RP_LAUNCH: edulink-ci-frontend-unit-${{ github.run_id }}
+      RP_SERVICE: frontend
+      RP_LAYER: unit
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -191,7 +314,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Run frontend guard tests
-        run: node --test tests/unit/*.test.mjs
+        run: scripts/reportportal/run-node-tests.sh tests/frontend/unit/*.test.mjs
       - name: Typecheck UI & Client
         run: pnpm check
       - name: Build Client
