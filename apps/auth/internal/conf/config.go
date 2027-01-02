@@ -71,6 +71,16 @@ type SecurityConfig struct {
 	// auth API requests. Exact origins and wildcard hosts (https://*.edulink.id)
 	// are supported; missing Origin/Referer is allowed for server-to-server calls.
 	AllowedOrigins []string `yaml:"allowed_origins"`
+	// MFA (TOTP two-step login) local fallback policy. The platform config
+	// engine overrides these per organization when wired; see
+	// docs/mfa.md. MFAEnabled is the deployment kill-switch default.
+	MFAEnabled                  bool     `yaml:"mfa_enabled"`
+	MFARequiredRoles            []string `yaml:"mfa_required_roles"`
+	MFAPendingTTLMinutes        int      `yaml:"mfa_pending_ttl_minutes"`
+	MFATotpPeriodSeconds        int      `yaml:"mfa_totp_period_seconds"`
+	MFATotpDigits               int      `yaml:"mfa_totp_digits"`
+	MFAMaxAttempts              int      `yaml:"mfa_max_attempts"`
+	EmailVerificationTTLMinutes int      `yaml:"email_verification_ttl_minutes"`
 }
 
 // InvitationConfig controls invitation link URL and lifetime.
@@ -120,6 +130,7 @@ type PlunkConfig struct {
 	APIKey                  string   `yaml:"api_key"`
 	TemplateID              string   `yaml:"template_id"`
 	PasswordResetTemplateID string   `yaml:"password_reset_template_id"`
+	NotificationTemplateID  string   `yaml:"notification_template_id"`
 	FromEmail               string   `yaml:"from_email"`
 	FromName                string   `yaml:"from_name"`
 	Timeout                 Duration `yaml:"timeout"`
@@ -228,6 +239,7 @@ func Default() *Config {
 			APIKey:                  "sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx",
 			TemplateID:              "11111111-1111-4111-8111-111111111111",
 			PasswordResetTemplateID: "11111111-1111-4111-8111-111111111111",
+			NotificationTemplateID:  "11111111-1111-4111-8111-111111111111",
 			FromEmail:               "noreply@edulink.local",
 			FromName:                "EduLink",
 			Timeout:                 Duration{5 * time.Second},
@@ -238,15 +250,21 @@ func Default() *Config {
 			Timeout:        Duration{5 * time.Second},
 		},
 		Security: SecurityConfig{
-			LoginMaxAttempts:      5,
-			LoginLockMinutes:      15,
-			IPMaxAttempts:         5,
-			IPWindowSeconds:       900,
-			SessionTTL:            Duration{30 * 24 * time.Hour},
-			IntrospectionCacheTTL: Duration{30 * time.Second},
-			IntrospectionCacheMax: 2048,
-			ActivationTTL:         Duration{7 * 24 * time.Hour},
-			RefreshGrace:          Duration{10 * time.Second},
+			LoginMaxAttempts:            5,
+			LoginLockMinutes:            15,
+			IPMaxAttempts:               5,
+			IPWindowSeconds:             900,
+			SessionTTL:                  Duration{30 * 24 * time.Hour},
+			IntrospectionCacheTTL:       Duration{30 * time.Second},
+			IntrospectionCacheMax:       2048,
+			ActivationTTL:               Duration{7 * 24 * time.Hour},
+			RefreshGrace:                Duration{10 * time.Second},
+			MFAEnabled:                  true,
+			MFAPendingTTLMinutes:        10,
+			MFATotpPeriodSeconds:        30,
+			MFATotpDigits:               6,
+			MFAMaxAttempts:              5,
+			EmailVerificationTTLMinutes: 15,
 			AllowedOrigins: []string{
 				"http://localhost:4321",
 				"http://localhost:4323",
@@ -403,6 +421,9 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("AUTH_PLUNK_PASSWORD_RESET_TEMPLATE_ID"); v != "" {
 		cfg.Plunk.PasswordResetTemplateID = v
 	}
+	if v := os.Getenv("AUTH_PLUNK_NOTIFICATION_TEMPLATE_ID"); v != "" {
+		cfg.Plunk.NotificationTemplateID = v
+	}
 	if v := os.Getenv("AUTH_PLUNK_FROM_EMAIL"); v != "" {
 		cfg.Plunk.FromEmail = v
 	}
@@ -461,6 +482,39 @@ func applyEnv(cfg *Config) {
 	}
 	if v := os.Getenv("AUTH_ALLOWED_ORIGINS"); v != "" {
 		cfg.Security.AllowedOrigins = splitCSV(v)
+	}
+	if v := os.Getenv("AUTH_MFA_ENABLED"); v != "" {
+		if enabled, err := strconv.ParseBool(strings.TrimSpace(v)); err == nil {
+			cfg.Security.MFAEnabled = enabled
+		}
+	}
+	if v := os.Getenv("AUTH_MFA_REQUIRED_ROLES"); v != "" {
+		cfg.Security.MFARequiredRoles = splitCSV(v)
+	}
+	if v := os.Getenv("AUTH_MFA_PENDING_TTL_MINUTES"); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.Security.MFAPendingTTLMinutes = n
+		}
+	}
+	if v := os.Getenv("AUTH_MFA_TOTP_PERIOD_SECONDS"); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.Security.MFATotpPeriodSeconds = n
+		}
+	}
+	if v := os.Getenv("AUTH_MFA_TOTP_DIGITS"); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.Security.MFATotpDigits = n
+		}
+	}
+	if v := os.Getenv("AUTH_MFA_MAX_ATTEMPTS"); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.Security.MFAMaxAttempts = n
+		}
+	}
+	if v := os.Getenv("AUTH_EMAIL_VERIFICATION_TTL_MINUTES"); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.Security.EmailVerificationTTLMinutes = n
+		}
 	}
 	if v := os.Getenv("AUTH_INVITATION_URL"); v != "" {
 		cfg.Invitations.URL = v
@@ -597,6 +651,13 @@ func (c *Config) Validate() error {
 	}
 	if c.Security.IntrospectionCacheMax <= 0 {
 		return fmt.Errorf("security.introspection_cache_max_entries must be positive")
+	}
+	if c.Security.MFAPendingTTLMinutes < 1 || c.Security.MFAPendingTTLMinutes > 60 ||
+		c.Security.MFATotpPeriodSeconds < 15 || c.Security.MFATotpPeriodSeconds > 120 ||
+		c.Security.MFATotpDigits < 6 || c.Security.MFATotpDigits > 8 ||
+		c.Security.MFAMaxAttempts < 1 || c.Security.MFAMaxAttempts > 20 ||
+		c.Security.EmailVerificationTTLMinutes < 1 || c.Security.EmailVerificationTTLMinutes > 1440 {
+		return fmt.Errorf("security mfa/email verification settings out of range")
 	}
 	for _, origin := range c.Security.AllowedOrigins {
 		if strings.TrimSpace(origin) == "" {

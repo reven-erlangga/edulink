@@ -53,6 +53,19 @@ const (
 	AuditUserImport     = "user.import"
 
 	AuditRoleSync = "role.sync"
+
+	AuditMfaChallengeCreated = "mfa.challenge.created"
+	AuditMfaVerifyFailed     = "mfa.verify.failed"
+	AuditMfaEnrollStarted    = "mfa.enroll.started"
+	AuditMfaEnrollConfirmed  = "mfa.enroll.confirmed"
+	AuditMfaDisabled         = "mfa.disabled"
+
+	AuditEmailVerifyRequested = "email.verify.requested"
+	AuditEmailVerifyCompleted = "email.verify.completed"
+	AuditEmailVerifyFailed    = "email.verify.failed"
+
+	AuditNotificationSent   = "notification.sent"
+	AuditNotificationFailed = "notification.failed"
 )
 
 // AuditDefinition documents one catalog event.
@@ -93,6 +106,19 @@ var AuditCatalog = []AuditDefinition{
 	{AuditUserImport, AuditCategoryUserAdmin, AuditSeverityNotice, "Admin imported users in bulk."},
 
 	{AuditRoleSync, AuditCategoryUserAdmin, AuditSeverityNotice, "Internal role/school/class claims synchronized from the identity owner."},
+
+	{AuditMfaChallengeCreated, AuditCategoryAuthentication, AuditSeverityNotice, "Second-step MFA login challenge issued after password verification."},
+	{AuditMfaVerifyFailed, AuditCategoryAuthentication, AuditSeverityWarning, "MFA code verification rejected (wrong code, expired or exhausted challenge)."},
+	{AuditMfaEnrollStarted, AuditCategoryAuthentication, AuditSeverityNotice, "TOTP enrollment started; secret not yet confirmed."},
+	{AuditMfaEnrollConfirmed, AuditCategoryAuthentication, AuditSeverityNotice, "TOTP enrollment confirmed with a valid code; MFA is active."},
+	{AuditMfaDisabled, AuditCategoryAuthentication, AuditSeverityWarning, "MFA disabled by the account owner after password re-authentication."},
+
+	{AuditEmailVerifyRequested, AuditCategoryAuthentication, AuditSeverityNotice, "Email verification OTP issued for the account email."},
+	{AuditEmailVerifyCompleted, AuditCategoryAuthentication, AuditSeverityNotice, "Email verification OTP consumed; account email marked verified."},
+	{AuditEmailVerifyFailed, AuditCategoryAuthentication, AuditSeverityWarning, "Email verification rejected (wrong or expired code)."},
+
+	{AuditNotificationSent, AuditCategoryAuthentication, AuditSeverityInfo, "Security notification email handed to the mail provider."},
+	{AuditNotificationFailed, AuditCategoryAuthentication, AuditSeverityWarning, "Security notification email failed; the triggering security event still stands."},
 }
 
 var auditCatalogIndex = func() map[string]AuditDefinition {

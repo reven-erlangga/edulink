@@ -37,7 +37,7 @@ func NewPostgresUserRepository(ctx context.Context, dsn string) (*PostgresUserRe
 const userColumns = `
 	id::text, organization_id::text, tenant, email, full_name,
 	COALESCE(phone,''), COALESCE(photo_url,''), password_hash, roles, schools, classes,
-	is_active, token_version, failed_attempts, locked_until, last_login_at, created_at, updated_at`
+	is_active, token_version, failed_attempts, locked_until, last_login_at, email_verified_at, created_at, updated_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -48,7 +48,7 @@ func scanUser(row rowScanner) (*biz.User, error) {
 	if err := row.Scan(
 		&u.ID, &u.OrganizationID, &u.Tenant, &u.Email, &u.FullName,
 		&u.Phone, &u.PhotoURL, &u.PasswordHash, &u.Roles, &u.Schools, &u.Classes,
-		&u.IsActive, &u.TokenVersion, &u.FailedAttempts, &u.LockedUntil, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
+		&u.IsActive, &u.TokenVersion, &u.FailedAttempts, &u.LockedUntil, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt, &u.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
@@ -337,7 +337,7 @@ func (r *PostgresUserRepository) PeekResetToken(ctx context.Context, tokenHash s
 		SELECT u.id::text, u.organization_id::text, u.tenant, u.email, u.full_name,
 		       COALESCE(u.phone,''), COALESCE(u.photo_url,''), u.password_hash,
 		       u.roles, u.schools, u.classes, u.is_active, u.token_version, u.failed_attempts,
-		       u.locked_until, u.last_login_at, u.created_at, u.updated_at
+		       u.locked_until, u.last_login_at, u.email_verified_at, u.created_at, u.updated_at
 		FROM auth_password_reset_tokens t
 		JOIN auth_users u ON u.id = t.user_id
 		WHERE t.token_hash = $1 AND t.consumed_at IS NULL AND t.expires_at > $2 AND u.is_active
@@ -345,7 +345,7 @@ func (r *PostgresUserRepository) PeekResetToken(ctx context.Context, tokenHash s
 		&u.ID, &u.OrganizationID, &u.Tenant, &u.Email, &u.FullName,
 		&u.Phone, &u.PhotoURL, &u.PasswordHash,
 		&u.Roles, &u.Schools, &u.Classes, &u.IsActive, &u.TokenVersion, &u.FailedAttempts,
-		&u.LockedUntil, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
+		&u.LockedUntil, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, biz.ErrResetTokenInvalid
@@ -384,7 +384,7 @@ func (r *PostgresUserRepository) ConsumeResetToken(ctx context.Context, tokenHas
 		       u.id::text, u.organization_id::text, u.tenant, u.email, u.full_name,
 		       COALESCE(u.phone,''), COALESCE(u.photo_url,''), u.password_hash,
 		       u.roles, u.schools, u.classes, u.is_active, u.token_version, u.failed_attempts,
-		       u.locked_until, u.last_login_at, u.created_at, u.updated_at
+		       u.locked_until, u.last_login_at, u.email_verified_at, u.created_at, u.updated_at
 		FROM auth_password_reset_tokens t
 		JOIN auth_users u ON u.id = t.user_id
 		WHERE t.token_hash = $1
@@ -393,7 +393,7 @@ func (r *PostgresUserRepository) ConsumeResetToken(ctx context.Context, tokenHas
 		&u.ID, &u.OrganizationID, &u.Tenant, &u.Email, &u.FullName,
 		&u.Phone, &u.PhotoURL, &u.PasswordHash,
 		&u.Roles, &u.Schools, &u.Classes, &u.IsActive, &u.TokenVersion, &u.FailedAttempts,
-		&u.LockedUntil, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
+		&u.LockedUntil, &u.LastLoginAt, &u.EmailVerifiedAt, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, biz.ErrResetTokenInvalid
@@ -878,4 +878,172 @@ func (r *PostgresUserRepository) WriteAudit(ctx context.Context, event *biz.Audi
 // Close closes the underlying pool.
 func (r *PostgresUserRepository) Close() {
 	r.pool.Close()
+}
+
+// --- MFA / email verification (PostgreSQL) ---
+
+func (r *PostgresUserRepository) GetUserMfa(ctx context.Context, userID string) (*biz.UserMfa, error) {
+	var rec biz.UserMfa
+	err := r.pool.QueryRow(ctx, `
+		SELECT user_id::text, secret, status, enrolled_at, created_at, updated_at
+		FROM auth_user_mfa WHERE user_id = $1::uuid`, userID).Scan(
+		&rec.UserID, &rec.Secret, &rec.Status, &rec.EnrolledAt, &rec.CreatedAt, &rec.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query user mfa: %w", err)
+	}
+	return &rec, nil
+}
+
+func (r *PostgresUserRepository) UpsertUserMfa(ctx context.Context, rec *biz.UserMfa) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO auth_user_mfa (user_id, secret, status, enrolled_at, created_at, updated_at)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6)
+		ON CONFLICT (user_id) DO UPDATE
+		SET secret = EXCLUDED.secret, status = EXCLUDED.status,
+		    enrolled_at = EXCLUDED.enrolled_at, updated_at = EXCLUDED.updated_at`,
+		rec.UserID, rec.Secret, rec.Status, rec.EnrolledAt, rec.CreatedAt, rec.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("upsert user mfa: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresUserRepository) DeleteUserMfa(ctx context.Context, userID string) error {
+	_, err := r.pool.Exec(ctx, `DELETE FROM auth_user_mfa WHERE user_id = $1::uuid`, userID)
+	if err != nil {
+		return fmt.Errorf("delete user mfa: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresUserRepository) CreateMfaChallenge(ctx context.Context, challenge *biz.MfaLoginChallenge) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO auth_mfa_login_challenges
+			(id, token_hash, user_id, role, purpose, tenant, ip, user_agent, device, attempts, expires_at, created_at)
+		VALUES ($1::uuid, $2, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		challenge.ID, challenge.TokenHash, challenge.UserID, challenge.Role, challenge.Purpose,
+		challenge.Tenant, challenge.IP, challenge.UserAgent, challenge.Device, challenge.Attempts,
+		challenge.ExpiresAt, challenge.CreatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("insert mfa challenge: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresUserRepository) GetMfaChallengeByTokenHash(ctx context.Context, tokenHash string) (*biz.MfaLoginChallenge, error) {
+	var c biz.MfaLoginChallenge
+	err := r.pool.QueryRow(ctx, `
+		SELECT id::text, token_hash, user_id::text, role, purpose, tenant, ip, user_agent, device,
+		       attempts, expires_at, consumed_at, created_at
+		FROM auth_mfa_login_challenges WHERE token_hash = $1`, tokenHash).Scan(
+		&c.ID, &c.TokenHash, &c.UserID, &c.Role, &c.Purpose, &c.Tenant, &c.IP, &c.UserAgent, &c.Device,
+		&c.Attempts, &c.ExpiresAt, &c.ConsumedAt, &c.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query mfa challenge: %w", err)
+	}
+	return &c, nil
+}
+
+func (r *PostgresUserRepository) ConsumeMfaChallenge(ctx context.Context, tokenHash string, now time.Time) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE auth_mfa_login_challenges SET consumed_at = $2
+		WHERE token_hash = $1 AND consumed_at IS NULL`, tokenHash, now)
+	if err != nil {
+		return fmt.Errorf("consume mfa challenge: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresUserRepository) RecordMfaChallengeAttempt(ctx context.Context, tokenHash string, _ time.Time) (int, error) {
+	var attempts int
+	err := r.pool.QueryRow(ctx, `
+		UPDATE auth_mfa_login_challenges SET attempts = attempts + 1
+		WHERE token_hash = $1 AND consumed_at IS NULL
+		RETURNING attempts`, tokenHash).Scan(&attempts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("record mfa challenge attempt: %w", err)
+	}
+	return attempts, nil
+}
+
+func (r *PostgresUserRepository) IssueEmailVerification(ctx context.Context, rec *biz.EmailVerification) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO auth_email_verification_tokens (user_id, code_hash, attempts, expires_at, created_at)
+		VALUES ($1::uuid, $2, $3, $4, $5)
+		ON CONFLICT (user_id) DO UPDATE
+		SET code_hash = EXCLUDED.code_hash, attempts = 0, expires_at = EXCLUDED.expires_at,
+		    consumed_at = NULL, created_at = EXCLUDED.created_at`,
+		rec.UserID, rec.CodeHash, rec.Attempts, rec.ExpiresAt, rec.CreatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("issue email verification: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresUserRepository) GetEmailVerification(ctx context.Context, userID string) (*biz.EmailVerification, error) {
+	var rec biz.EmailVerification
+	err := r.pool.QueryRow(ctx, `
+		SELECT user_id::text, code_hash, attempts, expires_at, consumed_at, created_at
+		FROM auth_email_verification_tokens WHERE user_id = $1::uuid`, userID).Scan(
+		&rec.UserID, &rec.CodeHash, &rec.Attempts, &rec.ExpiresAt, &rec.ConsumedAt, &rec.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query email verification: %w", err)
+	}
+	return &rec, nil
+}
+
+func (r *PostgresUserRepository) ConsumeEmailVerification(ctx context.Context, userID string, now time.Time) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE auth_email_verification_tokens SET consumed_at = $2
+		WHERE user_id = $1::uuid AND consumed_at IS NULL`, userID, now)
+	if err != nil {
+		return fmt.Errorf("consume email verification: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresUserRepository) RecordEmailVerificationAttempt(ctx context.Context, userID string, _ time.Time) (int, error) {
+	var attempts int
+	err := r.pool.QueryRow(ctx, `
+		UPDATE auth_email_verification_tokens SET attempts = attempts + 1
+		WHERE user_id = $1::uuid AND consumed_at IS NULL
+		RETURNING attempts`, userID).Scan(&attempts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("record email verification attempt: %w", err)
+	}
+	return attempts, nil
+}
+
+func (r *PostgresUserRepository) SetEmailVerified(ctx context.Context, userID string, now time.Time) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE auth_users SET email_verified_at = $2, updated_at = $2
+		WHERE id = $1::uuid`, userID, now)
+	if err != nil {
+		return fmt.Errorf("set email verified: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return biz.ErrUserNotFound
+	}
+	return nil
 }

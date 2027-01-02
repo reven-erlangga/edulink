@@ -19,7 +19,35 @@ var (
 	ErrActivationExpired    = errors.New("activation code expired")
 	ErrActivationUsed       = errors.New("activation code already used")
 	ErrSessionNotFound      = errors.New("session not found")
+	ErrMfaNotEnrolled       = errors.New("mfa not enrolled")
+	ErrMfaChallengeInvalid  = errors.New("mfa login challenge invalid")
+	ErrEmailVerification    = errors.New("email verification code invalid")
 )
+
+// MfaRepository persists TOTP enrollments, second-step login challenges,
+// and email-verification OTP records. Challenge and verification tokens are
+// looked up by sha256 hash only; raw tokens/codes never reach storage.
+type MfaRepository interface {
+	GetUserMfa(ctx context.Context, userID string) (*UserMfa, error)
+	UpsertUserMfa(ctx context.Context, rec *UserMfa) error
+	DeleteUserMfa(ctx context.Context, userID string) error
+	CreateMfaChallenge(ctx context.Context, challenge *MfaLoginChallenge) error
+	GetMfaChallengeByTokenHash(ctx context.Context, tokenHash string) (*MfaLoginChallenge, error)
+	ConsumeMfaChallenge(ctx context.Context, tokenHash string, now time.Time) error
+	RecordMfaChallengeAttempt(ctx context.Context, tokenHash string, now time.Time) (attempts int, err error)
+	IssueEmailVerification(ctx context.Context, rec *EmailVerification) error
+	GetEmailVerification(ctx context.Context, userID string) (*EmailVerification, error)
+	ConsumeEmailVerification(ctx context.Context, userID string, now time.Time) error
+	RecordEmailVerificationAttempt(ctx context.Context, userID string, now time.Time) (attempts int, err error)
+	SetEmailVerified(ctx context.Context, userID string, now time.Time) error
+}
+
+// SecurityNotifier delivers security notification emails (new login,
+// password changed, email verified, MFA enabled/disabled, OTP codes).
+// Implementations must not log codes.
+type SecurityNotifier interface {
+	SendSecurityNotification(ctx context.Context, notification SecurityNotification) error
+}
 
 // UserRepository finds and mutates identity users.
 type UserRepository interface {

@@ -57,6 +57,7 @@ plunk:
   template_id: "11111111-1111-4111-8111-111111111111"
   # Dedicated template from infra/plunk/templates/password-reset.html.
   password_reset_template_id: "11111111-1111-4111-8111-111111111111"
+  notification_template_id: "11111111-1111-4111-8111-111111111111"
   from_email: "noreply@edulink.local"
   from_name: "EduLink"
   timeout: 5s
@@ -95,6 +96,15 @@ security:
     - "http://127.0.0.1:4321"
     - "http://127.0.0.1:4323"
     - "http://127.0.0.1:4324"
+  # MFA (TOTP two-step login) local fallback; the platform config engine
+  # overrides per organization when wired. See docs/mfa.md.
+  mfa_enabled: true
+  mfa_required_roles: []
+  mfa_pending_ttl_minutes: 10
+  mfa_totp_period_seconds: 30
+  mfa_totp_digits: 6
+  mfa_max_attempts: 5
+  email_verification_ttl_minutes: 15
 
 invitations:
   url: "http://localhost:4321/auth/invite"
