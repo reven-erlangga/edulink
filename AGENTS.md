@@ -13,6 +13,7 @@ any feature — the code is not the source of truth for behavior.
 | Any frontend code | `.agents/rules/frontend.md` + `.opencode/skill/astro-frontend-rules/SKILL.md` |
 | Creating a new app/service folder | `.agents/rules/app-guide.md` |
 | Tests / Test Pyramid | `.agents/rules/testing.md` |
+| Marking a goal done / committing | `.agents/rules/definition-of-done.md` |
 | Browser E2E journeys (POM, Blood Browser, ReportPortal) | `.agents/rules/e2e-pom.md` |
 | Test reporting / ReportPortal | `.agents/rules/reportportal-guide.md` |
 | Business rules, formulas | `plans/07-business-rules.md` |
@@ -42,6 +43,9 @@ Detailed binding guides live in `.agents/` and are written in English:
   deployables (`apps/<service>/`), compose, Dockerfile, DopBase, Definition of Done.
 - [`.agents/rules/testing.md`](.agents/rules/testing.md) — Test Pyramid structure
   (unit → feature/service → E2E) and layer rules.
+- [`.agents/rules/definition-of-done.md`](.agents/rules/definition-of-done.md) — binding
+  definition of done: unit + feature + integration tests per touched service, browser E2E,
+  verification evidence, and one scoped Conventional Commit after each goal.
 - [`.agents/rules/reportportal-guide.md`](.agents/rules/reportportal-guide.md) — self-hosted
   ReportPortal, `RP_*` env contract, runner integration, CI examples.
 
@@ -141,6 +145,12 @@ plans/        Dokumentasi produk & engineering — TIDAK di-commit (gitignore)
     always use the base branch explicitly requested by the user.
 
 ## Commands
+
+**Do not mark a goal done without the definition of done.** Before declaring
+completion, verify and record unit + feature + integration tests for every
+service touched, run browser E2E with Blood Browser for user-facing journeys,
+and commit the goal with a Conventional Commit message. See
+[`.agents/rules/definition-of-done.md`](.agents/rules/definition-of-done.md).
 
 ```bash
 pnpm dev                                        # client → http://localhost:4321

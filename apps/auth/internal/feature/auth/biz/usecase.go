@@ -156,6 +156,15 @@ func WithAuditSink(sink AuditSink) UsecaseOption {
 	}
 }
 
+// WithMetrics attaches the auth security counter recorder.
+func WithMetrics(recorder MetricsRecorder) UsecaseOption {
+	return func(uc *Usecase) {
+		if recorder != nil {
+			uc.metrics = recorder
+		}
+	}
+}
+
 // WithClock overrides the clock used for timestamps (tests).
 func WithClock(now func() time.Time) UsecaseOption {
 	return func(uc *Usecase) {
@@ -184,6 +193,7 @@ type Usecase struct {
 	activations         ActivationRepository
 	audit               AuditRepository
 	auditSink           AuditSink
+	metrics             MetricsRecorder
 	publicURL           string
 	resets              PasswordResetRepository
 	mailer              PasswordResetMailer
@@ -213,6 +223,7 @@ func NewUsecase(users UserRepository, hydra HydraClient, publicURL string, opts 
 		now:          time.Now,
 		newToken:     generateResetToken,
 		legacyIssuer: "edulink",
+		metrics:      noopMetrics{},
 	}
 	if store, ok := users.(SessionRepository); ok {
 		uc.sessions = store
@@ -340,6 +351,8 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 	now := uc.now().UTC()
 	ipKey := ipRateKey(in.IP, identifier)
 	if uc.limiter != nil && uc.limiter.exceeded(ipKey, now) {
+		uc.metrics.LoginFailed("rate_limited")
+		uc.metrics.RateLimited("login")
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "login.failed", Tenant: tenant, IP: in.IP, UserAgent: in.UserAgent,
 			Meta: map[string]any{"reason": "rate_limited", "identifier_kind": "email"},
@@ -357,6 +370,7 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 		if uc.limiter != nil {
 			uc.limiter.record(ipKey, now)
 		}
+		uc.metrics.LoginFailed("bad_credentials")
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "login.failed", Tenant: tenant, IP: in.IP, UserAgent: in.UserAgent,
 			Meta: map[string]any{"reason": "bad_credentials"},
@@ -367,6 +381,7 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 		if uc.limiter != nil {
 			uc.limiter.record(ipKey, now)
 		}
+		uc.metrics.LoginFailed("bad_credentials")
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "login.failed", Tenant: tenant, IP: in.IP, UserAgent: in.UserAgent,
 			Meta: map[string]any{"reason": "bad_credentials"},
@@ -374,6 +389,7 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 		return nil, apperr.BadCredentials()
 	}
 	if !user.IsActive {
+		uc.metrics.LoginFailed("account_disabled")
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "login.failed", ActorUserID: user.ID, TargetUserID: user.ID,
 			OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP, UserAgent: in.UserAgent,
@@ -382,6 +398,7 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 		return nil, apperr.AccountDisabled()
 	}
 	if user.IsLocked(now) {
+		uc.metrics.LoginFailed("account_locked")
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "login.failed", ActorUserID: user.ID, TargetUserID: user.ID,
 			OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP, UserAgent: in.UserAgent,
@@ -391,21 +408,37 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 	}
 	ok, err := password.Compare(in.Password, user.PasswordHash)
 	if err != nil || !ok {
+		failedAttempts := 0
+		var lockedUntil *time.Time
 		if uc.users != nil {
-			_, _, _ = uc.users.RecordFailedLogin(ctx, user.ID, now, uc.policy.LoginMaxAttempts, uc.policy.LoginLockDuration)
+			failedAttempts, lockedUntil, _ = uc.users.RecordFailedLogin(ctx, user.ID, now, uc.policy.LoginMaxAttempts, uc.policy.LoginLockDuration)
 		}
 		if uc.limiter != nil {
 			uc.limiter.record(ipKey, now)
 		}
+		uc.metrics.LoginFailed("bad_credentials")
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "login.failed", ActorUserID: user.ID, TargetUserID: user.ID,
 			OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP, UserAgent: in.UserAgent,
-			Meta: map[string]any{"reason": "bad_credentials"},
+			Meta: map[string]any{"reason": "bad_credentials", "failed_attempts": failedAttempts},
 		})
+		if lockedUntil != nil {
+			uc.metrics.Lockout()
+			uc.writeAudit(ctx, AuditEvent{
+				Action: AuditLockout, ActorUserID: user.ID, TargetUserID: user.ID,
+				OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP, UserAgent: in.UserAgent,
+				Meta: map[string]any{
+					"reason":          "max_failed_attempts",
+					"failed_attempts": failedAttempts,
+					"locked_until":    lockedUntil.UTC(),
+				},
+			})
+		}
 		return nil, apperr.BadCredentials()
 	}
 	role, ok := user.SelectRole(in.Role)
 	if !ok || role == "" {
+		uc.metrics.LoginFailed("role_not_allowed")
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "login.failed", ActorUserID: user.ID, TargetUserID: user.ID,
 			OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP, UserAgent: in.UserAgent,
@@ -420,6 +453,7 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 	}
 	start, err := uc.hydra.BeginAuthorization(ctx, tenant)
 	if err != nil {
+		uc.metrics.LoginFailed("hydra_unavailable")
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "login.failed", ActorUserID: user.ID, TargetUserID: user.ID,
 			OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP, UserAgent: in.UserAgent,
@@ -661,6 +695,7 @@ func (uc *Usecase) ForgotPassword(ctx context.Context, in ForgotPasswordInput) e
 	ipKey := "reset:ip:" + firstNonEmpty(in.IP, "unknown")
 	accountKey := "reset:account:" + tenant + ":" + email
 	if uc.resetIPLimiter != nil && uc.resetIPLimiter.exceeded(ipKey, now) {
+		uc.metrics.RateLimited("password_reset_ip")
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "password.reset.rate_limited", Tenant: tenant, IP: in.IP, UserAgent: in.UserAgent,
 			Meta: map[string]any{"scope": "ip"},
@@ -668,6 +703,7 @@ func (uc *Usecase) ForgotPassword(ctx context.Context, in ForgotPasswordInput) e
 		return apperr.ResetRateLimited()
 	}
 	if uc.resetAccountLimiter != nil && uc.resetAccountLimiter.exceeded(accountKey, now) {
+		uc.metrics.RateLimited("password_reset_account")
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "password.reset.rate_limited", Tenant: tenant, IP: in.IP, UserAgent: in.UserAgent,
 			Meta: map[string]any{"scope": "account"},
@@ -2104,6 +2140,7 @@ func (uc *Usecase) writeAudit(ctx context.Context, event AuditEvent) {
 	if uc.audit == nil && uc.auditSink == nil {
 		return
 	}
+	event = MaskAuditEvent(event)
 	if event.ID == "" {
 		event.ID = newUUID()
 	}

@@ -3,6 +3,7 @@
 namespace App\Traits\Common;
 
 use App\Models\Platform\AuditLog\AuditLog;
+use App\Support\Audit\PiiMasker;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Auth;
@@ -77,7 +78,7 @@ trait HasLog
             'target_id' => $this->getKey(),
             'action' => $fullAction,
             'reason' => $reason,
-            'payload' => $payload ?? [],
+            'payload' => PiiMasker::mask($payload ?? []) ?? [],
             'created_at' => now(),
         ]);
     }

@@ -24,6 +24,7 @@ import (
 	"github.com/edulink/auth/internal/feature/auth/data"
 	"github.com/edulink/auth/internal/feature/auth/service"
 	"github.com/edulink/auth/internal/server"
+	"github.com/edulink/auth/internal/shared/metrics"
 )
 
 type fakeHydra struct {
@@ -410,6 +411,7 @@ type featureStack struct {
 	hydra   *fakeHydra
 	plunk   *fakePlunk
 	repo    *data.MemoryUserRepository
+	metrics *metrics.Registry
 }
 
 type fakePlunkRequest struct {
@@ -583,10 +585,13 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 		t.Cleanup(func() { _ = sink.Close() })
 		options = append(options, biz.WithAuditSink(sink))
 	}
+	registry := metrics.NewRegistry()
+	options = append(options, biz.WithMetrics(registry))
 	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL, options...)
 	logger := log.NewStdLogger(io.Discard)
 	svc := service.NewHTTPService(uc, logger)
 	svc.SetInternalSecret(cfg.Internal.Secret)
+	svc.SetMetrics(registry)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -603,7 +608,7 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 		_ = httpSrv.Stop(context.Background())
 		<-done
 	})
-	return &featureStack{baseURL: baseURL, hydra: hydra, plunk: plunk, repo: repo}
+	return &featureStack{baseURL: baseURL, hydra: hydra, plunk: plunk, repo: repo, metrics: registry}
 }
 
 func resetTokenFromPlunk(t *testing.T, req fakePlunkRequest) string {
