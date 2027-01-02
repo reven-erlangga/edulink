@@ -44,6 +44,22 @@ tables with other services. Platform profile/school relations stay in
   `auth-postgres`.
 
 
+## Audit catalog, PII masking & metrics
+
+- **Event catalog:** `internal/feature/auth/biz/audit_catalog.go` is the
+authoritative list (`login.success`, `login.failed`, `account.lockout`,
+`logout`, password reset/change, activation, invitation, session, and user-admin
+events). See [`docs/audit-events.md`](docs/audit-events.md).
+- **PII masking:** every event passes through `biz.MaskAuditEvent` before it
+  reaches PostgreSQL or the JSONL sink. Passwords, tokens, authorization
+  headers, and activation/reset codes become `[redacted]`; emails, phones,
+  names, NIK/NISN, and similar identifiers are partially masked. Unknown
+  payload keys are preserved.
+- **Metrics:** `GET /metrics` (internal scrape, Prometheus text) exposes
+  `edulink_auth_login_failed_total{reason}`, `edulink_auth_account_lockout_total`,
+  and `edulink_auth_rate_limited_total{scope}`. Counter wiring lives in
+  `biz.WithMetrics`; labels never contain emails, IPs, or credentials.
+
 ## Features
 
 - `POST /api/v1/auth/login` — verify credentials (Argon2id), enforce IP

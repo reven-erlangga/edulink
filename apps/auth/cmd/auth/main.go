@@ -13,6 +13,7 @@ import (
 	"github.com/edulink/auth/internal/feature/auth/data"
 	"github.com/edulink/auth/internal/feature/auth/service"
 	"github.com/edulink/auth/internal/server"
+	"github.com/edulink/auth/internal/shared/metrics"
 )
 
 var (
@@ -122,9 +123,12 @@ func main() {
 		options = append(options, biz.WithPolicyResolver(data.NewPlatformPolicyClient(
 			cfg.Platform.URL, cfg.Platform.InternalSecret, cfg.Platform.Timeout.Duration)))
 	}
+	registry := metrics.NewRegistry()
+	options = append(options, biz.WithMetrics(registry))
 	uc := biz.NewUsecase(users, hydra, cfg.Hydra.PublicURL, options...)
 	svc := service.NewHTTPService(uc, logger)
 	svc.SetInternalSecret(cfg.Internal.Secret)
+	svc.SetMetrics(registry)
 	httpSrv := server.NewHTTPServer(cfg, svc, logger)
 
 	app := kratos.New(

@@ -17,6 +17,7 @@ import (
 
 	"github.com/edulink/auth/internal/feature/auth/biz"
 	"github.com/edulink/auth/internal/shared/apperr"
+	"github.com/edulink/auth/internal/shared/metrics"
 )
 
 // HTTPService exposes auth endpoints.
@@ -24,6 +25,7 @@ type HTTPService struct {
 	uc             *biz.Usecase
 	log            *log.Helper
 	internalSecret string
+	metrics        *metrics.Registry
 }
 
 // NewHTTPService builds an HTTP service around the auth usecase.
@@ -39,9 +41,15 @@ func (s *HTTPService) SetInternalSecret(secret string) {
 	s.internalSecret = strings.TrimSpace(secret)
 }
 
+// SetMetrics attaches the auth security counter registry for /metrics.
+func (s *HTTPService) SetMetrics(registry *metrics.Registry) {
+	s.metrics = registry
+}
+
 // Register mounts auth routes on a Kratos router.
 func (s *HTTPService) Register(r *khttp.Router) {
 	r.GET("/healthz", s.Health)
+	r.GET("/metrics", s.Metrics)
 	r.POST("/api/v1/auth/login", s.Login)
 	r.POST("/api/v1/auth/refresh", s.Refresh)
 	r.POST("/api/v1/auth/logout", s.Logout)
@@ -94,6 +102,18 @@ type healthResponse struct {
 // Health is a lightweight liveness endpoint.
 func (s *HTTPService) Health(ctx khttp.Context) error {
 	return ctx.JSON(stdhttp.StatusOK, healthResponse{Status: "ok"})
+}
+
+// Metrics serves Prometheus text exposition for internal scraping.
+func (s *HTTPService) Metrics(ctx khttp.Context) error {
+	payload := ""
+	if s.metrics != nil {
+		payload = s.metrics.Render()
+	}
+	ctx.Response().Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	ctx.Response().Header().Set("Cache-Control", "no-store")
+	_, err := ctx.Response().Write([]byte(payload))
+	return err
 }
 
 type loginRequest struct {
