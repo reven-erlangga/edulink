@@ -123,6 +123,7 @@ func TestSecurityFilterAllowsReadOnlyAuthGETWithNoStore(t *testing.T) {
 		"/api/v1/auth/password-policy",
 		"/api/v1/auth/me",
 		"/api/v1/auth/sessions",
+		"/api/v1/auth/mfa/status",
 		"/api/v1/auth/users",
 	} {
 		rec := runSecurityFilter(t, nil, http.MethodGet, path, nil)
