@@ -1,5 +1,7 @@
 import type { APIRoute } from 'astro';
 import { loginCredentials } from '@/lib/auth-service';
+import { issueHandoff } from '@/lib/handoff';
+import { surfaceAppUrl } from '@/lib/hydra';
 import { tenantSlugForHost } from '@/lib/tenant';
 import {
   ACCESS_MAX_AGE,
@@ -14,21 +16,6 @@ import {
   applyNoStore,
   sessionCookieOptions,
 } from '@/lib/session-cookies';
-
-const TEACHER_APP_ENV =
-  process.env.PUBLIC_TEACHER_APP_URL ??
-  (import.meta.env as Record<string, string | undefined>).PUBLIC_TEACHER_APP_URL;
-const EDUCATION_APP_ENV =
-  process.env.PUBLIC_EDUCATION_APP_URL ??
-  (import.meta.env as Record<string, string | undefined>).PUBLIC_EDUCATION_APP_URL;
-
-function surfaceAppUrl(kind: 'teacher' | 'education', request: Request): string {
-  const configured = kind === 'teacher' ? TEACHER_APP_ENV : EDUCATION_APP_ENV;
-  if (configured) return configured;
-  const url = new URL(request.url);
-  const port = kind === 'teacher' ? '4323' : '4324';
-  return `${url.protocol}//${url.hostname}:${port}/`;
-}
 
 export const POST: APIRoute = async ({ request, cookies, redirect }) => {
   const form = await request.formData();
@@ -62,9 +49,16 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
   );
 
   const roles = payload.roles ?? (payload.role ? [payload.role] : []);
-  if (roles.includes('teacher')) return applyNoStore(redirect(surfaceAppUrl('teacher', request), 303));
+  // Surface SPA: access token hanya lewat code handoff sekali pakai di
+  // fragment (refresh tetap di cookie httpOnly BFF) — lihat
+  // docs/auth-bff-spa-unification.md. Surface client tetap redirect biasa.
+  if (roles.includes('teacher')) {
+    const code = issueHandoff('teacher', payload.access_token, payload.expires_in ?? 900);
+    return applyNoStore(redirect(`${surfaceAppUrl('teacher', new URL(request.url))}/auth/callback#handoff=${code}`, 303));
+  }
   if (roles.includes('student') || roles.includes('parent')) {
-    return applyNoStore(redirect(surfaceAppUrl('education', request), 303));
+    const code = issueHandoff('education', payload.access_token, payload.expires_in ?? 900);
+    return applyNoStore(redirect(`${surfaceAppUrl('education', new URL(request.url))}/auth/callback#handoff=${code}`, 303));
   }
   return applyNoStore(redirect('/settings/profile', 303));
 };

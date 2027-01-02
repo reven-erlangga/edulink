@@ -1,7 +1,8 @@
 /**
  * Server-only helper CORS untuk endpoint BFF publik/auth yang juga dipanggil
  * dari app guru (4323) dan education (4324) pada host tenant yang sama.
- * Tanpa credentials/cookie; Authorization Bearer dipakai untuk endpoint sesi.
+ * Respons credentialed (cookie httpOnly ikut): origin hanya di-echo bila
+ * host masuk allowlist di bawah, tidak pernah wildcard.
  */
 export function publicAuthCors(request: Request): Record<string, string> {
   const origin = request.headers.get('origin');
@@ -18,8 +19,9 @@ export function publicAuthCors(request: Request): Record<string, string> {
     if (!allowed) return {};
     return {
       'access-control-allow-origin': origin,
+      'access-control-allow-credentials': 'true',
       'access-control-allow-methods': 'GET,POST,OPTIONS',
-      'access-control-allow-headers': 'content-type,authorization',
+      'access-control-allow-headers': 'content-type,authorization,x-csrf-token',
       vary: 'Origin',
     };
   } catch {

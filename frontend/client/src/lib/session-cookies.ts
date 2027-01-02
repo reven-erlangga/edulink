@@ -70,6 +70,18 @@ export interface SessionCookieOptions {
   path: string;
   secure: boolean;
   maxAge?: number;
+  domain?: string;
+}
+
+/**
+ * Domain cookie bersama lintas-subdomain (produksi: mis. `.edulink.id` agar
+ * cookie refresh BFF ikut terkirim ke origin SPA guru/belajar). Tanpa env
+ * ini cookie bersifat host-only — benar untuk dev (semua app di
+ * `localhost`, beda port tetap berbagi cookie).
+ */
+export function sessionCookieDomain(): string | undefined {
+  const raw = (readEnv('AUTH_COOKIE_DOMAIN') ?? readEnv('PUBLIC_COOKIE_DOMAIN') ?? '').trim();
+  return raw || undefined;
 }
 
 /**
@@ -86,6 +98,8 @@ export function sessionCookieOptions(
     path: '/',
     secure: overrides.secure ?? isProductionRuntime(),
   };
+  const domain = sessionCookieDomain();
+  if (domain) options.domain = domain;
   if (maxAge !== undefined) options.maxAge = maxAge;
   return options;
 }
@@ -114,13 +128,14 @@ export const NO_STORE_HEADERS: Record<string, string> = {
 
 /** Interface struktural minimal — kompatibel dengan AstroCookies. */
 export interface CookieJar {
-  delete(name: string, opts: { path: string }): void;
+  delete(name: string, opts: { path: string; domain?: string }): void;
 }
 
 /** Hapus seluruh cookie sesi pada jar (logout, refresh mati, ganti mode auth). */
 export function clearSessionCookies(jar: CookieJar): void {
+  const domain = sessionCookieDomain();
   for (const name of ALL_SESSION_COOKIES) {
-    jar.delete(name, { path: '/' });
+    jar.delete(name, domain ? { path: '/', domain } : { path: '/' });
   }
 }
 
@@ -192,6 +207,9 @@ export async function readSubmittedCsrfToken(request: Request): Promise<string> 
 const AUTH_ROUTE_METHODS: Record<string, readonly string[]> = {
   '/api/auth/login': ['POST'],
   '/api/auth/logout': ['POST'],
+  '/api/auth/handoff': ['POST'],
+  '/api/auth/refresh': ['POST'],
+  '/api/auth/csrf': ['GET'],
   '/api/auth/change-password': ['POST'],
   '/api/auth/forgot-password': ['POST'],
   '/api/auth/reset-password': ['POST'],
@@ -213,6 +231,9 @@ const PUBLIC_JSON_RESET_PATHS = new Set([
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
   '/api/auth/reset',
+  // Code handoff itu sendiri adalah kredensial sekali pakai (seperti token
+  // reset): penukaran tidak memerlukan pasangan CSRF, Origin tetap dicek.
+  '/api/auth/handoff',
 ]);
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
