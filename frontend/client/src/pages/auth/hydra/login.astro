@@ -9,6 +9,7 @@ import { pageStrings } from '@/lib/i18n';
 import Button from '@edulink/ui/atoms/button/Button.svelte';
 import TextField from '@edulink/ui/molecules/text-field/TextField.svelte';
 import '@edulink/ui/styles';
+import { ensureCsrfToken } from '@/lib/session-cookies';
 import {
   acceptLoginFlow,
   fetchTenantSummary,
@@ -23,6 +24,7 @@ const locale = Astro.locals.locale ?? 'id';
 const STR = pageStrings(locale, 'auth-hydra-login');
 const ERROR_MAP: Record<string, string> = pageStrings(locale, 'auth-hydra-login.errors');
 const errMsg = errorParam ? (ERROR_MAP[errorParam] ?? ERROR_MAP.LOGIN_FAILED) : '';
+const csrfToken = ensureCsrfToken(Astro.cookies);
 
 // Host login ini tenant-agnostik (`login.localhost` / `login.edulink.com`):
 // slug tenant TIDAK diturunkan dari host dan TIDAK PERNAH default. Satu-satunya
@@ -123,6 +125,7 @@ const blockedMsg = !tenant && challenge
 
       {!tenantBlocked && (
       <form method="POST" action="/api/hydra/login" class="flex flex-col gap-4">
+        <input type="hidden" name="_csrf" value={csrfToken} />
         <input type="hidden" name="login_challenge" value={challenge} />
         <input type="hidden" name="tenant" value={tenant ?? ''} />
         <TextField

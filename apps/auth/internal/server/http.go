@@ -21,6 +21,8 @@ func NewHTTPServer(cfg *conf.Config, svc *service.HTTPService, logger log.Logger
 			recovery.Recovery(),
 			logging.Server(logger),
 		),
+		khttp.Filter(NewSecurityFilter(cfg.Security.AllowedOrigins)),
+		khttp.MethodNotAllowedHandler(NewMethodNotAllowedHandler()),
 	}
 	base = append(base, opts...)
 	srv := khttp.NewServer(base...)

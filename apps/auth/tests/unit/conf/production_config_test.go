@@ -25,6 +25,7 @@ func validProductionConfig() *conf.Config {
 	cfg.Plunk.APIKey = "sk_plunk_prod_key_abcdefghijklmnop"
 	cfg.Internal.Secret = "prod-internal-secret-abcdefghijklmnopqrst"
 	cfg.Audit.LogPath = "/var/log/edulink/auth-audit.log"
+	cfg.Security.AllowedOrigins = []string{"https://app.edulink.id", "https://*.edulink.id"}
 	return cfg
 }
 
@@ -76,6 +77,13 @@ func TestProductionConfigRejectsInsecureSettings(t *testing.T) {
 		{"plunk key short", func(c *conf.Config) { c.Plunk.APIKey = "short" }, "plunk.api_key"},
 		{"legacy jwt weak", func(c *conf.Config) { c.LegacyJWT.Secret = "too-short" }, "legacy_jwt.secret"},
 		{"missing audit path", func(c *conf.Config) { c.Audit.LogPath = "" }, "audit.log_path"},
+		{"missing allowed origins", func(c *conf.Config) { c.Security.AllowedOrigins = nil }, "allowed_origins"},
+		{"http allowed origin", func(c *conf.Config) {
+			c.Security.AllowedOrigins = []string{"http://app.edulink.id"}
+		}, "allowed_origins"},
+		{"loopback allowed origin", func(c *conf.Config) {
+			c.Security.AllowedOrigins = []string{"https://localhost:4321"}
+		}, "allowed_origins"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

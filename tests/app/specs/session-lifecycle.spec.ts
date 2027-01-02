@@ -58,9 +58,11 @@ test.describe('app · session lifecycle legacy + Hydra', () => {
     await devicesPage.expectHydraSource();
     expect(await devicesPage.sourceLabels()).toContain('Hydra SSO');
 
+    const csrfToken = (await page.context().cookies()).find((c) => c.name === 'edulink_csrf')?.value ?? '';
+    expect(csrfToken).toBeTruthy();
     const logoutRes = await page.context().request.post(`${URLS.client}/api/auth/logout`, {
       maxRedirects: 0,
-      headers: { origin: URLS.client },
+      headers: { origin: URLS.client, 'x-csrf-token': csrfToken },
     });
     expect(logoutRes.status()).toBe(303);
     expect(logoutRes.headers()['location'] ?? '').toContain('/oauth2/sessions/logout');

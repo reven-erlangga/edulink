@@ -28,6 +28,14 @@ tables with other services. Platform profile/school relations stay in
   introspection rejects tokens whose version is stale. This applies to every
   role (admin, teacher, student, parent, staff, etc.). `ChangePassword` keeps the
   current session (revokes only other sessions) by design.
+- Browser/API hardening: every `/api/*` response is sent with
+  `Cache-Control: private, no-store, max-age=0`, `Pragma: no-cache`,
+  `Expires: 0`, and `Vary: Cookie`. State-changing auth endpoints reject `GET`/`HEAD`
+  with `405 METHOD_NOT_ALLOWED`. Requests carrying `Origin`/`Referer` are checked
+  against `security.allowed_origins` (`AUTH_ALLOWED_ORIGINS`, comma-separated;
+  exact origins and wildcard hosts such as `https://*.edulink.id` are supported,
+  missing headers are allowed for server-to-server calls). Production requires
+  HTTPS non-loopback allowed origins.
 - Compose: run from the root compose; the `auth` service mounts the shared named
   volume `edulink-auth-audit-logs` at `/var/log/edulink`; `infra/fluent-bit`
   tails the JSONL file and ships events to OpenObserve stream `auth_audit`

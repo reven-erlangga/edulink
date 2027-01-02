@@ -17,7 +17,15 @@ const HYDRA_ADMIN_URL = (env('HYDRA_ADMIN_URL') ?? 'http://127.0.0.1:4445').repl
 export const hydraEnabled = env('HYDRA_ENABLED') === 'true';
 const AUDIENCE = 'https://api.edulink.id';
 
-import { AUTH_SRC_COOKIE, AUTH_SURFACE_COOKIE, HYDRA_EXP_COOKIE, IDT_COOKIE } from './session-cookies';
+import {
+  AUTH_SRC_COOKIE,
+  AUTH_SURFACE_COOKIE,
+  HYDRA_EXP_COOKIE,
+  IDT_COOKIE,
+  PKCE_MAX_AGE,
+  REFRESH_MAX_AGE,
+  sessionCookieOptions,
+} from './session-cookies';
 export { AUTH_SRC_COOKIE, AUTH_SURFACE_COOKIE, HYDRA_EXP_COOKIE };
 
 export type Surface = 'client' | 'teacher' | 'education';
@@ -74,7 +82,7 @@ export function startHydraLogin(ctx: APIContext, surface: Surface): Response {
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash('sha256').update(verifier).digest());
   const state = b64url(randomBytes(16));
-  const cookieOpts = { httpOnly: true, sameSite: 'lax' as const, path: '/', maxAge: 600 };
+  const cookieOpts = sessionCookieOptions(PKCE_MAX_AGE);
   ctx.cookies.set(`edulink_pkce_${surface}`, verifier, cookieOpts);
   ctx.cookies.set(`edulink_oauth_state_${surface}`, state, cookieOpts);
 
@@ -219,23 +227,21 @@ export async function handleHydraCallback(ctx: APIContext, surface: Surface): Pr
   if (!tokens?.access_token) return fail();
 
   const maxAge = Math.max(60, (tokens.expires_in ?? 900) - 30);
-  ctx.cookies.set(AT_COOKIE, tokens.access_token, { httpOnly: true, sameSite: 'lax', path: '/', maxAge });
+  ctx.cookies.set(AT_COOKIE, tokens.access_token, sessionCookieOptions(maxAge));
   if (tokens.refresh_token) {
-    ctx.cookies.set(RT_COOKIE, tokens.refresh_token, {
-      httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28,
-    });
+    ctx.cookies.set(RT_COOKIE, tokens.refresh_token, sessionCookieOptions(REFRESH_MAX_AGE));
   }
   if (tokens.id_token) {
-    ctx.cookies.set(IDT_COOKIE, tokens.id_token, {
-      httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28,
-    });
+    ctx.cookies.set(IDT_COOKIE, tokens.id_token, sessionCookieOptions(REFRESH_MAX_AGE));
   }
-  ctx.cookies.set(SD_COOKIE, tenantOf(ctx), { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28 });
-  ctx.cookies.set(AUTH_SRC_COOKIE, 'hydra', { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28 });
-  ctx.cookies.set(AUTH_SURFACE_COOKIE, surface, { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28 });
-  ctx.cookies.set(HYDRA_EXP_COOKIE, String(Math.floor(Date.now() / 1000) + (tokens.expires_in ?? 900)), {
-    httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28,
-  });
+  ctx.cookies.set(SD_COOKIE, tenantOf(ctx), sessionCookieOptions(REFRESH_MAX_AGE));
+  ctx.cookies.set(AUTH_SRC_COOKIE, 'hydra', sessionCookieOptions(REFRESH_MAX_AGE));
+  ctx.cookies.set(AUTH_SURFACE_COOKIE, surface, sessionCookieOptions(REFRESH_MAX_AGE));
+  ctx.cookies.set(
+    HYDRA_EXP_COOKIE,
+    String(Math.floor(Date.now() / 1000) + (tokens.expires_in ?? 900)),
+    sessionCookieOptions(REFRESH_MAX_AGE),
+  );
   ctx.cookies.delete(`edulink_pkce_${surface}`, { path: '/' });
   ctx.cookies.delete(`edulink_oauth_state_${surface}`, { path: '/' });
 
