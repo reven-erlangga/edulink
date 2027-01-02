@@ -214,7 +214,15 @@ export async function handleCallback(config: HydraConfig): Promise<TokenSet> {
 
 let refreshInFlight: Promise<TokenSet> | null = null;
 
-/** Refresh access token lewat BFF (single-flight, cookie httpOnly). */
+/**
+ * Refresh access token lewat BFF (single-flight, cookie httpOnly).
+ *
+ * SPA tidak memegang refresh token, jadi grace window client-side berbasis
+ * nilai refresh token (PR race-safety) tidak berlaku di sini: rotasi dan
+ * grace window ditangani server-side oleh sharedRefreshFlight di BFF dan
+ * auth service, dan panggilan konkuren dalam halaman ini berbagi satu
+ * POST /api/auth/refresh.
+ */
 export function refreshTokens(config: HydraConfig): Promise<TokenSet> {
   refreshInFlight ??= (async () => {
     const res = await bffPostJson(config, '/api/auth/refresh', {});

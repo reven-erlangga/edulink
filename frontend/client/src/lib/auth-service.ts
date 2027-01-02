@@ -122,16 +122,6 @@ export async function loginCredentials(input: {
   });
 }
 
-/** Refresh access token lewat apps/auth (dipakai endpoint BFF /api/auth/refresh saat Hydra authorize nonaktif). */
-export async function refreshAccessToken(
-  refreshToken: string,
-): Promise<{ ok: boolean; status: number; data?: LoginResult; error?: AuthServiceError }> {
-  return authFetch<LoginResult>('/api/v1/auth/refresh', {
-    method: 'POST',
-    body: JSON.stringify({ refresh_token: refreshToken }),
-  });
-}
-
 export async function fetchMeFromAuth(
   token: string,
 ): Promise<{ ok: boolean; status: number; data?: AuthMe; error?: AuthServiceError }> {

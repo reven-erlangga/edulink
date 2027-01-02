@@ -64,6 +64,9 @@ type SecurityConfig struct {
 	IntrospectionCacheTTL Duration `yaml:"introspection_cache_ttl"`
 	IntrospectionCacheMax int      `yaml:"introspection_cache_max_entries"`
 	ActivationTTL         Duration `yaml:"activation_ttl"`
+	// RefreshGrace is how long a just-rotated refresh token still resolves
+	// to its replacement during Refresh. Negative disables the grace cache.
+	RefreshGrace Duration `yaml:"refresh_grace"`
 	// AllowedOrigins is the browser Origin/Referer allowlist for state-changing
 	// auth API requests. Exact origins and wildcard hosts (https://*.edulink.id)
 	// are supported; missing Origin/Referer is allowed for server-to-server calls.
@@ -243,6 +246,7 @@ func Default() *Config {
 			IntrospectionCacheTTL: Duration{30 * time.Second},
 			IntrospectionCacheMax: 2048,
 			ActivationTTL:         Duration{7 * 24 * time.Hour},
+			RefreshGrace:          Duration{10 * time.Second},
 			AllowedOrigins: []string{
 				"http://localhost:4321",
 				"http://localhost:4323",
@@ -448,6 +452,11 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("AUTH_ACTIVATION_TTL"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			cfg.Security.ActivationTTL = Duration{d}
+		}
+	}
+	if v := os.Getenv("AUTH_REFRESH_GRACE"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Security.RefreshGrace = Duration{d}
 		}
 	}
 	if v := os.Getenv("AUTH_ALLOWED_ORIGINS"); v != "" {

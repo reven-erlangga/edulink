@@ -80,7 +80,11 @@ def test_cbt_integration_with_real_postgres_and_messaging_stub():
     server, thread, base = free_server(app)
     try:
         wait_ready(base)
-        teacher = auth(token_teacher())
+        # Capture once: token_teacher() embeds exp=int(time.time()), so a
+        # second call after a second boundary yields a different JWT and
+        # the messaging-auth assertion below flakes.
+        teacher_token = token_teacher()
+        teacher = auth(teacher_token)
         teacher2 = auth(token_teacher2())
         student = auth(token_student1())
         student2 = auth(token_student2())
@@ -122,7 +126,7 @@ def test_cbt_integration_with_real_postgres_and_messaging_stub():
         # Integration with Messaging service: one enrolled student -> one notification POST.
         assert len(messaging.received) == 1
         notif = messaging.received[0]
-        assert notif["auth"] == f"Bearer {token_teacher()}"
+        assert notif["auth"] == f"Bearer {teacher_token}"
         assert notif["body"]["category"] == "exam"
         assert notif["body"]["link"] == f"/exams/{exam_id}"
         assert notif["body"]["user_id"] == "55555555-5555-4555-8555-555555555555"
