@@ -10,20 +10,15 @@ import { pageStrings } from '@/lib/i18n';
 import Button from '@edulink/ui/atoms/button/Button.svelte';
 import '@edulink/ui/styles';
 import { HYDRA_PUBLIC_URL, hydraAdmin, hydraEnabled } from '@/lib/hydra';
-import { AT_COOKIE, RT_COOKIE, SD_COOKIE } from '@/lib/gql/server';
-import { AUTH_SRC_COOKIE, AUTH_SURFACE_COOKIE, HYDRA_EXP_COOKIE } from '@/lib/hydra';
+import { clearSessionCookies, ensureCsrfToken } from '@/lib/session-cookies';
 
 const challenge = Astro.url.searchParams.get('logout_challenge') ?? '';
 const locale = Astro.locals.locale ?? 'id';
 const STR = pageStrings(locale, 'auth-hydra-logout');
+const csrfToken = ensureCsrfToken(Astro.cookies);
 
 async function clearLocalSession() {
-  Astro.cookies.delete(AT_COOKIE, { path: '/' });
-  Astro.cookies.delete(RT_COOKIE, { path: '/' });
-  Astro.cookies.delete(SD_COOKIE, { path: '/' });
-  Astro.cookies.delete(AUTH_SRC_COOKIE, { path: '/' });
-  Astro.cookies.delete(AUTH_SURFACE_COOKIE, { path: '/' });
-  Astro.cookies.delete(HYDRA_EXP_COOKIE, { path: '/' });
+  clearSessionCookies(Astro.cookies);
   try {
     await Astro.session?.destroy();
   } catch {
@@ -58,6 +53,7 @@ if (challenge && hydraEnabled) {
       <h1 class="text-xl font-semibold text-neutral-900">{STR.heading}</h1>
       <p class="mt-2 text-sm text-neutral-500">{STR.text}</p>
       <form method="POST" action="/api/auth/logout" class="mt-6">
+        <input type="hidden" name="_csrf" value={csrfToken} />
         <Button type="submit" variant="danger" fullWidth>{STR.signOutButton}</Button>
       </form>
     </div>

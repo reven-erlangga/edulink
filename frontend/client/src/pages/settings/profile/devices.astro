@@ -5,7 +5,7 @@ import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import Button from '@edulink/ui/atoms/button/Button.svelte';
 import { fetchMe, shellDataFor } from '@/lib/me';
 import { listSessions } from '@/lib/auth-service';
-import { AT_COOKIE } from '@/lib/session-cookies';
+import { AT_COOKIE, ensureCsrfToken } from '@/lib/session-cookies';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
 const tenant = Astro.locals.tenant;
@@ -13,6 +13,7 @@ const locale = Astro.locals.locale ?? 'id';
 const STR = pageStrings(locale, 'settings-profile-devices');
 const err = Astro.url.searchParams.get('error') ?? '';
 const ok = Astro.url.searchParams.get('ok') ?? '';
+const csrfToken = ensureCsrfToken(Astro.cookies);
 
 const res = await listSessions(accessToken ?? '');
 if (!res.ok && res.status === 401) {
@@ -40,6 +41,7 @@ const shell = shellDataFor(await fetchMe(accessToken));
             <p class="text-xs text-neutral-500">IP {s.ip ?? '-'} · {STR.sinceWord} {s.created_at} · {STR.expiresWord} {s.expires_at}</p>
           </div>
           <form method="POST" action="/api/auth/revoke-session">
+            <input type="hidden" name="_csrf" value={csrfToken} />
             <input type="hidden" name="sessionId" value={s.id} />
             <Button type="submit" variant="danger" size="sm">{STR.revoke}</Button>
           </form>
@@ -50,6 +52,7 @@ const shell = shellDataFor(await fetchMe(accessToken));
     <div class="mt-6 flex flex-wrap gap-3">
       <Button href="/settings/profile/change-password" variant="outline">{STR.changePassword}</Button>
       <form method="POST" action="/api/auth/revoke-all">
+        <input type="hidden" name="_csrf" value={csrfToken} />
         <Button type="submit" variant="outline">{STR.signOutAll}</Button>
       </form>
     </div>

@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { loginCredentials } from '@/lib/auth-service';
 import { tenantSlugForHost } from '@/lib/tenant';
 import {
+  ACCESS_MAX_AGE,
   AT_COOKIE,
   RT_COOKIE,
   SD_COOKIE,
@@ -9,7 +10,9 @@ import {
   AUTH_SURFACE_COOKIE,
   HYDRA_EXP_COOKIE,
   IDT_COOKIE,
+  REFRESH_MAX_AGE,
   applyNoStore,
+  sessionCookieOptions,
 } from '@/lib/session-cookies';
 
 const TEACHER_APP_ENV =
@@ -44,25 +47,19 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
     return redirect(`/auth/login?error=${encodeURIComponent(code)}`, 303);
   }
 
-  cookies.set(AT_COOKIE, payload.access_token, {
-    httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 14,
-  });
-  cookies.set(RT_COOKIE, payload.refresh_token, {
-    httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28,
-  });
-  cookies.set(SD_COOKIE, subdomain, {
-    httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28,
-  });
+  cookies.set(AT_COOKIE, payload.access_token, sessionCookieOptions(ACCESS_MAX_AGE));
+  cookies.set(RT_COOKIE, payload.refresh_token, sessionCookieOptions(REFRESH_MAX_AGE));
+  cookies.set(SD_COOKIE, subdomain, sessionCookieOptions(REFRESH_MAX_AGE));
   if (payload.id_token) {
-    cookies.set(IDT_COOKIE, payload.id_token, {
-      httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28,
-    });
+    cookies.set(IDT_COOKIE, payload.id_token, sessionCookieOptions(REFRESH_MAX_AGE));
   }
-  cookies.set(AUTH_SRC_COOKIE, 'hydra', { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28 });
-  cookies.set(AUTH_SURFACE_COOKIE, 'client', { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28 });
-  cookies.set(HYDRA_EXP_COOKIE, String(Math.floor(Date.now() / 1000) + (payload.expires_in ?? 900)), {
-    httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28,
-  });
+  cookies.set(AUTH_SRC_COOKIE, 'hydra', sessionCookieOptions(REFRESH_MAX_AGE));
+  cookies.set(AUTH_SURFACE_COOKIE, 'client', sessionCookieOptions(REFRESH_MAX_AGE));
+  cookies.set(
+    HYDRA_EXP_COOKIE,
+    String(Math.floor(Date.now() / 1000) + (payload.expires_in ?? 900)),
+    sessionCookieOptions(REFRESH_MAX_AGE),
+  );
 
   const roles = payload.roles ?? (payload.role ? [payload.role] : []);
   if (roles.includes('teacher')) return applyNoStore(redirect(surfaceAppUrl('teacher', request), 303));

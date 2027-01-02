@@ -13,6 +13,9 @@ import {
   IDT_COOKIE,
   clearSessionCookies,
   applyNoStore,
+  sessionCookieOptions,
+  isProductionRuntime,
+  SESSION_COOKIE_OPTIONS,
 } from '../../../frontend/client/src/lib/session-cookies.ts';
 
 test('daftar cookie sesi mencakup legacy + Hydra + PKCE semua surface', () => {
@@ -42,5 +45,41 @@ test('clearSessionCookies menghapus SETIAP cookie sesi dengan path /', () => {
 test('applyNoStore menandai respons auth tidak boleh di-cache', () => {
   const res = applyNoStore(new Response(null, { status: 303, headers: { location: '/auth/login' } }));
   assert.match(res.headers.get('cache-control') ?? '', /no-store/);
+  assert.match(res.headers.get('vary') ?? '', /Cookie/);
+});
+
+test('opsi cookie auth terpusat: httpOnly, SameSite=Lax, path / dan secure di production', () => {
+  const dev = sessionCookieOptions(60, { secure: false });
+  assert.equal(dev.httpOnly, true);
+  assert.equal(dev.sameSite, 'lax');
+  assert.equal(dev.path, '/');
+  assert.equal(dev.secure, false);
+  assert.equal(dev.maxAge, 60);
+
+  const prod = sessionCookieOptions(60, { secure: true });
+  assert.equal(prod.secure, true, 'cookie secure wajib aktif di production');
+
+  const original = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = 'production';
+    assert.equal(isProductionRuntime(), true);
+    assert.equal(sessionCookieOptions(3600).secure, true);
+    assert.equal(SESSION_COOKIE_OPTIONS.secure, true);
+    process.env.NODE_ENV = 'development';
+    assert.equal(sessionCookieOptions(3600).secure, false);
+    assert.equal(SESSION_COOKIE_OPTIONS.secure, false);
+  } finally {
+    if (original === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = original;
+  }
+  assert.equal(isProductionRuntime({ NODE_ENV: 'production' }), true);
+  assert.equal(isProductionRuntime({ NODE_ENV: 'development' }), false);
+});
+
+test('applyNoStore menambahkan Pragma dan Expires tanpa cache', () => {
+  const res = applyNoStore(new Response('ok'));
+  assert.match(res.headers.get('cache-control') ?? '', /no-store/);
+  assert.equal(res.headers.get('pragma'), 'no-cache');
+  assert.equal(res.headers.get('expires'), '0');
   assert.match(res.headers.get('vary') ?? '', /Cookie/);
 });
