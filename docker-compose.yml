@@ -5,7 +5,6 @@ name: edulink
 # Optional infrastructure is enabled through Docker Compose profiles/toggles
 # (see `.env.example` and `infra/README.md`).
 include:
-  - path: backend/docker-compose.yml
   - path: portal/docker-compose.yml
   - path: frontend/client/docker-compose.yml
   - path: infra/pingap/docker-compose.yml

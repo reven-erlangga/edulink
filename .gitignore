@@ -5,7 +5,7 @@ dist/
 .astro/
 .svelte-kit/
 
-# Python backend
+# Python tooling
 .venv/
 __pycache__/
 *.pyc
@@ -43,8 +43,6 @@ portal/.env.orig-dev
 .e2e/videos/
 
 # Runtime/local artifacts — lihat infra/README.md §5
-backend/uploads/
-!backend/uploads/.gitkeep
 *.log
 .coverage
 htmlcov/

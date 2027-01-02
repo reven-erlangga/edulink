@@ -27,7 +27,6 @@ services:
       DOPBASE_SERVER: http://dopbase.local:8840
       DOPBASE_ENV: edulink-client/development
       DOPBASE_TOKEN: "${DOPBASE_CLIENT_TOKEN}"
-      EDULINK_BACKEND_URL: http://backend:8100/graphql
       # SSO Ory Hydra (plans/30) — admin URL internal compose, public untuk redirect browser
       HYDRA_PUBLIC_URL: "${HYDRA_PUBLIC_URL:-http://localhost:4444}"
       HYDRA_ADMIN_URL: http://hydra:4445
@@ -35,9 +34,6 @@ services:
       HYDRA_CLIENT_EDULINK_TEACHER_SECRET: "${HYDRA_TEACHER_CLIENT_SECRET:-dev-only-hydra-teacher-secret}"
       HYDRA_CLIENT_EDULINK_EDUCATION_SECRET: "${HYDRA_EDUCATION_CLIENT_SECRET:-dev-only-hydra-education-secret}"
     depends_on:
-      backend:
-        condition: service_healthy
-        required: false
       dopbase:
         condition: service_healthy
       hydra:

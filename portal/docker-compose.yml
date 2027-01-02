@@ -45,9 +45,6 @@ services:
         condition: service_healthy
       portal-redis:
         condition: service_healthy
-      backend:
-        condition: service_healthy
-        required: false
       dopbase:
         condition: service_healthy
     mem_reservation: 128M

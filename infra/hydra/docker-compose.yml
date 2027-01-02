@@ -63,7 +63,7 @@ services:
       # CORS publik: SPA teacher/education menukar kode + refresh token dari browser.
       # Preflight (OPTIONS) tak membawa kredensial client, jadi origin harus
       # terdaftar global di sini; endpoint token juga memeriksa allowed_cors_origins
-      # per client (backend/scripts/register_hydra_clients.py).
+      # per client (apps/auth hydra-register).
       SERVE_PUBLIC_CORS_ENABLED: "true"
       SERVE_PUBLIC_CORS_ALLOWED_ORIGINS: "${HYDRA_CORS_ALLOWED_ORIGINS:-http://localhost:4323,http://localhost:4324,http://*.localhost:4323,http://*.localhost:4324,https://*.edulink.com}"
       SERVE_PUBLIC_CORS_ALLOWED_HEADERS: "Authorization,Content-Type"

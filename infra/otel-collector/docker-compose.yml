@@ -15,8 +15,6 @@ services:
     volumes:
       - ../../observability/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
     depends_on:
-      backend-postgres:
-        condition: service_healthy
       openobserve:
         condition: service_started
     mem_reservation: 64M
