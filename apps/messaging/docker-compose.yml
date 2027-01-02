@@ -26,6 +26,8 @@ services:
       MESSAGING_DATABASE_URL: "postgres://messaging:messaging@messaging-postgres:5432/edulink_messaging?sslmode=disable"
       MESSAGING_JWT_SECRET: "${MESSAGING_JWT_SECRET:-dev-only-messaging-jwt-secret-change-me}"
       MESSAGING_JWT_ISSUER: "${MESSAGING_JWT_ISSUER:-edulink}"
+      MESSAGING_AUTH_INTROSPECTION_URL: "${MESSAGING_AUTH_INTROSPECTION_URL:-http://auth:8102/api/v1/auth/introspect}"
+      MESSAGING_AUTH_INTROSPECTION_TIMEOUT: "${MESSAGING_AUTH_INTROSPECTION_TIMEOUT:-3s}"
       DOPBASE_SERVER: http://dopbase.local:8840
       DOPBASE_ENV: messaging/development
       DOPBASE_TOKEN: "${DOPBASE_MESSAGING_TOKEN:-${DOPBASE_AUTH_TOKEN:-}}"

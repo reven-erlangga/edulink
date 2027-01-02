@@ -22,10 +22,10 @@ COPY --from=dopbase-cli /usr/local/bin/dopbase /usr/local/bin/dopbase
 COPY configs ./configs
 COPY migrations ./migrations
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh && chown -R app:app /app
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh && chown -R app:app /app
 USER app
 EXPOSE 8107
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 --start-period=10s \
     CMD wget -q -O /dev/null http://127.0.0.1:8107/healthz || exit 1
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["messaging"]
+CMD ["/app/messaging"]

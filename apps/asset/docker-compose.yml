@@ -28,6 +28,10 @@ services:
       DOPBASE_TOKEN: "${DOPBASE_ASSET_TOKEN}"
       ASSET_CONFIG_PATH: /app/configs/config.yaml
       ASSET_GRPC_ADDR: "0.0.0.0:9103"
+      # EnvKit Postgres is reachable on the host gateway; MinIO is the
+      # compose-managed media-minio service (host :9500 is occupied locally).
+      ASSET_DATABASE_URL: "${ASSET_DATABASE_URL:-postgres://postgres:postgres@host.docker.internal:5432/edulink_asset}"
+      ASSET_S3_ENDPOINT: "${ASSET_S3_ENDPOINT:-http://media-minio:9000}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

@@ -27,7 +27,7 @@ services:
       CBT_JWT_SECRET: "${CBT_JWT_SECRET:-dev-only-cbt-jwt-secret-change-me}"
       CBT_JWT_ISSUER: "${CBT_JWT_ISSUER:-edulink}"
       CBT_AUTH_INTROSPECTION_URL: "${CBT_AUTH_INTROSPECTION_URL:-http://auth:8102/api/v1/auth/introspect}"
-      CBT_MESSAGING_URL: "${CBT_MESSAGING_URL:-http://messaging:8107}"
+      CBT_MESSAGING_URL: "http://messaging:8107"
       CBT_CONFIG_PATH: /app/configs/config.yaml
       DOPBASE_SERVER: http://dopbase.local:8840
       DOPBASE_ENV: cbt/development
