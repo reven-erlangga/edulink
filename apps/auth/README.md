@@ -329,6 +329,8 @@ docker compose exec -T auth-postgres psql -U auth -d edulink_auth \
   < apps/auth/migrations/0004_token_version.sql
 docker compose exec -T auth-postgres psql -U auth -d edulink_auth \
   < apps/auth/migrations/0005_session_lifecycle.sql
+docker compose exec -T auth-postgres psql -U auth -d edulink_auth \
+  < apps/auth/migrations/0006_mfa_email_verification.sql
 ```
 
 `AUTH_USER_STORE`: `postgres` (production/compose) or `memory` (dev/test only).

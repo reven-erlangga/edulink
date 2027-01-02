@@ -108,6 +108,7 @@ services:
       - ./migrations/0003_identity_core.sql:/docker-entrypoint-initdb.d/04_identity_core.sql:ro
       - ./migrations/0004_token_version.sql:/docker-entrypoint-initdb.d/05_token_version.sql:ro
       - ./migrations/0005_session_lifecycle.sql:/docker-entrypoint-initdb.d/06_session_lifecycle.sql:ro
+      - ./migrations/0006_mfa_email_verification.sql:/docker-entrypoint-initdb.d/07_mfa.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U auth -d edulink_auth"]
       interval: 5s
