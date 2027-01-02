@@ -47,8 +47,8 @@ tests, and a small number of E2E journeys.
 
 | Layer | Location | Runner | Command |
 |---|---|---|---|
-| Unit (majority) | `tests/frontend/unit/`, `backend/tests/` unit, `apps/auth/tests/unit/` | node:test, pytest, go test | `pnpm test:frontend`, `scripts/reportportal/run-pytest.sh -q`, `pnpm test:auth:unit` |
-| Feature / service | `tests/backend/` API flows, backend feature/integration tests, `apps/auth/tests/feature/` | Playwright `backend-api`, pytest, go test | `pnpm test:e2e:api`, `pnpm test:backend`, `pnpm test:auth:feature` |
+| Unit (majority) | `tests/frontend/unit/`, `apps/auth/tests/unit/` | node:test, go test | `pnpm test:frontend`, `pnpm test:auth:unit` |
+| Feature / service | `apps/auth/tests/feature/` | go test | `pnpm test:auth:feature` |
 | E2E (few, central) | `tests/app/` | Playwright `app-e2e` | `pnpm test:e2e:app` |
 | Integration (per service) | `apps/*/tests/integration/` | go test `-tags integration`, pytest, cargo, mvn | `pnpm test:auth:integration`, `pnpm test:platform:integration` |
 
@@ -66,7 +66,6 @@ the shared `RP_*` environment contract. When `RP_API_KEY` is set:
 
 - Playwright adds `@reportportal/agent-js-playwright` automatically.
 - `pnpm test:frontend` / `tests/frontend/unit` uses the custom node:test reporter.
-- `run-pytest.sh` enables `pytest-reportportal` (`--reportportal`).
 - `run-go-tests.sh` / `pnpm test:auth*` streams `go test -json` to `gorp report test2json`.
 
 ```bash

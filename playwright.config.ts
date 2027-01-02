@@ -4,7 +4,6 @@ import { playwrightReportPortalReporter } from './tests/support/reportportal';
 
 /**
  * Playwright Test configuration for the whole `/tests` tree:
- * - `backend-api`: GraphQL API contract/workflow tests (no browser needed)
  * - `app-e2e`: browser tests for admin, teacher, and education apps (POM)
  *
  * Reports: playwright-smart-reporter (single file, opens over file://) plus list.
@@ -43,11 +42,6 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
   },
   projects: [
-    {
-      name: 'backend-api',
-      testDir: './tests/backend',
-      testMatch: '**/*.spec.ts',
-    },
     {
       name: 'app-e2e',
       testDir: './tests/app',
