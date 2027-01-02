@@ -36,9 +36,12 @@ COMPOSE_PROFILES=sso,email docker compose up -d
 
 The API key is stored only as a SHA-256 hash in `api_keys`. The reset template
 body lives in `templates/password-reset.html` and is injected by `seed.sh`; it
-uses Plunk Liquid variables `{{ name }}`, `{{ reset_url }}`,
-`{{ expires_minutes }}`, and `{{ tenant }}`, supplied by the auth service as
-transient template data (`persistent: false`).
+uses Plunk Liquid variables `{{ name }}`, `{{ email }}`, `{{ reset_url }}`,
+`{{ login_url }}`, `{{ expires_minutes }}`, `{{ tenant }}`, and `{{ year }}`,
+supplied by the auth service as transient template data (`persistent: false`).
+`apps/auth` selects this template through
+`AUTH_PLUNK_PASSWORD_RESET_TEMPLATE_ID` (config `plunk.password_reset_template_id`,
+default `11111111-1111-4111-8111-111111111111`).
 
 To reset all Plunk state (destructive):
 
