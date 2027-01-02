@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
-import { refreshViaHydra, type Surface } from '@/lib/hydra';
+import { refreshAccessToken } from '@/lib/auth-service';
+import { hydraEnabled, refreshViaHydra, type Surface } from '@/lib/hydra';
 import {
   AT_COOKIE,
   AUTH_SURFACE_COOKIE,
@@ -33,7 +34,21 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     return applyNoStore(jsonResponse(request, { reason: 'TOKEN_INVALID' }, 401));
   }
   const surface = surfaceFromCookie(cookies.get(AUTH_SURFACE_COOKIE)?.value);
-  const refreshed = await refreshViaHydra(refreshToken, surface);
+  // Cabang sama dengan middleware: token dari alur Hydra BFF di-refresh
+  // langsung ke Hydra dengan client surface penerbitnya; token dari login
+  // credentials diterbitkan apps/auth (client edulink-auth) sehingga wajib
+  // lewat POST /api/v1/auth/refresh miliknya.
+  const viaAuthService = hydraEnabled ? null : await refreshAccessToken(refreshToken);
+  const refreshed = hydraEnabled
+    ? await refreshViaHydra(refreshToken, surface)
+    : viaAuthService?.ok && viaAuthService.data?.access_token
+      ? {
+          at: viaAuthService.data.access_token,
+          rt: viaAuthService.data.refresh_token ?? refreshToken,
+          expiresIn: viaAuthService.data.expires_in ?? 900,
+          idToken: viaAuthService.data.id_token,
+        }
+      : null;
   if (!refreshed) {
     clearSessionCookies(cookies);
     return applyNoStore(jsonResponse(request, { reason: 'TOKEN_INVALID' }, 401));

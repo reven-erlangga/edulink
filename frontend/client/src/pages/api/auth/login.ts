@@ -41,7 +41,6 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
     cookies.set(IDT_COOKIE, payload.id_token, sessionCookieOptions(REFRESH_MAX_AGE));
   }
   cookies.set(AUTH_SRC_COOKIE, 'hydra', sessionCookieOptions(REFRESH_MAX_AGE));
-  cookies.set(AUTH_SURFACE_COOKIE, 'client', sessionCookieOptions(REFRESH_MAX_AGE));
   cookies.set(
     HYDRA_EXP_COOKIE,
     String(Math.floor(Date.now() / 1000) + (payload.expires_in ?? 900)),
@@ -49,6 +48,14 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
   );
 
   const roles = payload.roles ?? (payload.role ? [payload.role] : []);
+  // Cookie surface harus menamai client Hydra penerbit token — refresh BFF
+  // berikutnya memakai client yang sama (token Hydra terikat client).
+  const loginSurface = roles.includes('teacher')
+    ? 'teacher'
+    : roles.includes('student') || roles.includes('parent')
+      ? 'education'
+      : 'client';
+  cookies.set(AUTH_SURFACE_COOKIE, loginSurface, sessionCookieOptions(REFRESH_MAX_AGE));
   // Surface SPA: access token hanya lewat code handoff sekali pakai di
   // fragment (refresh tetap di cookie httpOnly BFF) — lihat
   // docs/auth-bff-spa-unification.md. Surface client tetap redirect biasa.

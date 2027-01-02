@@ -44,16 +44,19 @@ const SURFACES: Record<Surface, SurfaceCfg> = {
     callbackPath: '/api/auth/callback',
     home: '/settings/profile',
   },
+  // Redirect URI terdaftar di Hydra untuk semua surface adalah callback
+  // bersama di origin BFF (`/api/auth/callback`); surface dideteksi dari
+  // cookie state per-surface di handler callback.
   teacher: {
     clientId: 'edulink-teacher',
     secret: env('HYDRA_CLIENT_EDULINK_TEACHER_SECRET') ?? env('HYDRA_TEACHER_CLIENT_SECRET'),
-    callbackPath: '/teacher/api/auth/callback',
+    callbackPath: '/api/auth/callback',
     home: '/teacher',
   },
   education: {
     clientId: 'edulink-education',
     secret: env('HYDRA_CLIENT_EDULINK_EDUCATION_SECRET') ?? env('HYDRA_EDUCATION_CLIENT_SECRET'),
-    callbackPath: '/education/api/auth/callback',
+    callbackPath: '/api/auth/callback',
     home: '/education',
   },
 };

@@ -38,6 +38,17 @@ export default defineConfig({
   ],
 
   vite: {
+    // Dev server Vite menjawab preflight CORS sebelum handler endpoint;
+    // tanpa ini fetch credentialed dari origin SPA (guru/belajar) gagal di
+    // dev karena Allow-Credentials kosong. Origin tetap dipantulkan hanya
+    // untuk preflight — guard Origin/CSRF di middleware tetap otoritatif.
+    server: {
+      cors: {
+        origin: true,
+        credentials: true,
+        methods: ['GET', 'POST', 'OPTIONS'],
+      },
+    },
     // svelte-heros-v2 tidak di-prebundle: scan gagal pada subpath ikon dan
     // runtime Svelte ganda merusak hidrasi island di dev (prod build aman).
     optimizeDeps: { exclude: ['svelte-heros-v2'] },
