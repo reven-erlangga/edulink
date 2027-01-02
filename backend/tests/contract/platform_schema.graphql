@@ -1,0 +1,60 @@
+schema {
+  query: PlatformQuery
+  mutation: PlatformMutation
+}
+
+type ActiveDpaGql {
+  version: String!
+  title: String!
+  body: String!
+  effectiveAt: String
+}
+
+input CreateOrgArgs {
+  name: String!
+  subdomain: String!
+  ownerEmail: String!
+  ownerPassword: String!
+  ownerFullName: String!
+  planCode: String = null
+}
+
+type FunnelStage {
+  stage: String!
+  organizations: Int!
+  events: Int!
+}
+
+type OrgCreated {
+  organizationId: ID!
+  subdomain: String!
+  ownerUserId: ID!
+}
+
+type PlatformMe {
+  platformUserId: ID!
+  role: String!
+  permissions: [String!]!
+}
+
+type PlatformMutation {
+  activateSchoolInvitation(token: String!, newPassword: String!, schoolName: String = null, logoDataUrl: String = null, acceptDpa: Boolean! = false): SchoolActivationResult!
+  platformLogin(email: String!, password: String!): String!
+  createOrganization(args: CreateOrgArgs!): OrgCreated!
+  tenantCacheInvalidate(tenantId: String!): Boolean!
+  createPlatformAnnouncement(tenantId: String!, title: String!, body: String!, isPinned: Boolean! = false): Boolean!
+}
+
+type PlatformQuery {
+  activeDpa: ActiveDpaGql!
+  weeklyActiveSchools(days: Int! = 7): Int!
+  onboardingFunnel: [FunnelStage!]!
+  me: PlatformMe!
+  health: String!
+}
+
+type SchoolActivationResult {
+  organizationId: ID!
+  subdomain: String!
+  schoolName: String!
+}

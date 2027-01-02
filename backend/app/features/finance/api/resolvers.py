@@ -26,7 +26,135 @@ from app.features.finance.api.types import (  # noqa: F401
     StudentBillGql,
 )
 from app.features.finance.infrastructure import repository as finance_repo
+from app.gateway.adapters import FinanceServiceGateway
+from app.gateway.config import domain_enabled
 from app.shared.context import TenantContext
+from app.shared.errors import AppError
+
+
+def _gw_headers(ctx: Any) -> dict[str, str]:
+    return dict(getattr(ctx.request, "headers", {}) or {})
+
+
+def _gw_error(exc: AppError) -> GraphQLError:
+    return GraphQLError(exc.message, extensions=exc.to_graphql_extensions())
+
+
+def _gw_bill_type(r: dict[str, Any]) -> BillTypeGql:
+    return BillTypeGql(
+        id=strawberry.ID(str(r["id"])),
+        school_id=strawberry.ID(str(r["school_id"])),
+        code=str(r.get("code") or ""),
+        name=str(r.get("name") or ""),
+        default_amount=int(r.get("default_amount") or 0),
+        frequency=str(r.get("frequency") or "monthly"),
+        is_active=bool(r.get("is_active")),
+    )
+
+
+def _gw_student_bill(r: dict[str, Any]) -> StudentBillGql:
+    return StudentBillGql(
+        id=strawberry.ID(str(r["id"])),
+        school_id=strawberry.ID(str(r["school_id"])),
+        student_id=strawberry.ID(str(r["student_id"])),
+        bill_type_id=strawberry.ID(str(r["bill_type_id"])),
+        title=str(r.get("title") or ""),
+        amount=int(r.get("amount") or 0),
+        discount_amount=int(r.get("discount_amount") or 0),
+        credit_applied=int(r.get("credit_applied") or 0),
+        paid_amount=int(r.get("paid_amount") or 0),
+        due_date=str(r.get("due_date") or ""),
+        period_month=r.get("period_month") or None,
+        status=str(r.get("status") or ""),
+        void_reason=r.get("void_reason") or None,
+    )
+
+
+def _gw_payment(r: dict[str, Any]) -> PaymentGql:
+    paid_at = r.get("paid_at") or r.get("verified_at") or r.get("created_at") or ""
+    return PaymentGql(
+        id=strawberry.ID(str(r["id"])),
+        student_bill_id=strawberry.ID(str(r.get("student_bill_id") or r.get("studentBillId") or "")),
+        student_id=strawberry.ID(str(r.get("student_id") or r.get("studentId") or "")),
+        amount=int(r.get("amount") or 0),
+        method=str(r.get("method") or ""),
+        reference_no=r.get("reference_no") or None,
+        status=str(r.get("status") or ""),
+        paid_at=str(paid_at),
+    )
+
+
+def _gw_summary(r: dict[str, Any]) -> FinanceSummaryGql:
+    return FinanceSummaryGql(
+        total_billed=int(r.get("total_billed") or 0),
+        total_paid=int(r.get("total_paid") or 0),
+        total_outstanding=int(r.get("total_outstanding") or 0),
+        unpaid_count=int(r.get("unpaid_count") or 0),
+        partial_count=int(r.get("partial_count") or 0),
+        paid_count=int(r.get("paid_count") or 0),
+    )
+
+
+def _gw_my_bill(r: dict[str, Any]) -> EducationBillGql:
+    return EducationBillGql(
+        id=strawberry.ID(str(r["id"])),
+        title=str(r.get("title") or ""),
+        student_id=strawberry.ID(str(r["student_id"])),
+        student_name=str(r.get("student_name") or ""),
+        due=int(r.get("due") or 0),
+        due_date=r.get("due_date") or None,
+    )
+
+
+def _gw_bulk_preview(r: dict[str, Any]) -> BulkBillPreviewGql:
+    return BulkBillPreviewGql(
+        total_students=int(r.get("total_students") or 0),
+        to_create=int(r.get("to_create") or 0),
+        skipped_existing=int(r.get("skipped_existing") or 0),
+        prorated_count=int(r.get("prorated_count") or 0),
+        sample=[
+            BulkBillSampleGql(
+                student_nis=str(s.get("student_nis") or ""),
+                student_name=str(s.get("student_name") or ""),
+                amount=int(s.get("amount") or 0),
+            )
+            for s in (r.get("sample") or [])
+        ],
+    )
+
+
+def _gw_bulk_result(r: dict[str, Any]) -> BulkBillResultGql:
+    return BulkBillResultGql(
+        created=int(r.get("created") or 0),
+        skipped=int(r.get("skipped") or 0),
+        total=int(r.get("total") or 0),
+        duplicate=bool(r.get("duplicate")),
+    )
+
+
+def _gw_gateway_settings(r: dict[str, Any]) -> PaymentGatewaySettingsGql:
+    return PaymentGatewaySettingsGql(
+        provider=str(r.get("provider") or "midtrans"),
+        environment=str(r.get("environment") or "sandbox"),
+        merchant_id=r.get("merchant_id") or None,
+        client_key=r.get("client_key") or None,
+        has_server_key=bool(r.get("has_server_key")),
+        server_key_masked=str(r.get("server_key_masked") or ""),
+        is_active=bool(r.get("is_active")),
+        verified_at=r.get("verified_at") or None,
+        last_error=r.get("last_error") or None,
+        webhook_path=str(r.get("webhook_path") or ""),
+    )
+
+
+def _gw_payment_link(r: dict[str, Any]) -> PaymentLinkGql:
+    return PaymentLinkGql(
+        order_id=str(r.get("order_id") or ""),
+        snap_token=r.get("snap_token") or None,
+        redirect_url=r.get("redirect_url") or None,
+        gross_amount=int(r.get("gross_amount") or 0),
+        status=str(r.get("status") or "pending"),
+    )
 
 
 async def _fetch_payment_gateway_settings(
@@ -43,6 +171,14 @@ async def _fetch_payment_gateway_settings(
     access = await ctx.authenticate()
     if not _is_org_admin(access):
         raise GraphQLError("hanya owner/admin yang dapat mengelola integrasi pembayaran", extensions={"code": "PERMISSION_DENIED"})
+    if domain_enabled("finance") and ctx._token():
+        try:
+            settings_gw = await FinanceServiceGateway().gateway_settings(
+                token=ctx._token() or "", request_headers=_gw_headers(ctx),
+            )
+        except AppError as exc:
+            raise _gw_error(exc) from exc
+        return _gw_gateway_settings(settings_gw)
     async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
         r = await finance_repo.fetch_payment_gateway_settings_row(conn, str(access.organization_id))
     req = getattr(ctx, "request", None)
@@ -69,6 +205,14 @@ class FinanceQuery:
     async def bill_types(self, info: strawberry.Info) -> list[BillTypeGql]:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("finance") and ctx._token():
+            try:
+                rows_gw = await FinanceServiceGateway().bill_types(
+                    token=ctx._token() or "", request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_bill_type(r) for r in rows_gw]
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await finance_repo.fetch_bill_types(conn)
         return [
@@ -89,6 +233,14 @@ class FinanceQuery:
     ) -> list[StudentBillGql]:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("finance") and ctx._token():
+            try:
+                rows_gw = await FinanceServiceGateway().bills(
+                    token=ctx._token() or "", status=status, request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_student_bill(r) for r in rows_gw]
         where = "TRUE"
         params: dict[str, str] = {}
         if status:
@@ -123,6 +275,18 @@ class FinanceQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.PAYMENT_READ)
+        if domain_enabled("finance") and ctx._token():
+            try:
+                rows_gw = await FinanceServiceGateway().payments(
+                    token=ctx._token() or "",
+                    student_bill_id=str(student_bill_id) if student_bill_id else None,
+                    status=status,
+                    payment_id=str(payment_id) if payment_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_payment(r) for r in rows_gw]
         params: dict[str, Any] = {}
         clauses = []
         if student_bill_id:
@@ -146,6 +310,14 @@ class FinanceQuery:
     async def finance_summary(self, info: strawberry.Info) -> FinanceSummaryGql:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("finance") and ctx._token():
+            try:
+                summary_gw = await FinanceServiceGateway().summary(
+                    token=ctx._token() or "", request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_summary(summary_gw)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             row = await finance_repo.fetch_finance_summary(conn)
         billed = int(row[0]) if row else 0
@@ -166,6 +338,16 @@ class FinanceQuery:
         """Tagihan belum lunas untuk siswa sendiri / anak orang tua (dengan id untuk bayar online)."""
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("finance") and ctx._token():
+            try:
+                rows_gw = await FinanceServiceGateway().my_bills(
+                    token=ctx._token() or "",
+                    student_id=str(student_id) if student_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_my_bill(r) for r in rows_gw]
         me = str(access.user_id)
         roles = set(access.roles)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
@@ -217,6 +399,16 @@ class FinanceMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.BILL_WRITE)
+        if domain_enabled("finance") and ctx._token():
+            try:
+                created_gw = await FinanceServiceGateway().create_bill_type(
+                    token=ctx._token() or "", school_id=str(school_id), code=code,
+                    name=name, default_amount=default_amount, frequency=frequency,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_bill_type(created_gw)
         bt_id = uuid.uuid4()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             await finance_repo.insert_bill_type(
@@ -248,6 +440,16 @@ class FinanceMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.BILL_READ)
+        if domain_enabled("finance") and ctx._token():
+            try:
+                preview_gw = await FinanceServiceGateway().preview_bulk_bills(
+                    token=ctx._token() or "", school_id=str(school_id),
+                    bill_type_id=str(bill_type_id), title=title, due_date=due_date,
+                    period_month=period_month, request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_bulk_preview(preview_gw)
         try:
             due = date.fromisoformat(due_date)
         except ValueError:
@@ -322,6 +524,17 @@ class FinanceMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.BILL_WRITE)
+        if domain_enabled("finance") and ctx._token():
+            try:
+                result_gw = await FinanceServiceGateway().generate_bulk_bills(
+                    token=ctx._token() or "", school_id=str(school_id),
+                    bill_type_id=str(bill_type_id), title=title, due_date=due_date,
+                    period_month=period_month, idempotency_key=idempotency_key,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_bulk_result(result_gw)
         if uuid.UUID(str(school_id)) not in access.accessible_schools:
             raise GraphQLError("school out of scope", extensions={"code": "PERMISSION_DENIED"})
         try:
@@ -410,6 +623,16 @@ class FinanceMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.BILL_WRITE)
+        if domain_enabled("finance") and ctx._token():
+            try:
+                payment_gw = await FinanceServiceGateway().record_payment(
+                    token=ctx._token() or "", student_bill_id=str(student_bill_id),
+                    amount=amount, method=method, reference_no=reference_no, notes=notes,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_payment(payment_gw)
         if amount <= 0:
             raise GraphQLError("amount must be greater than 0", extensions={"code": "BAD_REQUEST"})
         pay_id = uuid.uuid4()
@@ -447,6 +670,15 @@ class FinanceMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.BILL_WRITE)
+        if domain_enabled("finance") and ctx._token():
+            try:
+                verified_gw = await FinanceServiceGateway().verify_payment(
+                    token=ctx._token() or "", payment_id=str(payment_id),
+                    approve=approve, reason=reason, request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_payment(verified_gw)
         now = datetime.now(timezone.utc)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             p = await finance_repo.fetch_payment_by_id(conn, str(payment_id))
@@ -520,6 +752,14 @@ class FinanceMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.BILL_VOID)
+        if domain_enabled("finance") and ctx._token():
+            try:
+                return await FinanceServiceGateway().void_bill(
+                    token=ctx._token() or "", student_bill_id=str(student_bill_id),
+                    reason=reason, request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         if not (reason or "").strip():
             raise GraphQLError("void reason required", extensions={"code": "BAD_REQUEST"})
         status = compute_bill_status(amount=0, discount_amount=0, credit_applied=0, paid_amount=0, is_void=True)
@@ -551,6 +791,17 @@ class FinanceMutation:
         access = await ctx.authenticate()
         if not _is_org_admin(access):
             raise GraphQLError("hanya owner/admin yang dapat mengelola integrasi pembayaran", extensions={"code": "PERMISSION_DENIED"})
+        if domain_enabled("finance") and ctx._token():
+            try:
+                saved_gw = await FinanceServiceGateway().save_gateway_settings(
+                    token=ctx._token() or "", environment=environment,
+                    client_key=client_key, server_key=server_key,
+                    merchant_id=merchant_id, is_active=is_active,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_gateway_settings(saved_gw)
         env = (environment or "sandbox").strip().lower()
         if env not in {"sandbox", "production"}:
             raise GraphQLError("environment harus sandbox|production", extensions={"code": "BAD_REQUEST"})
@@ -593,6 +844,16 @@ class FinanceMutation:
         access = await ctx.authenticate()
         if not _is_org_admin(access):
             raise GraphQLError("hanya owner/admin", extensions={"code": "PERMISSION_DENIED"})
+        if domain_enabled("finance") and ctx._token():
+            try:
+                result_gw = await FinanceServiceGateway().test_gateway_connection(
+                    token=ctx._token() or "", request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return PaymentTestResultGql(
+                ok=bool(result_gw.get("ok")), message=result_gw.get("message") or None,
+            )
         org = str(access.organization_id)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             row = await finance_repo.fetch_gateway_environment_and_server_key(conn, org)
@@ -609,6 +870,15 @@ class FinanceMutation:
 
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("finance") and ctx._token():
+            try:
+                link_gw = await FinanceServiceGateway().create_payment_link(
+                    token=ctx._token() or "", student_bill_id=str(student_bill_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_payment_link(link_gw)
         me = str(access.user_id)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             bill = await finance_repo.fetch_bill_for_payment_link(conn, str(student_bill_id))

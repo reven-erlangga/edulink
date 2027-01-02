@@ -34,8 +34,35 @@ from app.features.identity_access.api.types import (
     UserType,
 )
 from app.features.identity_access.infrastructure import repository as repo
+from app.gateway.adapters import AccessServiceGateway, AuthServiceGateway
+from app.gateway.config import domain_enabled
 from app.shared.context import TenantContext
+from app.shared.errors import AppError
 from app.shared.graphql_ids import gid, gid_opt
+
+
+def _gql_error(exc: AppError) -> GraphQLError:
+    return GraphQLError(exc.message, extensions=exc.to_graphql_extensions())
+
+
+def _request_headers(info: "strawberry.Info") -> dict[str, str]:
+    return dict(info.context.request.headers)
+
+
+def _invitation_from_gateway(data: dict[str, object]) -> InvitationType:
+    email_raw = data.get("email")
+    phone_raw = data.get("phone")
+    return InvitationType(
+        id=gid(data.get("id")),
+        full_name=str(data.get("full_name") or data.get("name") or ""),
+        email=str(email_raw) if email_raw is not None else None,
+        phone=str(phone_raw) if phone_raw is not None else None,
+        role=str(data.get("role") or ""),
+        school_id=gid_opt(data.get("school_id") or None),
+        status=str(data.get("status") or "pending"),
+        expires_at=str(data.get("expires_at") or ""),
+        created_at=str(data.get("created_at") or ""),
+    )
 
 
 async def _it_config(ctx: TenantContext) -> ItConfig:
@@ -68,6 +95,30 @@ def _config_denied(e: PermissionDenied) -> GraphQLError:
 
 async def _resolve_me(info: "strawberry.Info") -> MeType:
     access = await info.context.authenticate()
+    if domain_enabled("auth") and info.context._token():
+        try:
+            data = await AuthServiceGateway().me(
+                token=info.context._token() or "",
+                request_headers=_request_headers(info),
+            )
+        except AppError as exc:
+            raise _gql_error(exc) from exc
+        raw_roles = data.get("roles") or []
+        roles = [
+            RoleType(role=str(r.get("role") if isinstance(r, dict) else r), school_id=None)
+            for r in raw_roles
+        ]
+        return MeType(
+            user_id=gid(data.get("user_id") or data.get("id") or access.user_id),
+            organization_id=gid(data.get("organization_id") or data.get("org_id") or access.organization_id),
+            full_name=str(data.get("full_name") or data.get("name") or ""),
+            email=str(data.get("email") or ""),
+            phone=data.get("phone"),
+            photo_url=data.get("photo_url"),
+            roles=roles,
+            permissions=list(sorted(str(p) for p in (data.get("permissions") or []))),
+            accessible_school_ids=[gid(s) for s in (data.get("accessible_school_ids") or [])],
+        )
     full_name, email, phone, photo_url = "", "", None, None
     async with pinned_session(
         info.context.db, access.organization_id, access.accessible_schools
@@ -105,6 +156,40 @@ class IdentityQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.USER_READ)
+        if domain_enabled("auth") and ctx._token():
+            try:
+                rows_gw = await AuthServiceGateway().users(
+                    token=ctx._token() or "",
+                    search=search,
+                    limit=limit,
+                    offset=offset,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            out_gw: list[UserType] = []
+            for u in rows_gw:
+                roles_gw = [
+                    RoleType(role=str(r), school_id=None)
+                    for r in (u.get("roles") or [])
+                ]
+                if role and not any(x.role == role for x in roles_gw):
+                    continue
+                if status:
+                    want_active = status.strip().lower() in {"active", "aktif", "true", "1"}
+                    if bool(u.get("is_active")) != want_active:
+                        continue
+                out_gw.append(
+                    UserType(
+                        id=gid(u.get("id")),
+                        full_name=str(u.get("full_name") or ""),
+                        email=str(u.get("email") or ""),
+                        phone=u.get("phone"),
+                        is_active=bool(u.get("is_active")),
+                        roles=roles_gw,
+                    )
+                )
+            return out_gw
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await repo.fetch_users(
@@ -132,6 +217,16 @@ class IdentityQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.USER_READ)
+        if domain_enabled("auth") and ctx._token():
+            try:
+                rows_gw = await AuthServiceGateway().invitations(
+                    token=ctx._token() or "",
+                    status=status,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            return [_invitation_from_gateway(r) for r in rows_gw]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await repo.fetch_invitations(conn, access.organization_id, status=status)
@@ -149,6 +244,24 @@ class IdentityQuery:
         """US-03: daftar perangkat/sesi aktif milik sendiri."""
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
+        if domain_enabled("auth") and ctx._token():
+            try:
+                items = await AuthServiceGateway().sessions(
+                    token=ctx._token() or "", request_headers=_request_headers(info)
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            return [
+                SessionType(
+                    id=gid(r.get("id")),
+                    device=r.get("device"),
+                    ip=r.get("ip"),
+                    user_agent=r.get("user_agent"),
+                    expires_at=str(r.get("expires_at") or ""),
+                    created_at=str(r.get("created_at") or ""),
+                )
+                for r in items
+            ]
         rows = auth_service.list_sessions(access.user_id, db_name=access.db_name)
         return [
             SessionType(
@@ -164,6 +277,19 @@ class IdentityQuery:
     async def role_matrix(self, info: "strawberry.Info") -> list[RoleMatrixType]:
         ctx: TenantContext = info.context
         await ctx.authenticate()
+        if domain_enabled("access") and ctx._token():
+            try:
+                rows = await AccessServiceGateway().roles(
+                    token=ctx._token() or "",
+                    default=True,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            return [
+                RoleMatrixType(role=str(r.get("role") or ""), permissions=list(r.get("permissions") or []))
+                for r in rows
+            ]
         from app.core.permissions import DEFAULT_ROLE_PERMISSIONS
         return [RoleMatrixType(role=r, permissions=sorted(list(p))) for r, p in DEFAULT_ROLE_PERMISSIONS.items()]
 
@@ -205,6 +331,17 @@ class IdentityMutation:
             require_permission(access, Permission.ORG_ROLE_ASSIGN)
         else:
             require_permission(access, Permission.ROLE_ASSIGN)
+        if domain_enabled("access") and ctx._token():
+            try:
+                await AccessServiceGateway().assign_role(
+                    token=ctx._token() or "",
+                    user_id=str(user_id),
+                    role=role,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            return True
         it_cfg = await _it_config(ctx)
         from app.core.rbac import PermissionDenied
         from app.domains.tenant.services.roles import role_assign as _assign
@@ -235,6 +372,17 @@ class IdentityMutation:
             require_permission(access, Permission.ORG_ROLE_ASSIGN)
         else:
             require_permission(access, Permission.ROLE_ASSIGN)
+        if domain_enabled("access") and ctx._token():
+            try:
+                await AccessServiceGateway().revoke_role(
+                    token=ctx._token() or "",
+                    user_id=str(user_id),
+                    role=role,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            return True
         it_cfg = await _it_config(ctx)
         from app.core.rbac import PermissionDenied
         from app.domains.tenant.services.roles import role_unassign as _unassign
@@ -257,6 +405,21 @@ class IdentityMutation:
     @strawberry.mutation
     async def auth_login(self, info: "strawberry.Info", args: LoginArgs) -> AuthPayload:
         req = info.context.request
+        if domain_enabled("auth"):
+            try:
+                out = await AuthServiceGateway().login(
+                    tenant=args.subdomain or req.headers.get("x-tenant-host"),
+                    identifier=args.email,
+                    password=args.password,
+                    device=req.client.host if req.client else None,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            return AuthPayload(
+                access_token=str(out.get("access_token") or ""),
+                refresh_token=str(out.get("refresh_token") or ""),
+            )
         try:
             pair = await auth_service.login(
                 args.email, args.password, args.subdomain,
@@ -285,6 +448,18 @@ class IdentityMutation:
         self, info: "strawberry.Info", refresh_token: str, subdomain: str | None = None
     ) -> AuthPayload:
         req = info.context.request
+        if domain_enabled("auth"):
+            try:
+                out = await AuthServiceGateway().refresh(
+                    refresh_token=refresh_token,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            return AuthPayload(
+                access_token=str(out.get("access_token") or ""),
+                refresh_token=str(out.get("refresh_token") or ""),
+            )
         try:
             pair = await auth_service.refresh(
                 refresh_token,
@@ -301,6 +476,16 @@ class IdentityMutation:
     async def auth_logout(
         self, info: "strawberry.Info", refresh_token: str, subdomain: str | None = None
     ) -> bool:
+        if domain_enabled("auth"):
+            try:
+                await AuthServiceGateway().logout(
+                    refresh_token=refresh_token,
+                    access_token=info.context._token(),
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            return True
         try:
             await auth_service.logout(refresh_token, subdomain=subdomain)
         except AuthError as e:
@@ -317,6 +502,16 @@ class IdentityMutation:
         `edulink_rt` tetap dipakai sebagai fallback untuk app web client."""
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
+        if domain_enabled("auth") and ctx._token():
+            try:
+                return await AuthServiceGateway().change_password(
+                    token=ctx._token() or "",
+                    old_password=old_password,
+                    new_password=new_password,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
         refresh_hint = keep_refresh_token or info.context.request.cookies.get("edulink_rt")
         keep = None
         if refresh_hint:
@@ -386,10 +581,53 @@ class IdentityMutation:
         return await _resolve_me(info)
 
     @strawberry.mutation
+    async def update_avatar(self, info: "strawberry.Info", asset_code: strawberry.ID) -> MeType:
+        """Set avatar from a presigned upload key (``avatars/...``)."""
+        from app.core.config import settings as _settings
+
+        ctx: TenantContext = info.context
+        access = await ctx.authenticate()
+        key = str(asset_code).strip()
+        if not key.startswith(("avatars/", "logos/")) or ".." in key or len(key) > 255:
+            raise GraphQLError(
+                "assetCode avatar tidak valid", extensions={"code": "VALIDATION_FAILED"}
+            )
+        base = (_settings().public_base_url or str(info.context.request.base_url)).rstrip("/")
+        photo_url = f"{base}/media/object/{key}"
+        async with pinned_session(
+            ctx.db, access.organization_id, access.accessible_schools
+        ) as conn:
+            await repo.update_my_profile_fields(conn, access.user_id, {"photo_url": photo_url})
+            await conn.commit()
+        from app.domains.tenant.services import audit as _audit
+
+        _audit.audit(
+            action="user.update_profile",
+            actor_user_id=access.user_id,
+            organization_id=access.organization_id,
+            entity_type="users",
+            entity_id=access.user_id,
+            after={"fields": ["photo_url"]},
+        )
+        return await _resolve_me(info)
+
+    @strawberry.mutation
     async def revoke_session(self, info: "strawberry.Info", session_id: strawberry.ID) -> bool:
         """US-03: kick 1 device."""
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
+        if domain_enabled("auth") and ctx._token():
+            try:
+                ok = await AuthServiceGateway().revoke_session(
+                    token=ctx._token() or "",
+                    session_id=str(session_id),
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            if not ok:
+                raise GraphQLError("sesi tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            return True
         ok = auth_service.revoke_session(access.user_id, uuid.UUID(str(session_id)), db_name=access.db_name)
         if not ok:
             raise GraphQLError("sesi tidak ditemukan", extensions={"code": "NOT_FOUND"})
@@ -400,6 +638,13 @@ class IdentityMutation:
         """US-03: logout semua device."""
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
+        if domain_enabled("auth") and ctx._token():
+            try:
+                return await AuthServiceGateway().revoke_all_sessions(
+                    token=ctx._token() or "", request_headers=_request_headers(info)
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
         auth_service.revoke_all(access.user_id, db_name=access.db_name)
         return True
 
@@ -409,6 +654,15 @@ class IdentityMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.USER_RESET_PASSWORD)
+        if domain_enabled("auth") and ctx._token():
+            try:
+                return await AuthServiceGateway().request_password_reset(
+                    token=ctx._token() or "",
+                    user_id=str(user_id),
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
         try:
             token = auth_service.request_password_reset(uuid.UUID(str(user_id)), db_name=access.db_name)
         except AuthError as e:
@@ -449,6 +703,15 @@ class IdentityMutation:
     ) -> bool:
         """US-07 public: tukar token → password baru."""
         sd = subdomain or info.context.subdomain_hint()
+        if domain_enabled("auth"):
+            try:
+                return await AuthServiceGateway().reset_password(
+                    token_value=token,
+                    password=new_password,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
         try:
             auth_service.reset_password_with_token(sd, token, new_password)
         except AuthError as e:
@@ -465,6 +728,19 @@ class IdentityMutation:
         sd = (subdomain or info.context.subdomain_hint())
         if not sd:
             raise GraphQLError("subdomain diperlukan", extensions={"code": "BAD_REQUEST"})
+        if domain_enabled("auth"):
+            try:
+                out = await AuthServiceGateway().accept_invitation(
+                    invitation_token=token,
+                    password=password,
+                    full_name=full_name,
+                    phone=phone,
+                    email=email,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            return StudentActivationOK(ok=True, user_id=gid(out.get("user_id")))
         row = await tenant_router.catalog.get_by_subdomain(sd.strip().lower())
         if row is None or not row.is_active:
             raise GraphQLError("tenant tidak aktif", extensions={"code": "TENANT_SUSPENDED"})
@@ -568,6 +844,21 @@ class IdentityMutation:
                     "sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"}
                 )
 
+        if domain_enabled("auth") and ctx._token():
+            try:
+                inv_gw = await AuthServiceGateway().create_invitation(
+                    token=ctx._token() or "",
+                    full_name=full_name.strip(),
+                    email=email.strip().lower(),
+                    phone=phone,
+                    role=role,
+                    school_id=str(sid) if sid is not None else None,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            return _invitation_from_gateway(inv_gw)
+
         import secrets
         from datetime import datetime, timedelta, timezone
 
@@ -635,6 +926,15 @@ class IdentityMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.USER_CREATE)
+        if domain_enabled("auth") and ctx._token():
+            try:
+                return await AuthServiceGateway().resend_invitation(
+                    token=ctx._token() or "",
+                    invitation_id=str(invitation_id),
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
         import secrets
         from datetime import datetime, timedelta, timezone
         new_token = secrets.token_urlsafe(32)
@@ -672,6 +972,15 @@ class IdentityMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.USER_CREATE)
+        if domain_enabled("auth") and ctx._token():
+            try:
+                return await AuthServiceGateway().cancel_invitation(
+                    token=ctx._token() or "",
+                    invitation_id=str(invitation_id),
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             await repo.cancel_invitation_row(conn, invitation_id)
@@ -686,9 +995,21 @@ class IdentityMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.USER_UPDATE)
-        engine = ctx.db
         if full_name is None and phone is None and email is None:
             return True
+        if domain_enabled("auth") and ctx._token():
+            try:
+                return await AuthServiceGateway().update_user(
+                    token=ctx._token() or "",
+                    user_id=str(user_id),
+                    full_name=full_name,
+                    phone=phone,
+                    email=email,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+        engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             await repo.update_user_row(
                 conn, user_id, access.organization_id,
@@ -713,6 +1034,15 @@ class IdentityMutation:
         require_permission(access, Permission.USER_DELETE)
         if str(user_id) == str(access.user_id):
             raise GraphQLError("tidak bisa menonaktifkan diri sendiri", extensions={"code": "BAD_REQUEST"})
+        if domain_enabled("auth") and ctx._token():
+            try:
+                return await AuthServiceGateway().deactivate_user(
+                    token=ctx._token() or "",
+                    user_id=str(user_id),
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rowcount = await repo.deactivate_user_row(conn, user_id, access.organization_id)
@@ -737,6 +1067,15 @@ class IdentityMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.USER_DELETE)
+        if domain_enabled("auth") and ctx._token():
+            try:
+                return await AuthServiceGateway().reactivate_user(
+                    token=ctx._token() or "",
+                    user_id=str(user_id),
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             await repo.reactivate_user_row(conn, user_id, access.organization_id)
@@ -775,6 +1114,43 @@ class IdentityMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.USER_CREATE)
+
+        if domain_enabled("auth") and ctx._token():
+            payload: list[dict[str, object]] = []
+            for rec in records:
+                row: dict[str, object] = {
+                    "email": (rec.email or "").strip().lower(),
+                    "full_name": (rec.fullName or "").strip(),
+                    "phone": rec.phone,
+                    "role": (rec.role or "").strip() or "student",
+                }
+                if rec.schoolId is not None:
+                    row["school_id"] = str(rec.schoolId)
+                payload.append(row)
+            try:
+                out = await AuthServiceGateway().import_users(
+                    token=ctx._token() or "",
+                    users=payload,
+                    request_headers=_request_headers(info),
+                )
+            except AppError as exc:
+                raise _gql_error(exc) from exc
+            errors_gw: list[ImportErrorType] = []
+            email_index = {
+                str(row.get("email") or ""): idx
+                for idx, row in enumerate(payload, start=1)
+            }
+            for row_out in out.get("rows") or []:
+                if not isinstance(row_out, dict):
+                    continue
+                err_text = str(row_out.get("error") or "").strip()
+                status_text = str(row_out.get("status") or "").strip().lower()
+                if err_text or status_text not in {"", "created", "ok", "pending", "invited"}:
+                    idx = email_index.get(str(row_out.get("email") or ""), 0)
+                    errors_gw.append(
+                        ImportErrorType(row=idx, reason=err_text or status_text or "gagal")
+                    )
+            return ImportResultType(created=int(out.get("created") or 0), errors=errors_gw)
 
         import re
         import secrets

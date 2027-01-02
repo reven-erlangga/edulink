@@ -7,10 +7,14 @@ memegang auth, guard permission, orkestrasi bisnis, batas transaksi
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
+import os
 import uuid
 from typing import Any
 
+import httpx
 import strawberry
 from graphql import GraphQLError
 
@@ -38,8 +42,60 @@ from app.features.people.api.types import (
     TeacherOut,
 )
 from app.features.people.infrastructure import repository as people_repo
+from app.gateway.adapters import PlatformServiceGateway
+from app.gateway.config import domain_enabled
 from app.shared.context import TenantContext
+from app.shared.errors import AppError
 from app.shared.graphql_ids import gid, gid_opt
+
+logger = logging.getLogger("edulink.people.activation")
+
+
+async def _notify_platform_activation_completed(code: str, email: str = "", full_name: str = "") -> None:
+    """Best-effort bridge to the platform Temporal activation workflow.
+
+    After the monolith finishes a student/parent activation (account created
+    in the tenant DB), notify the platform service so it can mark its code
+    used and signal the workflow to send the confirmation email. Failures are
+    logged by exception type only and never fail the user-facing activation.
+    """
+    secret = os.getenv("PLATFORM_INTERNAL_SECRET") or ""
+    if not secret:
+        try:
+            from app.core.config import settings as _settings
+
+            secret = _settings().platform_internal_secret or ""
+        except Exception:  # noqa: BLE001
+            secret = ""
+    if not secret:
+        return
+    try:
+        from app.core.config import settings as _settings2
+
+        base = (_settings2().platform_service_url or "").rstrip("/")
+    except Exception:  # noqa: BLE001
+        return
+    if not base:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.post(
+                f"{base}/api/v1/activation-codes/signal-completed",
+                json={"code": code, "email": email, "full_name": full_name},
+                headers={"X-Internal-Secret": secret},
+            )
+        if resp.status_code >= 400:
+            logger.warning("platform activation signal http_status=%s", resp.status_code)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("platform activation signal failed error=%s", type(exc).__name__)
+
+
+def _gw_headers(info: "strawberry.Info") -> dict[str, str]:
+    return dict(info.context.request.headers)
+
+
+def _gw_error(exc: AppError) -> GraphQLError:
+    return GraphQLError(exc.message, extensions=exc.to_graphql_extensions())
 
 
 async def _build_students_csv(info: "strawberry.Info", school_id: strawberry.ID | None = None) -> str:
@@ -92,6 +148,23 @@ class PeopleQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.STUDENT_READ)
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().students(
+                    token=ctx._token() or "", search=search, limit=limit,
+                    request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                StudentType(
+                    id=gid(r.get("id")),
+                    nis=str(r.get("nis") or ""),
+                    full_name=str(r.get("full_name") or ""),
+                    current_school_id=None,
+                )
+                for r in rows_gw
+            ]
 
         engine = ctx.db
         scope_sql, scope_params = access.students_scope()
@@ -121,6 +194,22 @@ class PeopleQuery:
             raise GraphQLError(
                 "list wali untuk staff saja", extensions={"code": "PERMISSION_DENIED"}
             )
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().parents(
+                    token=ctx._token() or "", request_headers=_gw_headers(info)
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                GuardianOut(
+                    id=gid(r.get("id")),
+                    full_name=str(r.get("full_name") or ""),
+                    phone=r.get("phone"),
+                    relationship=r.get("relationship"),
+                )
+                for r in rows_gw
+            ]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await people_repo.fetch_guardians(conn)
@@ -140,6 +229,23 @@ class PeopleQuery:
             raise GraphQLError(
                 "list guru untuk staff saja", extensions={"code": "PERMISSION_DENIED"}
             )
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().teachers(
+                    token=ctx._token() or "", request_headers=_gw_headers(info)
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                TeacherOut(
+                    id=gid(r.get("id")),
+                    user_id=gid(r.get("user_id")),
+                    full_name=str(r.get("full_name") or ""),
+                    email=str(r.get("email") or ""),
+                    nip=r.get("nip"),
+                )
+                for r in rows_gw
+            ]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await people_repo.fetch_teachers(
@@ -154,6 +260,23 @@ class PeopleQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.STUDENT_READ)
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().guardian_links(
+                    token=ctx._token() or "", student_id=str(student_id),
+                    request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                GuardianOut(
+                    id=gid(r.get("guardian_id")),
+                    full_name=str(r.get("full_name") or ""),
+                    phone=r.get("phone"),
+                    relationship=r.get("relationship"),
+                )
+                for r in rows_gw
+            ]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await people_repo.fetch_guardian_links(conn, str(student_id))
@@ -266,6 +389,22 @@ class PeopleQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.STUDENT_READ)
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().my_children(
+                    token=ctx._token() or "", request_headers=_gw_headers(info)
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                StudentType(
+                    id=gid(r.get("student_id") or r.get("id")),
+                    nis=str(r.get("nis") or ""),
+                    full_name=str(r.get("preferred_name") or r.get("full_name") or ""),
+                    current_school_id=None,
+                )
+                for r in rows_gw
+            ]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await people_repo.fetch_my_children(conn, str(access.user_id))
@@ -521,6 +660,9 @@ class PeopleMutation:
             after={"role": role, "user_id": str(user_id), "code": code.strip().upper(),
                    "consent": bool(role == "parent")},
         )
+        await _notify_platform_activation_completed(
+            code.strip().upper(), email=email_norm, full_name=fullname,
+        )
         return StudentActivationOK(ok=True, user_id=strawberry.ID(str(user_id)))
 
 
@@ -534,9 +676,14 @@ class PeopleMutation:
         if not sd:
             raise GraphQLError("subdomain diperlukan", extensions={"code": "BAD_REQUEST"})
         try:
-            uid = auth_service.activate_student_by_nis(sd, nis, code, password, full_name)
+            # Sync helper uses asyncio.run internally to resolve the tenant;
+            # run it in a thread so it does not collide with the request loop.
+            uid = await asyncio.to_thread(
+                auth_service.activate_student_by_nis, sd, nis, code, password, full_name,
+            )
         except AuthError as e:
             raise _auth_error(e) from e
+        await _notify_platform_activation_completed(code.strip().upper(), full_name=full_name or "")
         return StudentActivationOK(ok=True, user_id=strawberry.ID(str(uid)))
 
 
@@ -548,6 +695,16 @@ class PeopleMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.STUDENT_UPDATE)
+        if domain_enabled("platform") and ctx._token():
+            try:
+                await PlatformServiceGateway().link_guardian(
+                    token=ctx._token() or "", student_id=str(student_id),
+                    guardian_id=str(guardian_id), is_primary=is_primary,
+                    request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return True
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             await people_repo.upsert_student_guardian_link(
@@ -563,6 +720,14 @@ class PeopleMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.STUDENT_UPDATE)
+        if domain_enabled("platform") and ctx._token():
+            try:
+                return await PlatformServiceGateway().unlink_guardian(
+                    token=ctx._token() or "", student_id=str(student_id),
+                    guardian_id=str(guardian_id), request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             await people_repo.delete_student_guardian_link(conn, str(student_id), str(guardian_id))

@@ -21,7 +21,10 @@ from app.core.permissions import Permission
 from app.domains.tenant.services.scope import Access, pinned_session
 from app.features.cbt.domain import rules as cbt_service
 from app.features.cbt.infrastructure import repository as repo
+from app.gateway.adapters import CbtServiceGateway
+from app.gateway.config import domain_enabled
 from app.shared.context import TenantContext
+from app.shared.errors import AppError
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 _EXAM_CFG_KEYS = (
@@ -655,6 +658,247 @@ class ExamProctorResultGql:
     message: str
 
 
+def _gw_headers(ctx: Any) -> dict[str, str]:
+    return dict(getattr(ctx.request, "headers", {}) or {})
+
+
+def _gw_error(exc: AppError) -> GraphQLError:
+    return GraphQLError(exc.message, extensions=exc.to_graphql_extensions())
+
+
+def _gid_opt(value: Any) -> strawberry.ID | None:
+    return strawberry.ID(str(value)) if value else None
+
+
+def _gw_exam_defaults(r: dict[str, Any]) -> ExamDefaultsGql:
+    return ExamDefaultsGql(
+        proctoring_enabled=bool(r.get("proctoring_enabled")),
+        tab_switch_detection=bool(r.get("tab_switch_detection")),
+        fullscreen_required=bool(r.get("fullscreen_required")),
+        block_copy_paste=bool(r.get("block_copy_paste")),
+        max_violations=int(r.get("max_violations") or 0),
+        debounce_seconds=int(r.get("debounce_seconds") or 0),
+        arm_delay_ms=int(r.get("arm_delay_ms") or 0),
+        heartbeat_seconds=int(r.get("heartbeat_seconds") or 0),
+        grace_seconds=int(r.get("grace_seconds") or 0),
+        counted_events=[str(x) for x in (r.get("counted_events") or [])],
+    )
+
+
+def _gw_teacher_option(r: dict[str, Any]) -> ExamTeacherOptionGql:
+    return ExamTeacherOptionGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        label=str(r.get("label") or ""),
+        is_correct=bool(r.get("is_correct")),
+        position=int(r.get("position") or 0),
+    )
+
+
+def _gw_teacher_question(r: dict[str, Any]) -> ExamTeacherQuestionGql:
+    return ExamTeacherQuestionGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        question_type=str(r.get("question_type") or "multiple_choice"),
+        prompt=str(r.get("prompt") or ""),
+        points=float(r.get("points") or 0.0),
+        position=int(r.get("position") or 0),
+        options=[_gw_teacher_option(o) for o in (r.get("options") or [])],
+    )
+
+
+def _gw_exam(r: dict[str, Any]) -> ExamGql:
+    return ExamGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        school_id=strawberry.ID(str(r.get("school_id") or "")),
+        class_id=strawberry.ID(str(r.get("class_id") or "")),
+        class_name=str(r.get("class_name") or ""),
+        subject_id=_gid_opt(r.get("subject_id")),
+        subject_name=r.get("subject_name") or None,
+        title=str(r.get("title") or ""),
+        description=r.get("description") or None,
+        start_at=str(r.get("start_at") or ""),
+        end_at=str(r.get("end_at") or ""),
+        duration_minutes=int(r.get("duration_minutes") or 0),
+        shuffle_questions=bool(r.get("shuffle_questions")),
+        shuffle_options=bool(r.get("shuffle_options")),
+        show_result=bool(r.get("show_result")),
+        proctoring_enabled=bool(r.get("proctoring_enabled")),
+        tab_switch_detection=bool(r.get("tab_switch_detection")),
+        fullscreen_required=bool(r.get("fullscreen_required")),
+        block_copy_paste=bool(r.get("block_copy_paste")),
+        max_violations=int(r.get("max_violations") or 0),
+        status=str(r.get("status") or "draft"),
+        question_count=int(r.get("question_count") or 0),
+        total_points=float(r.get("total_points") or 0.0),
+        attempt_count=int(r.get("attempt_count") or 0),
+        submitted_count=int(r.get("submitted_count") or 0),
+        created_at=str(r.get("created_at") or ""),
+        questions=[_gw_teacher_question(q) for q in (r.get("questions") or [])],
+    )
+
+
+def _gw_monitor_attempt(r: dict[str, Any]) -> ExamMonitorAttemptGql:
+    return ExamMonitorAttemptGql(
+        attempt_id=strawberry.ID(str(r.get("attempt_id") or "")),
+        student_id=strawberry.ID(str(r.get("student_id") or "")),
+        student_name=str(r.get("student_name") or "Siswa"),
+        nis=str(r.get("nis") or ""),
+        status=str(r.get("status") or ""),
+        started_at=str(r.get("started_at") or ""),
+        expires_at=str(r.get("expires_at") or ""),
+        submitted_at=r.get("submitted_at") or None,
+        score=float(r["score"]) if r.get("score") is not None else None,
+        max_score=float(r["max_score"]) if r.get("max_score") is not None else None,
+        violation_count=int(r.get("violation_count") or 0),
+        max_violations=int(r.get("max_violations") or 0),
+        last_seen_at=r.get("last_seen_at") or None,
+        event_count=int(r.get("event_count") or 0),
+        counted_event_count=int(r.get("counted_event_count") or 0),
+        last_event_type=r.get("last_event_type") or None,
+        last_event_at=r.get("last_event_at") or None,
+        submit_reason=r.get("submit_reason") or None,
+    )
+
+
+def _gw_proctor_event(r: dict[str, Any]) -> ExamProctorEventGql:
+    return ExamProctorEventGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        event_type=str(r.get("event_type") or ""),
+        counted=bool(r.get("counted")),
+        occurred_at=str(r.get("occurred_at") or ""),
+        client_ts=r.get("client_ts") or None,
+    )
+
+
+def _gw_my_exam(r: dict[str, Any]) -> MyExamGql:
+    return MyExamGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        title=str(r.get("title") or ""),
+        description=r.get("description") or None,
+        class_name=str(r.get("class_name") or ""),
+        subject_name=r.get("subject_name") or None,
+        start_at=str(r.get("start_at") or ""),
+        end_at=str(r.get("end_at") or ""),
+        duration_minutes=int(r.get("duration_minutes") or 0),
+        show_result=bool(r.get("show_result")),
+        proctoring_enabled=bool(r.get("proctoring_enabled")),
+        tab_switch_detection=bool(r.get("tab_switch_detection")),
+        fullscreen_required=bool(r.get("fullscreen_required")),
+        block_copy_paste=bool(r.get("block_copy_paste")),
+        max_violations=int(r.get("max_violations") or 0),
+        phase=str(r.get("phase") or "upcoming"),
+        can_start=bool(r.get("can_start")),
+        attempt_id=_gid_opt(r.get("attempt_id")),
+        attempt_status=r.get("attempt_status") or None,
+        score=float(r["score"]) if r.get("score") is not None else None,
+        max_score=float(r["max_score"]) if r.get("max_score") is not None else None,
+        submitted_at=r.get("submitted_at") or None,
+        violation_count=int(r.get("violation_count") or 0),
+    )
+
+
+def _gw_attempt_option(r: dict[str, Any]) -> ExamAttemptOptionGql:
+    return ExamAttemptOptionGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        label=str(r.get("label") or ""),
+        position=int(r.get("position") or 0),
+    )
+
+
+def _gw_attempt_question(r: dict[str, Any]) -> ExamAttemptQuestionGql:
+    return ExamAttemptQuestionGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        prompt=str(r.get("prompt") or ""),
+        points=float(r.get("points") or 0.0),
+        position=int(r.get("position") or 0),
+        options=[_gw_attempt_option(o) for o in (r.get("options") or [])],
+        selected_option_id=_gid_opt(r.get("selected_option_id")),
+        is_correct=r.get("is_correct") if r.get("is_correct") is not None else None,
+        correct_option_id=_gid_opt(r.get("correct_option_id")),
+    )
+
+
+def _gw_attempt(r: dict[str, Any]) -> ExamAttemptGql:
+    return ExamAttemptGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        exam_id=strawberry.ID(str(r.get("exam_id") or "")),
+        exam_title=str(r.get("exam_title") or ""),
+        class_name=str(r.get("class_name") or ""),
+        subject_name=r.get("subject_name") or None,
+        status=str(r.get("status") or ""),
+        started_at=str(r.get("started_at") or ""),
+        expires_at=str(r.get("expires_at") or ""),
+        submitted_at=r.get("submitted_at") or None,
+        server_time=str(r.get("server_time") or ""),
+        score=float(r["score"]) if r.get("score") is not None else None,
+        max_score=float(r["max_score"]) if r.get("max_score") is not None else None,
+        show_result=bool(r.get("show_result")),
+        proctoring_enabled=bool(r.get("proctoring_enabled")),
+        tab_switch_detection=bool(r.get("tab_switch_detection")),
+        fullscreen_required=bool(r.get("fullscreen_required")),
+        block_copy_paste=bool(r.get("block_copy_paste")),
+        max_violations=int(r.get("max_violations") or 0),
+        arm_delay_ms=int(r.get("arm_delay_ms") or 0),
+        heartbeat_seconds=int(r.get("heartbeat_seconds") or 0),
+        grace_seconds=int(r.get("grace_seconds") or 0),
+        violation_count=int(r.get("violation_count") or 0),
+        submit_reason=r.get("submit_reason") or None,
+        questions=[_gw_attempt_question(q) for q in (r.get("questions") or [])],
+    )
+
+
+def _gw_attempt_status(r: dict[str, Any]) -> ExamAttemptStatusGql:
+    return ExamAttemptStatusGql(
+        attempt_id=strawberry.ID(str(r.get("attempt_id") or "")),
+        status=str(r.get("status") or ""),
+        remaining_seconds=int(r.get("remaining_seconds") or 0),
+        expires_at=str(r.get("expires_at") or ""),
+        server_time=str(r.get("server_time") or ""),
+        answered_count=int(r.get("answered_count") or 0),
+        question_count=int(r.get("question_count") or 0),
+        violation_count=int(r.get("violation_count") or 0),
+        max_violations=int(r.get("max_violations") or 0),
+        auto_submitted=bool(r.get("auto_submitted")),
+        submit_reason=r.get("submit_reason") or None,
+        score=float(r["score"]) if r.get("score") is not None else None,
+        max_score=float(r["max_score"]) if r.get("max_score") is not None else None,
+    )
+
+
+def _gw_save_result(r: dict[str, Any]) -> ExamSaveAnswerResultGql:
+    return ExamSaveAnswerResultGql(
+        saved=bool(r.get("saved")),
+        attempt_id=strawberry.ID(str(r.get("attempt_id") or "")),
+        status=str(r.get("status") or ""),
+        remaining_seconds=int(r.get("remaining_seconds") or 0),
+        expires_at=str(r.get("expires_at") or ""),
+        server_time=str(r.get("server_time") or ""),
+        answered_count=int(r.get("answered_count") or 0),
+        question_count=int(r.get("question_count") or 0),
+        violation_count=int(r.get("violation_count") or 0),
+        max_violations=int(r.get("max_violations") or 0),
+        auto_submitted=bool(r.get("auto_submitted")),
+        submit_reason=r.get("submit_reason") or None,
+        score=float(r["score"]) if r.get("score") is not None else None,
+        max_score=float(r["max_score"]) if r.get("max_score") is not None else None,
+    )
+
+
+def _gw_proctor_result(r: dict[str, Any]) -> ExamProctorResultGql:
+    return ExamProctorResultGql(
+        attempt_id=strawberry.ID(str(r.get("attempt_id") or "")),
+        event_type=str(r.get("event_type") or ""),
+        counted=bool(r.get("counted")),
+        violation_count=int(r.get("violation_count") or 0),
+        max_violations=int(r.get("max_violations") or 0),
+        remaining_warnings=int(r.get("remaining_warnings") or 0),
+        auto_submitted=bool(r.get("auto_submitted")),
+        status=str(r.get("status") or ""),
+        remaining_seconds=int(r.get("remaining_seconds") or 0),
+        server_time=str(r.get("server_time") or ""),
+        message=str(r.get("message") or ""),
+    )
+
+
 # ── Query ────────────────────────────────────────────────────────────────────
 @strawberry.type
 class CbtQuery:
@@ -663,6 +907,16 @@ class CbtQuery:
         ctx = info.context
         access = await ctx.authenticate()
         _require_manager(access, write=False)
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                defaults_gw = await CbtServiceGateway().exam_config_defaults(
+                    token=ctx._token() or "",
+                    school_id=str(school_id) if school_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_exam_defaults(defaults_gw)
         if school_id is not None:
             try:
                 sid = uuid.UUID(str(school_id))
@@ -678,6 +932,16 @@ class CbtQuery:
         ctx = info.context
         access = await ctx.authenticate()
         _require_manager(access, write=False)
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                rows_gw = await CbtServiceGateway().exams(
+                    token=ctx._token() or "",
+                    class_id=str(class_id) if class_id is not None else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_exam(r) for r in rows_gw]
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             if class_id is not None:
                 await _class_access(conn, access, str(class_id))
@@ -707,6 +971,15 @@ class CbtQuery:
         ctx = info.context
         access = await ctx.authenticate()
         _require_manager(access, write=False)
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                exam_gw = await CbtServiceGateway().exam_detail(
+                    token=ctx._token() or "", exam_id=str(exam_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_exam(exam_gw)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             row = await _fetch_exam(conn, str(exam_id))
             await _class_access(conn, access, str(row["class_id"]))
@@ -725,6 +998,15 @@ class CbtQuery:
         ctx = info.context
         access = await ctx.authenticate()
         _require_manager(access, write=False)
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                rows_gw = await CbtServiceGateway().exam_attempts(
+                    token=ctx._token() or "", exam_id=str(exam_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_monitor_attempt(r) for r in rows_gw]
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             exam = await _fetch_exam(conn, str(exam_id))
             await _class_access(conn, access, str(exam["class_id"]))
@@ -752,6 +1034,15 @@ class CbtQuery:
         ctx = info.context
         access = await ctx.authenticate()
         _require_manager(access, write=False)
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                rows_gw = await CbtServiceGateway().exam_attempt_events(
+                    token=ctx._token() or "", attempt_id=str(attempt_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_proctor_event(r) for r in rows_gw]
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             attempt = await _attempt_row(conn, str(attempt_id))
             if uuid.UUID(str(attempt["school_id"])) not in access.accessible_schools:
@@ -771,6 +1062,16 @@ class CbtQuery:
     async def my_exams(self, info: strawberry.Info, student_id: strawberry.ID | None = None) -> list[MyExamGql]:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                rows_gw = await CbtServiceGateway().my_exams(
+                    token=ctx._token() or "",
+                    student_id=str(student_id) if student_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_my_exam(r) for r in rows_gw]
         now = _now()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             student, read_only = await _view_student(conn, access, str(student_id) if student_id else None)
@@ -822,6 +1123,16 @@ class CbtQuery:
     async def my_exam(self, info: strawberry.Info, exam_id: strawberry.ID, student_id: strawberry.ID | None = None) -> MyExamGql:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                row_gw = await CbtServiceGateway().my_exam(
+                    token=ctx._token() or "", exam_id=str(exam_id),
+                    student_id=str(student_id) if student_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_my_exam(row_gw)
         now = _now()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             student, read_only = await _view_student(conn, access, str(student_id) if student_id else None)
@@ -872,6 +1183,15 @@ class CbtQuery:
     async def exam_attempt(self, info: strawberry.Info, attempt_id: strawberry.ID) -> ExamAttemptGql:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                attempt_gw = await CbtServiceGateway().exam_attempt(
+                    token=ctx._token() or "", attempt_id=str(attempt_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_attempt(attempt_gw)
         now = _now()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             attempt, exam, _student = await _owned_attempt(conn, access, str(attempt_id))
@@ -887,6 +1207,15 @@ class CbtQuery:
     async def exam_attempt_status(self, info: strawberry.Info, attempt_id: strawberry.ID) -> ExamAttemptStatusGql:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                status_gw = await CbtServiceGateway().exam_attempt_status(
+                    token=ctx._token() or "", attempt_id=str(attempt_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_attempt_status(status_gw)
         now = _now()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             attempt, exam, _student = await _owned_attempt(conn, access, str(attempt_id))
@@ -917,6 +1246,32 @@ class CbtMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_WRITE)
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                created_gw = await CbtServiceGateway().create_exam(
+                    token=ctx._token() or "",
+                    body={
+                        "class_id": str(class_id),
+                        "title": title,
+                        "start_at": start_at,
+                        "end_at": end_at,
+                        "duration_minutes": duration_minutes,
+                        "description": description,
+                        "subject_id": str(subject_id) if subject_id else None,
+                        "shuffle_questions": shuffle_questions,
+                        "shuffle_options": shuffle_options,
+                        "show_result": show_result,
+                        "proctoring_enabled": proctoring_enabled,
+                        "tab_switch_detection": tab_switch_detection,
+                        "fullscreen_required": fullscreen_required,
+                        "block_copy_paste": block_copy_paste,
+                        "max_violations": max_violations,
+                    },
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_exam(created_gw)
         title_n = (title or "").strip()
         if not title_n:
             raise _deny("Judul ujian wajib diisi", "BAD_REQUEST")
@@ -975,6 +1330,19 @@ class CbtMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_WRITE)
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                question_gw = await CbtServiceGateway().add_exam_question(
+                    token=ctx._token() or "", exam_id=str(exam_id),
+                    prompt=prompt, points=points,
+                    options=[
+                        {"label": o.label, "is_correct": o.is_correct} for o in options
+                    ],
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_teacher_question(question_gw)
         prompt_n = (prompt or "").strip()
         if not prompt_n:
             raise _deny("Teks soal wajib diisi", "BAD_REQUEST")
@@ -1029,6 +1397,14 @@ class CbtMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_WRITE)
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                return await CbtServiceGateway().delete_exam_question(
+                    token=ctx._token() or "", question_id=str(question_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             row = await repo.fetch_question_exam_row(conn, str(question_id))
             if row is None:
@@ -1047,6 +1423,15 @@ class CbtMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_WRITE)
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                published_gw = await CbtServiceGateway().publish_exam(
+                    token=ctx._token() or "", exam_id=str(exam_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_exam(published_gw)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             exam = await _fetch_exam(conn, str(exam_id))
             await _class_access(conn, access, str(exam["class_id"]))
@@ -1088,6 +1473,15 @@ class CbtMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_WRITE)
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                closed_gw = await CbtServiceGateway().close_exam(
+                    token=ctx._token() or "", exam_id=str(exam_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_exam(closed_gw)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             exam = await _fetch_exam(conn, str(exam_id))
             await _class_access(conn, access, str(exam["class_id"]))
@@ -1109,6 +1503,14 @@ class CbtMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_WRITE)
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                return await CbtServiceGateway().delete_exam(
+                    token=ctx._token() or "", exam_id=str(exam_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             exam = await _fetch_exam(conn, str(exam_id))
             await _class_access(conn, access, str(exam["class_id"]))
@@ -1122,6 +1524,15 @@ class CbtMutation:
     async def start_exam_attempt(self, info: strawberry.Info, exam_id: strawberry.ID) -> ExamAttemptGql:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                started_gw = await CbtServiceGateway().start_exam_attempt(
+                    token=ctx._token() or "", exam_id=str(exam_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_attempt(started_gw)
         now = _now()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             student = await _student_row(conn, access)
@@ -1184,6 +1595,17 @@ class CbtMutation:
     ) -> ExamSaveAnswerResultGql:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                saved_gw = await CbtServiceGateway().save_exam_answer(
+                    token=ctx._token() or "", attempt_id=str(attempt_id),
+                    question_id=str(question_id),
+                    option_id=str(option_id) if option_id is not None else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_save_result(saved_gw)
         now = _now()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             attempt, exam, _student = await _owned_attempt(conn, access, str(attempt_id))
@@ -1223,6 +1645,15 @@ class CbtMutation:
     async def submit_exam_attempt(self, info: strawberry.Info, attempt_id: strawberry.ID) -> ExamAttemptStatusGql:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                status_gw = await CbtServiceGateway().submit_exam_attempt(
+                    token=ctx._token() or "", attempt_id=str(attempt_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_attempt_status(status_gw)
         now = _now()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             attempt, exam, _student = await _owned_attempt(conn, access, str(attempt_id))
@@ -1261,6 +1692,18 @@ class CbtMutation:
     ) -> ExamProctorResultGql:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("cbt") and ctx._token():
+            try:
+                result_gw = await CbtServiceGateway().record_exam_proctor_event(
+                    token=ctx._token() or "", attempt_id=str(attempt_id),
+                    event_type=event_type,
+                    question_id=str(question_id) if question_id else None,
+                    client_ts=client_ts, detail=detail,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_proctor_result(result_gw)
         now = _now()
         ev = (event_type or "").strip().lower()
         if ev not in cbt_service.EVENT_TYPES:

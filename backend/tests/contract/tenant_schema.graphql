@@ -1,0 +1,1442 @@
+schema {
+  query: TenantQuery
+  mutation: TenantMutation
+}
+
+type AcademicContextType {
+  schoolId: ID!
+  schoolName: String!
+  timezone: String!
+  academicYearId: ID
+  academicYearName: String
+  academicYearStart: String
+  academicYearEnd: String
+  academicYearIsActive: Boolean!
+  semesterId: ID
+  semesterName: String
+  semesterStart: String
+  semesterEnd: String
+  semesterIsActive: Boolean!
+  today: String!
+  localTime: String!
+  nowMinutes: Int!
+  weekday: Int!
+}
+
+type AcademicYearType {
+  id: ID!
+  name: String!
+  isActive: Boolean!
+  startDate: String
+  endDate: String
+  curriculumCode: String
+}
+
+type ActivationCodeOut {
+  code: String!
+  role: String!
+  status: String!
+  targetNis: String
+  expiresAt: String
+}
+
+type ActivationIssued {
+  code: String!
+  role: String!
+}
+
+type AnnouncementGql {
+  id: ID!
+  title: String!
+  body: String!
+  audience: String!
+  isPinned: Boolean!
+  publishedAt: String!
+  schoolId: ID
+  classId: ID
+}
+
+type AssessmentType {
+  id: ID!
+  classId: ID!
+  subjectId: ID
+  title: String!
+  assessmentType: String!
+  category: String!
+  maxScore: Float!
+  academicYearId: ID
+}
+
+type AssetGql {
+  id: ID!
+  code: String!
+  filename: String!
+  mediaKind: String!
+  contentType: String!
+  originalSizeBytes: Int!
+  sizeBytes: Int!
+  width: Int
+  height: Int
+  durationSeconds: Float
+  compressed: Boolean!
+  contentUrl: String!
+  createdAt: String!
+  updatedAt: String!
+}
+
+type AssignmentGql {
+  id: ID!
+  classId: ID!
+  subjectId: ID
+  title: String!
+  description: String
+  dueAt: String
+  maxScore: Float!
+  status: String!
+  attachmentUrl: String
+}
+
+type AttendanceAttachmentType {
+  id: ID!
+  recordId: ID!
+  storageKey: String!
+  url: String!
+  fileName: String
+  mimeType: String
+  sizeBytes: Int
+  createdAt: String
+}
+
+type AttendanceCheckinInfoGql {
+  sessionId: ID!
+  className: String!
+  studentName: String!
+  sessionDate: String!
+  checkinMode: String!
+  checkinActive: Boolean!
+  checkinDeadline: String
+  alreadyCheckedIn: Boolean!
+  myStatus: String
+  myCheckedInAt: String
+}
+
+type AttendanceCheckinResultGql {
+  status: String!
+  message: String!
+  studentId: ID!
+  studentName: String!
+  checkedInAt: String!
+  distanceM: Int
+  alreadyCheckedIn: Boolean!
+}
+
+type AttendanceGeofenceGql {
+  schoolId: ID!
+  schoolName: String!
+  latitude: Float
+  longitude: Float
+  radiusM: Int
+  classes: [GeofenceClassGql!]!
+}
+
+type AttendanceHistoryType {
+  id: ID!
+  modelType: String!
+  modelId: ID!
+  action: String!
+  changesJson: String!
+  metaJson: String!
+  reason: String
+  actorUserId: ID
+  createdAt: String
+}
+
+input AttendanceItemInput {
+  studentId: ID!
+  status: String!
+  note: String = null
+  source: String = null
+  arrivedAt: String = null
+}
+
+type AttendanceLiveGql {
+  session: AttendanceSessionType!
+  students: [AttendanceLiveStudentGql!]!
+  checkinCount: Int!
+}
+
+type AttendanceLiveStudentGql {
+  studentId: ID!
+  studentName: String!
+  nis: String!
+  status: String
+  note: String
+  source: String
+  checkedInAt: String
+  checkinMethod: String
+}
+
+type AttendanceQrTokenGql {
+  token: String!
+  expiresAt: String!
+  rotationSeconds: Int!
+  checkinDeadline: String!
+}
+
+type AttendanceRecordType {
+  id: ID!
+  sessionId: ID!
+  studentId: ID!
+  status: String!
+  note: String
+  source: String!
+  arrivedAt: String
+  editedAt: String
+  attachments: [AttendanceAttachmentType!]!
+  history: [AttendanceHistoryType!]!
+}
+
+type AttendanceSessionType {
+  id: ID!
+  classId: ID!
+  subjectId: ID
+  sessionDate: String!
+  status: String!
+  checkinEnabled: Boolean!
+  checkinMode: String!
+  checkinDeadline: String
+  openedAt: String
+  closedAt: String
+  checkinCount: Int!
+  geoLat: Float
+  geoLng: Float
+  geoRadiusM: Int
+  timetableSlotId: ID
+  periodStartAt: String
+  periodEndAt: String
+  submittedAt: String
+  className: String
+  subjectName: String
+  phase: String!
+  editRequiresReason: Boolean!
+}
+
+type AttendanceVoiceConsentGql {
+  schoolId: ID!
+  consented: Boolean!
+  policyVersion: String
+  acceptedAt: String
+}
+
+type AuthPayload {
+  accessToken: String!
+  refreshToken: String!
+}
+
+type BillTypeGql {
+  id: ID!
+  schoolId: ID!
+  code: String!
+  name: String!
+  defaultAmount: Int!
+  frequency: String!
+  isActive: Boolean!
+}
+
+type BulkBillPreviewGql {
+  totalStudents: Int!
+  toCreate: Int!
+  skippedExisting: Int!
+  proratedCount: Int!
+  sample: [BulkBillSampleGql!]!
+}
+
+type BulkBillResultGql {
+  created: Int!
+  skipped: Int!
+  total: Int!
+  duplicate: Boolean!
+}
+
+type BulkBillSampleGql {
+  studentNis: String!
+  studentName: String!
+  amount: Int!
+}
+
+type ChatAttachmentGql {
+  id: ID!
+  url: String!
+  name: String!
+  mime: String!
+  size: Int!
+}
+
+input ChatAttachmentInput {
+  url: String!
+  name: String!
+  mime: String!
+  size: Int! = 0
+}
+
+input ChatMemberInput {
+  userId: ID!
+  name: String = null
+}
+
+type ChatMessageGql {
+  id: ID!
+  roomId: ID!
+  senderUserId: ID!
+  senderName: String!
+  senderRole: String!
+  senderPhotoUrl: String
+  body: String!
+  createdAt: String!
+  mine: Boolean!
+  attachments: [ChatAttachmentGql!]!
+}
+
+type ChatRoomGql {
+  id: ID!
+  classId: ID!
+  className: String!
+  audience: String!
+  title: String!
+  childName: String
+  unreadCount: Int!
+  lastMessage: String
+  lastMessageAt: String
+}
+
+type ChatRoomItemGql {
+  id: ID!
+  roomType: String!
+  name: String!
+  title: String!
+  members: [ChatRoomMemberGql!]!
+  createdBy: ID!
+  createdAt: String!
+  updatedAt: String!
+  unreadCount: Int!
+  lastMessageBody: String
+  lastMessageAt: String
+}
+
+type ChatRoomMemberGql {
+  userId: ID!
+  name: String!
+  role: String!
+  photoUrl: String
+  joinedAt: String!
+}
+
+type ChatSearchHitGql {
+  id: ID!
+  kind: String!
+  roomId: ID!
+  title: String!
+  body: String!
+  senderId: ID
+  senderName: String
+  createdAt: String!
+}
+
+type ClassDetailType {
+  id: ID!
+  name: String!
+  schoolId: ID!
+  academicYearId: ID!
+  capacity: Int!
+  studentCount: Int!
+  homeroomTeacherName: String
+}
+
+type ClassType {
+  id: ID!
+  name: String!
+  schoolId: ID!
+  academicYearId: ID!
+  capacity: Int!
+}
+
+type ConfigSettingType {
+  key: String!
+  valueJson: String!
+  scope: String!
+  description: String
+  label: String!
+  group: String!
+  valueType: String!
+  defaultValueJson: String!
+  allowedValues: [String!]
+  minValue: Int
+  maxValue: Int
+  scopes: [String!]
+}
+
+type ConsentActivePolicyGql {
+  consentType: String!
+  policyVersion: String!
+  recordCount: Int!
+  latestAcceptedAt: String
+}
+
+type ConsentOverviewGql {
+  records: [ConsentRecordGql!]!
+  activePolicies: [ConsentActivePolicyGql!]!
+  schools: [ConsentSchoolStatusGql!]!
+  totalRecords: Int!
+}
+
+type ConsentRecordGql {
+  id: ID!
+  schoolId: ID
+  schoolName: String
+  userId: ID!
+  userName: String
+  studentId: ID
+  studentName: String
+  consentType: String!
+  policyVersion: String!
+  acceptedAt: String!
+}
+
+type ConsentSchoolStatusGql {
+  schoolId: ID!
+  schoolName: String!
+  consented: Boolean!
+  policyVersion: String
+  acceptedAt: String
+  recordCount: Int!
+}
+
+input CreateGuardianArgs {
+  fullName: String!
+  phone: String = null
+  relationship: String = null
+  occupation: String = null
+}
+
+input CreateStudentArgs {
+  nis: String!
+  fullName: String!
+  gender: String = null
+  schoolId: ID = null
+}
+
+type CurriculumType {
+  code: String!
+  name: String!
+  description: String
+  isActive: Boolean!
+}
+
+type DashboardSummaryType {
+  totalStudents: Int!
+  totalTeachers: Int!
+  totalClasses: Int!
+  totalSchools: Int!
+  unpaidBillsCount: Int!
+  unpaidBillsTotal: Int!
+  unreadNotifications: Int!
+}
+
+type DpaStatusType {
+  accepted: Boolean!
+  version: String!
+  documentHash: String!
+  acceptedAt: String
+  acceptedByName: String
+}
+
+type EducationBillGql {
+  id: ID!
+  title: String!
+  studentId: ID!
+  studentName: String!
+  due: Int!
+  dueDate: String
+}
+
+type EnrollmentType {
+  id: ID!
+  studentId: ID!
+  studentNis: String!
+  studentName: String!
+  classId: ID!
+  className: String!
+  academicYearId: ID!
+  status: String!
+}
+
+type ExamAttemptGql {
+  id: ID!
+  examId: ID!
+  examTitle: String!
+  className: String!
+  subjectName: String
+  status: String!
+  startedAt: String!
+  expiresAt: String!
+  submittedAt: String
+  serverTime: String!
+  score: Float
+  maxScore: Float
+  showResult: Boolean!
+  proctoringEnabled: Boolean!
+  tabSwitchDetection: Boolean!
+  fullscreenRequired: Boolean!
+  blockCopyPaste: Boolean!
+  maxViolations: Int!
+  armDelayMs: Int!
+  heartbeatSeconds: Int!
+  graceSeconds: Int!
+  violationCount: Int!
+  submitReason: String
+  questions: [ExamAttemptQuestionGql!]!
+}
+
+type ExamAttemptOptionGql {
+  id: ID!
+  label: String!
+  position: Int!
+}
+
+type ExamAttemptQuestionGql {
+  id: ID!
+  prompt: String!
+  points: Float!
+  position: Int!
+  options: [ExamAttemptOptionGql!]!
+  selectedOptionId: ID
+  isCorrect: Boolean
+  correctOptionId: ID
+}
+
+type ExamAttemptStatusGql {
+  attemptId: ID!
+  status: String!
+  remainingSeconds: Int!
+  expiresAt: String!
+  serverTime: String!
+  answeredCount: Int!
+  questionCount: Int!
+  violationCount: Int!
+  maxViolations: Int!
+  autoSubmitted: Boolean!
+  submitReason: String
+  score: Float
+  maxScore: Float
+}
+
+type ExamDefaultsGql {
+  proctoringEnabled: Boolean!
+  tabSwitchDetection: Boolean!
+  fullscreenRequired: Boolean!
+  blockCopyPaste: Boolean!
+  maxViolations: Int!
+  debounceSeconds: Int!
+  armDelayMs: Int!
+  heartbeatSeconds: Int!
+  graceSeconds: Int!
+  countedEvents: [String!]!
+}
+
+type ExamGql {
+  id: ID!
+  schoolId: ID!
+  classId: ID!
+  className: String!
+  subjectId: ID
+  subjectName: String
+  title: String!
+  description: String
+  startAt: String!
+  endAt: String!
+  durationMinutes: Int!
+  shuffleQuestions: Boolean!
+  shuffleOptions: Boolean!
+  showResult: Boolean!
+  proctoringEnabled: Boolean!
+  tabSwitchDetection: Boolean!
+  fullscreenRequired: Boolean!
+  blockCopyPaste: Boolean!
+  maxViolations: Int!
+  status: String!
+  questionCount: Int!
+  totalPoints: Float!
+  attemptCount: Int!
+  submittedCount: Int!
+  createdAt: String!
+  questions: [ExamTeacherQuestionGql!]!
+}
+
+type ExamMonitorAttemptGql {
+  attemptId: ID!
+  studentId: ID!
+  studentName: String!
+  nis: String!
+  status: String!
+  startedAt: String!
+  expiresAt: String!
+  submittedAt: String
+  score: Float
+  maxScore: Float
+  violationCount: Int!
+  maxViolations: Int!
+  lastSeenAt: String
+  eventCount: Int!
+  countedEventCount: Int!
+  lastEventType: String
+  lastEventAt: String
+  submitReason: String
+}
+
+input ExamOptionInput {
+  label: String!
+  isCorrect: Boolean! = false
+}
+
+type ExamProctorEventGql {
+  id: ID!
+  eventType: String!
+  counted: Boolean!
+  occurredAt: String!
+  clientTs: String
+}
+
+type ExamProctorResultGql {
+  attemptId: ID!
+  eventType: String!
+  counted: Boolean!
+  violationCount: Int!
+  maxViolations: Int!
+  remainingWarnings: Int!
+  autoSubmitted: Boolean!
+  status: String!
+  remainingSeconds: Int!
+  serverTime: String!
+  message: String!
+}
+
+type ExamSaveAnswerResultGql {
+  saved: Boolean!
+  attemptId: ID!
+  status: String!
+  remainingSeconds: Int!
+  expiresAt: String!
+  serverTime: String!
+  answeredCount: Int!
+  questionCount: Int!
+  violationCount: Int!
+  maxViolations: Int!
+  autoSubmitted: Boolean!
+  submitReason: String
+  score: Float
+  maxScore: Float
+}
+
+type ExamTeacherOptionGql {
+  id: ID!
+  label: String!
+  isCorrect: Boolean!
+  position: Int!
+}
+
+type ExamTeacherQuestionGql {
+  id: ID!
+  questionType: String!
+  prompt: String!
+  points: Float!
+  position: Int!
+  options: [ExamTeacherOptionGql!]!
+}
+
+type ExtracurricularGql {
+  id: ID!
+  schoolId: ID
+  name: String!
+  coachUserId: ID
+  schedule: String
+  description: String
+  createdAt: String!
+}
+
+type FinanceSummaryGql {
+  totalBilled: Int!
+  totalPaid: Int!
+  totalOutstanding: Int!
+  unpaidCount: Int!
+  partialCount: Int!
+  paidCount: Int!
+}
+
+type GeofenceClassGql {
+  classId: ID!
+  className: String!
+  roomName: String
+  latitude: Float
+  longitude: Float
+  radiusM: Int
+}
+
+input GradeEntryInput {
+  studentId: ID!
+  score: Float!
+  comment: String = null
+}
+
+type GradeType {
+  id: ID!
+  assessmentId: ID!
+  studentId: ID!
+  score: Float!
+  comment: String
+}
+
+type GuardianOut {
+  id: ID!
+  fullName: String!
+  phone: String
+  relationship: String
+}
+
+type ImportConfirmResult {
+  created: Int!
+  updated: Int!
+  skipped: Int!
+  errors: [ImportPreviewRowType!]!
+}
+
+type ImportErrorType {
+  row: Int!
+  reason: String!
+}
+
+type ImportJobType {
+  id: ID!
+  filename: String
+  status: String!
+  total: Int!
+  createdCount: Int!
+  updatedCount: Int!
+  skippedCount: Int!
+  createdAt: String!
+}
+
+type ImportPreviewResult {
+  total: Int!
+  valid: Int!
+  errors: [ImportPreviewRowType!]!
+  missingColumns: [String!]!
+  unmapped: [String!]!
+  validRowsJson: String!
+}
+
+type ImportPreviewRowType {
+  row: Int!
+  ok: Boolean!
+  reasons: [String!]!
+}
+
+type ImportResultType {
+  created: Int!
+  errors: [ImportErrorType!]!
+}
+
+input ImportUserInput {
+  fullName: String!
+  email: String!
+  phone: String = null
+  role: String! = "student"
+  schoolId: ID = null
+}
+
+type InvitationType {
+  id: ID!
+  fullName: String!
+  email: String
+  phone: String
+  role: String!
+  schoolId: ID
+  status: String!
+  expiresAt: String!
+  createdAt: String!
+}
+
+type LearningVideoGql {
+  id: ID!
+  classId: ID!
+  subjectId: ID
+  teacherId: ID!
+  title: String!
+  description: String
+  status: String!
+  errorMessage: String
+  originalFilename: String
+  sourceMime: String
+  sizeBytes: Int!
+  durationSeconds: Float
+  width: Int
+  height: Int
+  segmentSeconds: Int!
+  segmentsCount: Int!
+  processingMs: Int
+  hlsUrl: String
+  masterPlaylistUrl: String
+  mp4Url: String
+  thumbnailUrl: String
+  embedUrl: String!
+  watchUrl: String!
+  embedCode: String!
+  renditions: [VideoRenditionGql!]!
+  createdAt: String!
+  updatedAt: String!
+}
+
+input LoginArgs {
+  subdomain: String = null
+  email: String!
+  password: String!
+}
+
+type MaterialAttachmentGql {
+  id: ID!
+  key: String!
+  name: String!
+  mime: String!
+  sizeBytes: Int!
+  url: String!
+}
+
+input MaterialAttachmentInput {
+  key: String!
+  name: String! = "lampiran"
+  mime: String! = "application/octet-stream"
+  size: Int! = 0
+}
+
+type MaterialGql {
+  id: ID!
+  classId: ID!
+  subjectId: ID
+  teacherId: ID!
+  title: String!
+  description: String
+  url: String
+  createdAt: String!
+  videoId: ID
+  attachments: [MaterialAttachmentGql!]!
+}
+
+type MeType {
+  userId: ID!
+  organizationId: ID!
+  fullName: String!
+  email: String!
+  phone: String
+  photoUrl: String
+  roles: [RoleType!]!
+  permissions: [String!]!
+  accessibleSchoolIds: [ID!]!
+}
+
+type MyExamGql {
+  id: ID!
+  title: String!
+  description: String
+  className: String!
+  subjectName: String
+  startAt: String!
+  endAt: String!
+  durationMinutes: Int!
+  showResult: Boolean!
+  proctoringEnabled: Boolean!
+  tabSwitchDetection: Boolean!
+  fullscreenRequired: Boolean!
+  blockCopyPaste: Boolean!
+  maxViolations: Int!
+  phase: String!
+  canStart: Boolean!
+  attemptId: ID
+  attemptStatus: String
+  score: Float
+  maxScore: Float
+  submittedAt: String
+  violationCount: Int!
+}
+
+type NotificationType {
+  id: ID!
+  title: String!
+  body: String!
+  category: String!
+  link: String
+  isRead: Boolean!
+  createdAt: String!
+}
+
+input OfflineAttendanceItemInput {
+  studentId: ID!
+  status: String!
+  recordedAt: String!
+  notes: String = null
+}
+
+type PaymentGatewaySettingsGql {
+  provider: String!
+  environment: String!
+  merchantId: String
+  clientKey: String
+  hasServerKey: Boolean!
+  serverKeyMasked: String!
+  isActive: Boolean!
+  verifiedAt: String
+  lastError: String
+  webhookPath: String!
+}
+
+type PaymentGql {
+  id: ID!
+  studentBillId: ID!
+  studentId: ID!
+  amount: Int!
+  method: String!
+  referenceNo: String
+  status: String!
+  paidAt: String!
+}
+
+type PaymentLinkGql {
+  orderId: String!
+  snapToken: String
+  redirectUrl: String
+  grossAmount: Int!
+  status: String!
+}
+
+type PaymentTestResultGql {
+  ok: Boolean!
+  message: String
+}
+
+type PlanInfoType {
+  code: String!
+  name: String!
+  maxSchools: Int
+  maxStudents: Int
+  features: [String!]!
+}
+
+type PpdbApplicationGql {
+  id: ID!
+  convertedStudentId: ID
+  registrationNo: String!
+  fullName: String!
+  nisn: String
+  parentName: String!
+  parentPhone: String!
+  previousSchool: String
+  targetGrade: String
+  status: String!
+  createdAt: String!
+}
+
+type ReportCardType {
+  id: ID!
+  studentId: ID!
+  academicYearId: ID!
+  status: String!
+  finalAverage: Float
+  payloadJson: String!
+  publishedAt: String
+}
+
+type RoleMatrixType {
+  role: String!
+  permissions: [String!]!
+}
+
+type RoleType {
+  role: String!
+  schoolId: ID
+}
+
+type SchoolType {
+  id: ID!
+  name: String!
+  code: String!
+}
+
+type SearchHitType {
+  entity: String!
+  id: ID!
+  title: String!
+  subtitle: String
+}
+
+type SemesterType {
+  id: ID!
+  academicYearId: ID!
+  name: String!
+  isActive: Boolean!
+  startDate: String
+  endDate: String
+}
+
+type SessionType {
+  id: ID!
+  device: String
+  ip: String
+  userAgent: String
+  expiresAt: String!
+  createdAt: String!
+}
+
+type StaffAttendanceGql {
+  id: ID!
+  userId: ID!
+  attendanceDate: String!
+  checkInAt: String
+  checkOutAt: String
+  status: String!
+  notes: String
+}
+
+type StaffTaskGql {
+  id: ID!
+  title: String!
+  description: String
+  taskType: String!
+  assigneeUserId: ID!
+  assigneeName: String
+  assignedBy: ID
+  assignedByName: String
+  schoolId: ID
+  dueDate: String
+  status: String!
+  createdAt: String!
+  completedAt: String
+}
+
+type StudentActivationOK {
+  ok: Boolean!
+  userId: ID!
+}
+
+type StudentAssignmentGql {
+  id: ID!
+  title: String!
+  description: String
+  dueAt: String
+  maxScore: Float!
+  status: String!
+  submitted: Boolean!
+  score: Float
+  feedback: String
+  submittedAt: String
+}
+
+type StudentAttendanceSessionType {
+  sessionId: ID!
+  recordId: ID
+  sessionDate: String!
+  classId: ID!
+  className: String
+  subjectId: ID
+  subjectName: String
+  startTime: String
+  endTime: String
+  room: String
+  teacherName: String
+  periodStartAt: String
+  periodEndAt: String
+  status: String
+  note: String
+  source: String
+  arrivedAt: String
+  checkedInAt: String
+  checkinMethod: String
+  attachments: [AttendanceAttachmentType!]!
+  history: [AttendanceHistoryType!]!
+}
+
+type StudentBillGql {
+  id: ID!
+  schoolId: ID!
+  studentId: ID!
+  billTypeId: ID!
+  title: String!
+  amount: Int!
+  discountAmount: Int!
+  creditApplied: Int!
+  paidAmount: Int!
+  dueDate: String!
+  periodMonth: String
+  status: String!
+  voidReason: String
+}
+
+type StudentDetailType {
+  id: ID!
+  nis: String!
+  nisn: String
+  fullName: String!
+  gender: String
+  birthDate: String
+  currentSchoolId: ID
+  enrollments: [EnrollmentType!]!
+  guardians: [GuardianOut!]!
+  preferredName: String
+}
+
+input StudentImportRowInput {
+  nis: String!
+  fullName: String!
+  gender: String = null
+  birthDate: String = null
+  birthPlace: String = null
+  address: String = null
+  className: String = null
+  guardianName: String = null
+  guardianPhone: String = null
+  guardianRelationship: String = null
+}
+
+type StudentType {
+  id: ID!
+  nis: String!
+  fullName: String!
+  currentSchoolId: ID
+}
+
+type SubjectType {
+  id: ID!
+  code: String!
+  name: String!
+  isActive: Boolean!
+}
+
+type SubmissionGql {
+  id: ID!
+  assignmentId: ID!
+  studentId: ID!
+  studentName: String
+  content: String
+  attachmentUrl: String
+  score: Float
+  feedback: String
+  late: Boolean!
+  submittedAt: String!
+  gradedAt: String
+}
+
+type SyncAttendanceResultType {
+  idempotencyKey: String!
+  status: String!
+  syncedCount: Int!
+  conflictCount: Int!
+  conflictsJson: String!
+}
+
+type TeacherDirectoryGql {
+  id: ID!
+  userId: ID!
+  fullName: String!
+}
+
+type TeacherLeaveGql {
+  id: ID!
+  userId: ID!
+  teacherName: String
+  startDate: String!
+  endDate: String!
+  leaveType: String!
+  reason: String
+  substituteTeacherId: ID
+  substituteName: String
+  status: String!
+  createdAt: String!
+}
+
+type TeacherOut {
+  id: ID!
+  userId: ID!
+  fullName: String!
+  email: String!
+  nip: String
+}
+
+type TenantMutation {
+  assignRole(userId: ID!, role: String!, schoolId: ID = null): Boolean!
+  unassignRole(userId: ID!, role: String!, schoolId: ID = null): Boolean!
+  authLogin(args: LoginArgs!): AuthPayload!
+  authRefresh(refreshToken: String!, subdomain: String = null): AuthPayload!
+  authLogout(refreshToken: String!, subdomain: String = null): Boolean!
+  changePassword(oldPassword: String!, newPassword: String!, keepRefreshToken: String = null): Boolean!
+  updateMyProfile(fullName: String = null, phone: String = null, photoUrl: String = null): MeType!
+  updateAvatar(assetCode: ID!): MeType!
+  revokeSession(sessionId: ID!): Boolean!
+  revokeAllSessions: Boolean!
+  requestPasswordReset(userId: ID!): String!
+  resetPassword(token: String!, newPassword: String!, subdomain: String = null): Boolean!
+  activateInvitation(token: String!, password: String!, fullName: String = null, phone: String = null, email: String = null, subdomain: String = null): StudentActivationOK!
+  inviteUser(fullName: String!, email: String!, phone: String = null, role: String! = "teacher", schoolId: ID = null): InvitationType!
+  resendInvitation(invitationId: ID!): Boolean!
+  cancelInvitation(invitationId: ID!): Boolean!
+  updateUser(userId: ID!, fullName: String = null, phone: String = null, email: String = null): Boolean!
+  deactivateUser(userId: ID!, reason: String! = ""): Boolean!
+  reactivateUser(userId: ID!): Boolean!
+  updateProfile(fullName: String = null, phone: String = null, photoUrl: String = null): Boolean!
+  importUsers(records: [ImportUserInput!]!): ImportResultType!
+  acceptDpa(version: String!): DpaStatusType!
+  notifySecurityIncident(title: String!, body: String!, schoolId: ID = null): Int!
+  updateOrganizationBranding(logoUrl: String!): Boolean!
+  createSchool(name: String!, code: String!): SchoolType!
+  createStudent(args: CreateStudentArgs!): StudentType!
+  createGuardian(args: CreateGuardianArgs!): ID!
+  issueActivationCode(role: String!, studentId: ID = null, guardianId: ID = null): ActivationIssued!
+  activateCode(code: String!, email: String!, password: String!, fullName: String = null, phone: String = null, subdomain: String = null, consentType: String = null, policyVersion: String = null, studentId: ID = null): StudentActivationOK!
+  activateStudentAccount(nis: String!, code: String!, password: String!, subdomain: String = null, fullName: String = null): StudentActivationOK!
+  linkGuardian(studentId: ID!, guardianId: ID!, isPrimary: Boolean! = false): Boolean!
+  unlinkGuardian(studentId: ID!, guardianId: ID!): Boolean!
+  updateStudent(studentId: ID!, fullName: String = null, gender: String = null, birthDate: String = null, nisn: String = null, preferredName: String = null): Boolean!
+  deleteStudent(studentId: ID!, force: Boolean! = false): Boolean!
+  createTeacher(userId: ID!, nip: String = null): ID!
+  previewStudentImport(csvText: String!, academicYearId: ID = null): ImportPreviewResult!
+  previewStudentImportFile(fileBase64: String!, filename: String! = ""): ImportPreviewResult!
+  confirmStudentImport(rows: [StudentImportRowInput!]!, schoolId: ID!, academicYearId: ID!, duplicateMode: String! = "skip", filename: String = null): ImportConfirmResult!
+  createEnrollment(studentId: ID!, classId: ID!, academicYearId: ID!): Boolean!
+  createClassSubject(classId: ID!, subjectId: ID!, teacherId: ID = null, weeklyHours: Int! = 2, passingGrade: Float = null): Boolean!
+  createClass(name: String!, academicYearId: ID!, gradeLevelId: ID = null, homeroomTeacherId: ID = null, capacity: Int! = 32): ClassType!
+  createSubject(code: String!, name: String!): SubjectType!
+  createAcademicYear(name: String!, isActive: Boolean! = false): AcademicYearType!
+  createAcademicYearPeriod(startDate: String!, endDate: String!, curriculumCode: String!, schoolId: ID = null, autoYears: Int! = 1, makeActive: Boolean! = false): [AcademicYearType!]!
+  updateAcademicYearPeriod(academicYearId: ID!, startDate: String!, endDate: String!, curriculumCode: String = null, force: Boolean! = false): AcademicYearType!
+  setActiveAcademicYear(academicYearId: ID!, force: Boolean! = false): Boolean!
+  createSemester(academicYearId: ID!, name: String!, isActive: Boolean! = false): SemesterType!
+  updateClass(classId: ID!, name: String = null, capacity: Int = null, homeroomTeacherId: ID = null): Boolean!
+  deleteClass(classId: ID!): Boolean!
+  updateSubject(subjectId: ID!, name: String = null, isActive: Boolean = null): Boolean!
+  moveEnrollment(studentId: ID!, toClassId: ID!): Boolean!
+  copyClassStructure(schoolId: ID!, fromAcademicYearId: ID!, toAcademicYearId: ID!): Int!
+  updateClassSubject(classId: ID!, subjectId: ID!, teacherId: ID = null, weeklyHours: Int = null, passingGrade: Float = null): Boolean!
+  createTimetableSlot(classId: ID!, dayOfWeek: Int!, startTime: String!, endTime: String!, subjectId: ID = null, teacherId: ID = null, room: String = null, semesterId: ID = null): TimetableSlotType!
+  deleteTimetableSlot(slotId: ID!): Boolean!
+  setConfigSetting(key: String!, valueJson: String!, scopeType: String! = "organization", schoolId: ID = null): ConfigSettingType!
+  setSchoolGeofence(schoolId: ID!, latitude: Float = null, longitude: Float = null, radiusM: Int = null): AttendanceGeofenceGql!
+  setClassGeofence(classId: ID!, roomName: String = null, latitude: Float = null, longitude: Float = null, radiusM: Int = null): GeofenceClassGql!
+  recordSchoolConsent(schoolId: ID!, policyVersion: String! = "v1"): AttendanceVoiceConsentGql!
+  recordConsent(consentType: String!, policyVersion: String!, studentId: ID = null): Boolean!
+  generateReportCard(schoolId: ID!, studentId: ID!, academicYearId: ID!, passingGrade: Float = null): ReportCardType!
+  publishReportCard(reportCardId: ID!): ReportCardType!
+  generateReportCardPdf(reportCardId: ID!): String!
+  createAssessment(classId: ID!, title: String!, subjectId: ID = null, assessmentType: String! = "uh", assessmentDate: String = null, category: String = null, maxScore: Float! = 100): AssessmentType!
+  createRemedial(assessmentId: ID!, title: String = null): AssessmentType!
+  recordGrades(assessmentId: ID!, entries: [GradeEntryInput!]!): Int!
+  recordGrade(assessmentId: ID!, studentId: ID!, score: Float!, comment: String = null): Boolean!
+  markNotificationRead(notificationId: ID!): Boolean!
+  markAllNotificationsRead: Boolean!
+  createAnnouncement(title: String!, body: String!, audience: String! = "all", schoolId: ID = null, classId: ID = null, isPinned: Boolean! = false): AnnouncementGql!
+  sendClassChatMessage(roomId: ID!, body: String! = "", attachment: ChatAttachmentInput = null): ChatMessageGql!
+  markClassChatRead(roomId: ID!): Boolean!
+  deleteClassChatMessage(messageId: ID!): Boolean!
+  createDirectRoom(userId: ID!, name: String = null): ChatRoomItemGql!
+  createGroupRoom(name: String!, memberIds: [ID!] = null, members: [ChatMemberInput!] = null): ChatRoomItemGql!
+  addRoomMember(roomId: ID!, userId: ID!, name: String = null): ChatRoomItemGql!
+  removeRoomMember(roomId: ID!, userId: ID!): Boolean!
+  sendMessage(roomId: ID!, text: String!, attachments: [ChatAttachmentInput!] = null): ChatMessageGql!
+  deleteMessage(messageId: ID!): Boolean!
+  markRoomRead(roomId: ID!): Boolean!
+  registerPushSubscription(endpoint: String!, p256dh: String!, auth: String!, userAgent: String = null, platform: String = null): Boolean!
+  unregisterPushSubscription(endpoint: String!): Boolean!
+  createBillType(schoolId: ID!, code: String!, name: String!, defaultAmount: Int!, frequency: String! = "monthly"): BillTypeGql!
+  previewBulkBills(schoolId: ID!, billTypeId: ID!, title: String!, dueDate: String!, periodMonth: String = null): BulkBillPreviewGql!
+  generateBulkBills(schoolId: ID!, billTypeId: ID!, title: String!, dueDate: String!, periodMonth: String = null, idempotencyKey: String = null): BulkBillResultGql!
+  recordPayment(studentBillId: ID!, amount: Int!, method: String! = "transfer", referenceNo: String = null, notes: String = null): PaymentGql!
+  verifyPayment(paymentId: ID!, approve: Boolean!, reason: String = null): PaymentGql!
+  voidBill(studentBillId: ID!, reason: String!): Boolean!
+  savePaymentGatewaySettings(environment: String!, clientKey: String!, serverKey: String = null, merchantId: String = null, isActive: Boolean! = true): PaymentGatewaySettingsGql!
+  testPaymentGatewayConnection: PaymentTestResultGql!
+  createBillPaymentLink(studentBillId: ID!): PaymentLinkGql!
+  createAssignment(schoolId: ID, classId: ID!, title: String!, description: String = null, subjectId: ID = null, dueAt: String = null, maxScore: Float! = 100, attachmentUrl: String = null): AssignmentGql!
+  submitAssignment(assignmentId: ID!, content: String = null, attachmentUrl: String = null): SubmissionGql!
+  gradeSubmission(submissionId: ID!, score: Float!, feedback: String = null): SubmissionGql!
+  createMaterial(classId: ID!, title: String!, description: String = null, url: String = null, subjectId: ID = null, videoId: ID = null, attachments: [MaterialAttachmentInput!] = null): MaterialGql!
+  deleteMaterial(materialId: ID!): Boolean!
+  updateLearningVideo(id: ID!, title: String = null, description: String = null): LearningVideoGql!
+  deleteLearningVideo(id: ID!): Boolean!
+  submitPpdbApplication(schoolId: ID!, fullName: String!, parentName: String!, parentPhone: String!, nisn: String = null, previousSchool: String = null, targetGrade: String = null): PpdbApplicationGql!
+  convertPpdbApplication(applicationId: ID!, classId: ID = null): PpdbApplicationGql!
+  updatePpdbStatus(applicationId: ID!, status: String!): Boolean!
+  recordStaffAttendance(schoolId: ID!, attendanceDate: String!, status: String! = "present", isCheckout: Boolean! = false, notes: String = null): StaffAttendanceGql!
+  createTeacherLeave(schoolId: ID!, startDate: String!, endDate: String!, leaveType: String! = "izin", reason: String = null, substituteTeacherId: ID = null): TeacherLeaveGql!
+  updateTeacherLeaveStatus(id: ID!, status: String!): Boolean!
+  createExtracurricular(name: String!, schoolId: ID = null, schedule: String = null, description: String = null, coachUserId: ID = null): ExtracurricularGql!
+  assignStaffTask(assigneeUserId: ID!, taskType: String!, title: String!, description: String = null, schoolId: ID = null, dueDate: String = null): StaffTaskGql!
+  updateStaffTaskStatus(taskId: ID!, status: String!): StaffTaskGql!
+  deleteStaffTask(taskId: ID!): Boolean!
+  syncAttendance(schoolId: ID!, sessionId: ID!, idempotencyKey: String!, items: [OfflineAttendanceItemInput!]!): SyncAttendanceResultType!
+  createAttendanceSession(classId: ID!, sessionDate: String!, subjectId: ID = null, checkinEnabled: Boolean! = false, checkinMode: String! = "manual", timetableSlotId: ID = null): AttendanceSessionType!
+  submitAttendance(sessionId: ID!, items: [AttendanceItemInput!]!, source: String! = "manual", reason: String = null): Boolean!
+  recordAttendance(sessionId: ID!, studentId: ID!, status: String!, note: String = null, arrivedAt: String = null, reason: String = null): Boolean!
+  addAttendanceAttachment(recordId: ID!, storageKey: String!, fileName: String = null, mimeType: String = null, sizeBytes: Int = null, reason: String = null): AttendanceAttachmentType!
+  deleteAttendanceAttachment(attachmentId: ID!, reason: String = null): Boolean!
+  startAttendanceCheckin(sessionId: ID!, mode: String! = "qr"): AttendanceSessionType!
+  checkInAttendance(sessionId: ID!, method: String! = "qr", token: String = null, latitude: Float = null, longitude: Float = null, accuracyM: Float = null): AttendanceCheckinResultGql!
+  createExam(classId: ID!, title: String!, startAt: String!, endAt: String!, durationMinutes: Int!, description: String = null, subjectId: ID = null, shuffleQuestions: Boolean! = false, shuffleOptions: Boolean! = false, showResult: Boolean! = true, proctoringEnabled: Boolean = null, tabSwitchDetection: Boolean = null, fullscreenRequired: Boolean = null, blockCopyPaste: Boolean = null, maxViolations: Int = null): ExamGql!
+  addExamQuestion(examId: ID!, prompt: String!, points: Float!, options: [ExamOptionInput!]!): ExamTeacherQuestionGql!
+  deleteExamQuestion(questionId: ID!): Boolean!
+  publishExam(examId: ID!): ExamGql!
+  closeExam(examId: ID!): ExamGql!
+  deleteExam(examId: ID!): Boolean!
+  startExamAttempt(examId: ID!): ExamAttemptGql!
+  saveExamAnswer(attemptId: ID!, questionId: ID!, optionId: ID = null): ExamSaveAnswerResultGql!
+  submitExamAttempt(attemptId: ID!): ExamAttemptStatusGql!
+  recordExamProctorEvent(attemptId: ID!, eventType: String!, questionId: ID = null, clientTs: String = null, detail: String = null): ExamProctorResultGql!
+  requestUpload(kind: String! = "avatar", contentType: String! = "image/png", filename: String! = ""): UploadRequestResult!
+  retryVideoTranscode(videoId: ID!): LearningVideoGql!
+  deleteVideo(videoId: ID!): Boolean!
+  compressAsset(code: String!): AssetGql!
+}
+
+type TenantQuery {
+  me: MeType!
+  users(search: String = null, role: String = null, status: String = null, limit: Int! = 50, offset: Int! = 0): [UserType!]!
+  invitations(status: String = null): [InvitationType!]!
+  sessions: [SessionType!]!
+  roleMatrix: [RoleMatrixType!]!
+  auditLogs(userId: ID = null, limit: Int! = 50): [String!]!
+  currentPlan: PlanInfoType
+  tenantBySubdomain(subdomain: String!): TenantSummaryType
+  dpaStatus: DpaStatusType!
+  schools: [SchoolType!]!
+  students(search: String = null, limit: Int! = 50): [StudentType!]!
+  guardians: [GuardianOut!]!
+  teachers: [TeacherOut!]!
+  guardianLinks(studentId: ID!): [GuardianOut!]!
+  studentDetail(studentId: ID!): StudentDetailType!
+  activationCodes(status: String = null): [ActivationCodeOut!]!
+  studentImportTemplate: String!
+  exportStudentsCsv(schoolId: ID = null): String!
+  exportStudentsZip(schoolId: ID = null): String!
+  studentImportJobs(limit: Int! = 20): [ImportJobType!]!
+  myChildren: [StudentType!]!
+  academicContext(schoolId: ID = null, academicYearId: ID = null, semesterId: ID = null): AcademicContextType!
+  classes(academicYearId: ID = null, schoolId: ID = null): [ClassType!]!
+  classDetail(classId: ID!): ClassDetailType!
+  semesters(academicYearId: ID!): [SemesterType!]!
+  enrollments(classId: ID = null, academicYearId: ID = null, limit: Int! = 500, offset: Int! = 0): [EnrollmentType!]!
+  subjects: [SubjectType!]!
+  academicYears(schoolId: ID = null): [AcademicYearType!]!
+  curricula: [CurriculumType!]!
+  timetableSlots(classId: ID = null, schoolId: ID = null, academicYearId: ID = null, semesterId: ID = null, teacherId: ID = null): [TimetableSlotType!]!
+  configSettings(schoolId: ID = null): [ConfigSettingType!]!
+  attendanceGeofenceSettings(schoolId: ID!): AttendanceGeofenceGql!
+  attendanceVoiceConsent(schoolId: ID!): AttendanceVoiceConsentGql!
+  consentOverview(schoolId: ID = null): ConsentOverviewGql!
+  reportCards(studentId: ID = null, academicYearId: ID = null): [ReportCardType!]!
+  studentAnalytics(studentId: ID = null): String!
+  exportSchoolData(schoolId: ID!): String!
+  assessments(classId: ID = null, academicYearId: ID = null): [AssessmentType!]!
+  grades(assessmentId: ID!): [GradeType!]!
+  notifications(unreadOnly: Boolean! = false): [NotificationType!]!
+  dashboardSummary: DashboardSummaryType!
+  globalSearch(q: String!): [SearchHitType!]!
+  announcements: [AnnouncementGql!]!
+  classChatRooms: [ChatRoomGql!]!
+  classChatMessages(roomId: ID!, before: String = null, limit: Int! = 50): [ChatMessageGql!]!
+  classChatUnread: Int!
+  rooms(limit: Int = null): [ChatRoomItemGql!]!
+  room(roomId: ID!): ChatRoomItemGql!
+  messages(roomId: ID!, before: String = null, limit: Int = null): [ChatMessageGql!]!
+  searchMessages(q: String!, limit: Int = null): [ChatSearchHitGql!]!
+  teacherDashboard(schoolId: ID = null, academicYearId: ID = null, semesterId: ID = null): String!
+  studentDashboard(schoolId: ID = null, academicYearId: ID = null, semesterId: ID = null): String!
+  billTypes: [BillTypeGql!]!
+  studentBills(status: String = null): [StudentBillGql!]!
+  billPayments(studentBillId: ID = null, status: String = null, paymentId: ID = null): [PaymentGql!]!
+  financeSummary: FinanceSummaryGql!
+  paymentGatewaySettings: PaymentGatewaySettingsGql!
+  myBills(studentId: ID = null): [EducationBillGql!]!
+  assignments(classId: ID = null, limit: Int! = 100, offset: Int! = 0): [AssignmentGql!]!
+  studentAssignments(studentId: ID!): [StudentAssignmentGql!]!
+  assignmentSubmissions(assignmentId: ID!): [SubmissionGql!]!
+  mySubmissions(assignmentId: ID = null): [SubmissionGql!]!
+  materials(classId: ID = null): [MaterialGql!]!
+  learningVideos(classId: ID = null, status: String = null): [LearningVideoGql!]!
+  learningVideo(id: ID!): LearningVideoGql
+  ppdbApplications(status: String = null): [PpdbApplicationGql!]!
+  staffAttendances(attendanceDate: String = null): [StaffAttendanceGql!]!
+  teacherDirectory: [TeacherDirectoryGql!]!
+  teacherLeaves: [TeacherLeaveGql!]!
+  extracurriculars: [ExtracurricularGql!]!
+  staffTasks: [StaffTaskGql!]!
+  myTasks: [StaffTaskGql!]!
+  attendanceSessions(classId: ID = null): [AttendanceSessionType!]!
+  attendanceRecords(sessionId: ID!): [AttendanceRecordType!]!
+  attendanceRecordHistory(recordId: ID!): [AttendanceHistoryType!]!
+  studentAttendance(studentId: ID = null, fromDate: String = null, toDate: String = null): [StudentAttendanceSessionType!]!
+  studentAttendanceDetail(sessionId: ID!, studentId: ID = null): StudentAttendanceSessionType!
+  attendanceSession(sessionId: ID!): AttendanceSessionType!
+  attendanceCheckinInfo(sessionId: ID!): AttendanceCheckinInfoGql!
+  attendanceSessionQrToken(sessionId: ID!): AttendanceQrTokenGql!
+  attendanceLive(sessionId: ID!): AttendanceLiveGql!
+  attendanceRecap(classId: ID = null, year: Int = null, month: Int = null): [String!]!
+  examConfigDefaults(schoolId: ID = null): ExamDefaultsGql!
+  exams(classId: ID = null): [ExamGql!]!
+  examDetail(examId: ID!): ExamGql!
+  examAttempts(examId: ID!): [ExamMonitorAttemptGql!]!
+  examAttemptEvents(attemptId: ID!): [ExamProctorEventGql!]!
+  myExams(studentId: ID = null): [MyExamGql!]!
+  myExam(examId: ID!, studentId: ID = null): MyExamGql!
+  examAttempt(attemptId: ID!): ExamAttemptGql!
+  examAttemptStatus(attemptId: ID!): ExamAttemptStatusGql!
+  videos(classId: ID = null): [LearningVideoGql!]!
+  asset(code: String!): AssetGql!
+}
+
+type TenantSummaryType {
+  id: ID!
+  slug: String!
+  name: String!
+  status: String!
+  logoUrl: String
+}
+
+type TimetableSlotType {
+  id: ID!
+  classId: ID!
+  subjectId: ID
+  teacherId: ID
+  dayOfWeek: Int!
+  startTime: String!
+  endTime: String!
+  room: String
+  semesterId: ID
+}
+
+type UploadRequestResult {
+  uploadUrl: String!
+  assetCode: ID!
+  key: String!
+  expiresAt: String!
+}
+
+type UserType {
+  id: ID!
+  fullName: String!
+  email: String!
+  phone: String
+  isActive: Boolean!
+  roles: [RoleType!]!
+}
+
+type VideoRenditionGql {
+  name: String!
+  width: Int!
+  height: Int!
+  bandwidth: Int!
+  playlistUrl: String!
+}

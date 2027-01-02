@@ -26,6 +26,17 @@ services:
       DOPBASE_SERVER: http://dopbase.local:8840
       DOPBASE_ENV: edulink-backend/development
       DOPBASE_TOKEN: "${DOPBASE_BACKEND_TOKEN}"
+      EDULINK_ENV: "${EDULINK_ENV:-dev}"
+      EDULINK_DATABASE_URL_TENANT: "postgresql+psycopg://edulink_api:edulink-api@backend-postgres:5432/edulink_tenant"
+      EDULINK_DATABASE_URL_PLATFORM: "postgresql+psycopg://edulink_portal:edulink-portal@backend-postgres:5432/edulink_platform"
+      EDULINK_MIGRATION_URL_TENANT: "postgresql+psycopg://edulink:edulink@backend-postgres:5432/edulink_tenant"
+      EDULINK_MIGRATION_URL_PLATFORM: "postgresql+psycopg://edulink:edulink@backend-postgres:5432/edulink_platform"
+      EDULINK_REDIS_URL: "redis://backend-redis:6379/0"
+      EDULINK_JWT_SECRET: "${EDULINK_JWT_SECRET:-dev-only-change-me}"
+      EDULINK_S3_ENDPOINT: "http://media-minio:9000"
+      EDULINK_S3_PUBLIC_ENDPOINT: "${EDULINK_S3_PUBLIC_ENDPOINT:-http://localhost:9501}"
+      EDULINK_SMTP_HOST: "plunk-mailpit"
+      EDULINK_SMTP_PORT: "1025"
       # SSO Ory Hydra (plans/30) — default mati di dev sampai hydra dijalankan
       EDULINK_HYDRA_ENABLED: "${EDULINK_HYDRA_ENABLED:-false}"
       EDULINK_HYDRA_ISSUER: "${HYDRA_ISSUER:-http://localhost:4444/}"
@@ -33,6 +44,21 @@ services:
       EDULINK_AUTH_INTROSPECT_URL: "${EDULINK_AUTH_INTROSPECT_URL:-}"
       EDULINK_HYDRA_CLIENT_ID: edulink-backend
       EDULINK_HYDRA_CLIENT_SECRET: "${HYDRA_BACKEND_CLIENT_SECRET:-dev-only-hydra-backend-secret}"
+      # GraphQL Gateway (plans/35): enable per-domain via EDULINK_GATEWAY_DOMAINS=auth,access,...
+      EDULINK_GATEWAY_DOMAINS: "${EDULINK_GATEWAY_DOMAINS:-}"
+      EDULINK_AUTH_SERVICE_URL: "http://auth:8102"
+      EDULINK_ACCESS_SERVICE_URL: "http://access:8111"
+      EDULINK_PLATFORM_SERVICE_URL: "http://platform:8104"
+      # Bridge: tenant backend notifies platform Temporal workflow after activation.
+      PLATFORM_INTERNAL_SECRET: "${PLATFORM_INTERNAL_SECRET:-dev-only-platform-internal-secret-change-me}"
+      EDULINK_PLATFORM_INTERNAL_SECRET: "${PLATFORM_INTERNAL_SECRET:-dev-only-platform-internal-secret-change-me}"
+      EDULINK_ACADEMIC_SERVICE_URL: "http://academic:8105"
+      EDULINK_COMMUNICATION_SERVICE_URL: "http://communication:8106"
+      EDULINK_MESSAGING_SERVICE_URL: "http://messaging:8107"
+      EDULINK_FINANCE_SERVICE_URL: "http://finance:8108"
+      EDULINK_CBT_SERVICE_URL: "http://cbt:8109"
+      EDULINK_MEDIA_SERVICE_URL: "http://media:8110"
+      EDULINK_ASSET_SERVICE_URL: "http://asset:8103"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

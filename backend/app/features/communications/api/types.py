@@ -87,3 +87,45 @@ class ChatMessageGql:
     created_at: str
     mine: bool
     attachments: list[ChatAttachmentGql]
+
+
+@strawberry.type
+class ChatRoomMemberGql:
+    user_id: strawberry.ID
+    name: str
+    role: str
+    photo_url: str | None
+    joined_at: str
+
+
+@strawberry.type
+class ChatRoomItemGql:
+    id: strawberry.ID
+    room_type: str
+    name: str
+    title: str
+    members: list[ChatRoomMemberGql]
+    created_by: strawberry.ID
+    created_at: str
+    updated_at: str
+    unread_count: int
+    last_message_body: str | None
+    last_message_at: str | None
+
+
+@strawberry.input
+class ChatMemberInput:
+    user_id: strawberry.ID
+    name: str | None = None
+
+
+@strawberry.type
+class ChatSearchHitGql:
+    id: strawberry.ID
+    kind: str
+    room_id: strawberry.ID
+    title: str
+    body: str
+    sender_id: strawberry.ID | None
+    sender_name: str | None
+    created_at: str

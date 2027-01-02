@@ -4,6 +4,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
+from typing import Any
 
 import strawberry
 from graphql import GraphQLError
@@ -58,8 +59,54 @@ from app.features.assessments.infrastructure.repository import (
     upsert_grade,
 )
 from app.features.communications.api.helpers import _is_org_admin
+from app.gateway.adapters import AcademicServiceGateway
+from app.gateway.config import domain_enabled
 from app.shared.context import TenantContext
+from app.shared.errors import AppError
 from app.shared.graphql_ids import gid, gid_opt
+
+
+def _gw_headers(ctx: Any) -> dict[str, str]:
+    return dict(getattr(ctx.request, "headers", {}) or {})
+
+
+def _gw_error(exc: AppError) -> GraphQLError:
+    return GraphQLError(exc.message, extensions=exc.to_graphql_extensions())
+
+
+def _gw_report_card(r: dict[str, Any]) -> ReportCardType:
+    return ReportCardType(
+        id=strawberry.ID(str(r["id"])),
+        student_id=strawberry.ID(str(r["student_id"])),
+        academic_year_id=strawberry.ID(str(r["academic_year_id"])),
+        status=str(r.get("status") or ""),
+        final_average=float(r["final_average"]) if r.get("final_average") is not None else None,
+        payload_json=str(r.get("payload_json") or "{}"),
+        published_at=r.get("published_at") or None,
+    )
+
+
+def _gw_assessment(r: dict[str, Any]) -> AssessmentType:
+    return AssessmentType(
+        id=gid(r["id"]),
+        class_id=gid(r["class_id"]),
+        subject_id=gid_opt(r.get("subject_id")) if r.get("subject_id") else None,
+        title=str(r.get("title") or ""),
+        assessment_type=str(r.get("assessment_type") or ""),
+        category=str(r.get("category") or "daily"),
+        max_score=float(r.get("max_score") or 100.0),
+        academic_year_id=gid_opt(r.get("academic_year_id")) if r.get("academic_year_id") else None,
+    )
+
+
+def _gw_grade(r: dict[str, Any]) -> GradeType:
+    return GradeType(
+        id=gid(r["id"]),
+        assessment_id=gid(r["assessment_id"]),
+        student_id=gid(r["student_id"]),
+        score=float(r.get("score") or 0.0),
+        comment=r.get("comment") or None,
+    )
 
 
 @strawberry.type
@@ -74,6 +121,17 @@ class AssessmentsQuery:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.GRADE_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().report_cards(
+                    token=ctx._token() or "",
+                    student_id=str(student_id) if student_id else None,
+                    academic_year_id=str(academic_year_id) if academic_year_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_report_card(r) for r in rows_gw]
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             # Batasan per siswa: student hanya rapornya sendiri; parent hanya
             # rapor anak tertaut. Staf (org/principal/teacher) tanpa batasan.
@@ -131,6 +189,14 @@ class AssessmentsQuery:
 
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("academic") and ctx._token() and student_id:
+            try:
+                return await AcademicServiceGateway().student_analytics(
+                    token=ctx._token() or "", student_id=str(student_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             target = None
             if student_id:
@@ -176,6 +242,14 @@ class AssessmentsQuery:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.SCHOOL_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().export_school_data(
+                    token=ctx._token() or "", school_id=str(school_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             students = await fetch_export_students(conn, str(school_id))
             classes = await fetch_export_classes(conn, str(school_id))
@@ -196,6 +270,17 @@ class AssessmentsQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().assessments(
+                    token=ctx._token() or "",
+                    class_id=str(class_id) if class_id else None,
+                    academic_year_id=str(academic_year_id) if academic_year_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_assessment(r) for r in rows_gw]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await fetch_assessments(conn, class_id=str(class_id) if class_id else None,
@@ -209,6 +294,15 @@ class AssessmentsQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.GRADE_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().grades(
+                    token=ctx._token() or "", assessment_id=str(assessment_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_grade(r) for r in rows_gw]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await fetch_grades(conn, str(assessment_id))
@@ -229,6 +323,16 @@ class AssessmentsMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.GRADE_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rc_gw = await AcademicServiceGateway().generate_report_card(
+                    token=ctx._token() or "", school_id=str(school_id),
+                    student_id=str(student_id), academic_year_id=str(academic_year_id),
+                    passing_grade=passing_grade, request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_report_card(rc_gw)
         if passing_grade is None:
             # plans/17: KKM dari config, bukan hardcoded 75
             try:
@@ -331,6 +435,15 @@ class AssessmentsMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.GRADE_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rc_gw = await AcademicServiceGateway().publish_report_card(
+                    token=ctx._token() or "", report_card_id=str(report_card_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_report_card(rc_gw)
         now = datetime.now(timezone.utc)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             cur = await fetch_report_card_status_row(conn, str(report_card_id))
@@ -384,6 +497,14 @@ class AssessmentsMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.GRADE_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().generate_report_card_pdf(
+                    token=ctx._token() or "", report_card_id=str(report_card_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             row = await fetch_report_card_full(conn, str(report_card_id))
         if row is None:
@@ -422,6 +543,18 @@ class AssessmentsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                created_gw = await AcademicServiceGateway().create_assessment(
+                    token=ctx._token() or "", class_id=str(class_id), title=title,
+                    subject_id=str(subject_id) if subject_id else None,
+                    assessment_type=assessment_type, assessment_date=assessment_date,
+                    category=category, max_score=max_score,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_assessment(created_gw)
         if not title.strip():
             raise GraphQLError("title required", extensions={"code": "BAD_REQUEST"})
         cat = (category or "daily").strip().lower()
@@ -460,6 +593,15 @@ class AssessmentsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                created_gw = await AcademicServiceGateway().create_remedial(
+                    token=ctx._token() or "", assessment_id=str(assessment_id),
+                    title=title, request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_assessment(created_gw)
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             parent = await fetch_assessment_parent(conn, str(assessment_id))
@@ -517,6 +659,22 @@ class AssessmentsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.GRADE_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().record_grades(
+                    token=ctx._token() or "", assessment_id=str(assessment_id),
+                    entries=[
+                        {
+                            "student_id": str(e.student_id),
+                            "score": e.score,
+                            "comment": e.comment or "",
+                        }
+                        for e in entries
+                    ],
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         if len(entries) > 500:
             raise GraphQLError("max 500 rows per save", extensions={"code": "BAD_REQUEST"})
         engine = ctx.db
@@ -556,6 +714,15 @@ class AssessmentsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.GRADE_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().record_grade(
+                    token=ctx._token() or "", assessment_id=str(assessment_id),
+                    student_id=str(student_id), score=score, comment=comment,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             a = await fetch_assessment_school_and_max_score(conn, str(assessment_id))

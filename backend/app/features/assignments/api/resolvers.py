@@ -25,9 +25,12 @@ from app.features.assignments.api.types import (  # noqa: F401
     VideoRenditionGql,
 )
 from app.features.assignments.infrastructure import repository as repo
+from app.gateway.adapters import AcademicServiceGateway
+from app.gateway.config import domain_enabled
 from app.services.push import schedule_push
 from app.services.storage import get_storage
 from app.shared.context import TenantContext
+from app.shared.errors import AppError
 
 
 def _api_base_from_ctx(ctx: TenantContext) -> str:
@@ -104,6 +107,113 @@ def _material_attachment_gql(row: Mapping[str, Any], base_url: str) -> MaterialA
     )
 
 
+def _gw_headers(ctx: Any) -> dict[str, str]:
+    return dict(getattr(ctx.request, "headers", {}) or {})
+
+
+def _gw_error(exc: AppError) -> GraphQLError:
+    return GraphQLError(exc.message, extensions=exc.to_graphql_extensions())
+
+
+def _gw_opt_id(value: Any) -> strawberry.ID | None:
+    return strawberry.ID(str(value)) if value else None
+
+
+def _gw_assignment(r: dict[str, Any]) -> AssignmentGql:
+    return AssignmentGql(
+        id=strawberry.ID(str(r["id"])),
+        class_id=strawberry.ID(str(r["class_id"])),
+        subject_id=_gw_opt_id(r.get("subject_id")),
+        title=str(r.get("title") or ""),
+        description=r.get("description") or None,
+        due_at=r.get("due_at") or None,
+        max_score=float(r.get("max_score") or 100.0),
+        status=str(r.get("status") or "published"),
+        attachment_url=r.get("attachment_url") or None,
+    )
+
+
+def _gw_student_assignment(r: dict[str, Any]) -> StudentAssignmentGql:
+    return StudentAssignmentGql(
+        id=strawberry.ID(str(r["id"])),
+        title=str(r.get("title") or ""),
+        description=r.get("description") or None,
+        due_at=r.get("due_at") or None,
+        max_score=float(r.get("max_score") or 100.0),
+        status=str(r.get("status") or ""),
+        submitted=bool(r.get("submitted")),
+        score=float(r["score"]) if r.get("score") is not None else None,
+        feedback=r.get("feedback") or None,
+        submitted_at=r.get("submitted_at") or None,
+    )
+
+
+def _gw_submission(r: dict[str, Any]) -> SubmissionGql:
+    return SubmissionGql(
+        id=strawberry.ID(str(r["id"])),
+        assignment_id=strawberry.ID(str(r["assignment_id"])),
+        student_id=strawberry.ID(str(r["student_id"])),
+        student_name=r.get("student_name") or None,
+        content=r.get("content") or None,
+        attachment_url=r.get("attachment_url") or None,
+        score=float(r["score"]) if r.get("score") is not None else None,
+        feedback=r.get("feedback") or None,
+        late=bool(r.get("late")),
+        submitted_at=str(r.get("submitted_at") or ""),
+        graded_at=r.get("graded_at") or None,
+    )
+
+
+def _gw_material(r: dict[str, Any], base: str) -> MaterialGql:
+    return MaterialGql(
+        id=strawberry.ID(str(r["id"])),
+        class_id=strawberry.ID(str(r["class_id"])),
+        subject_id=_gw_opt_id(r.get("subject_id")),
+        teacher_id=strawberry.ID(str(r.get("teacher_id") or "")),
+        title=str(r.get("title") or ""),
+        description=r.get("description") or None,
+        url=r.get("url") or None,
+        created_at=str(r.get("created_at") or ""),
+        video_id=_gw_opt_id(r.get("video_id")),
+        attachments=[
+            _material_attachment_gql(a, base) for a in (r.get("attachments") or [])
+        ],
+    )
+
+
+def _gw_video(r: dict[str, Any]) -> LearningVideoGql:
+    payload: dict[str, Any] = {
+        "id": r.get("id", ""),
+        "class_id": r.get("class_id", ""),
+        "subject_id": r.get("subject_id") or None,
+        "teacher_id": r.get("teacher_id", ""),
+        "title": str(r.get("title") or ""),
+        "description": r.get("description") or None,
+        "status": str(r.get("status") or ""),
+        "error_message": r.get("error_message") or None,
+        "original_filename": r.get("original_filename") or None,
+        "source_mime": r.get("source_mime") or None,
+        "size_bytes": int(r.get("size_bytes") or 0),
+        "duration_seconds": r.get("duration_seconds"),
+        "width": r.get("width"),
+        "height": r.get("height"),
+        "segment_seconds": int(r.get("segment_seconds") or 6),
+        "segments_count": int(r.get("segments_count") or 0),
+        "processing_ms": r.get("processing_ms"),
+        "hls_url": r.get("hls_url") or None,
+        "master_playlist_url": r.get("master_playlist_url") or None,
+        "mp4_url": r.get("mp4_url") or None,
+        "thumbnail_url": r.get("thumbnail_url") or None,
+        "embed_url": str(r.get("embed_url") or ""),
+        "watch_url": str(r.get("watch_url") or ""),
+        "embed_code": str(r.get("embed_code") or ""),
+        "renditions": r.get("renditions") or [],
+        "created_at": str(r.get("created_at") or ""),
+        "updated_at": str(r.get("updated_at") or ""),
+    }
+    return _video_gql(payload)
+
+
 @strawberry.type
 class AssignmentsQuery:
     @strawberry.field
@@ -113,6 +223,16 @@ class AssignmentsQuery:
     ) -> list[AssignmentGql]:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().assignments(
+                    token=ctx._token() or "",
+                    class_id=str(class_id) if class_id else None,
+                    limit=limit, offset=offset, request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_assignment(r) for r in rows_gw]
         where = "TRUE"
         params: dict[str, object] = {"lim": max(1, min(limit, 500)), "off": max(0, offset)}
         if class_id:
@@ -145,6 +265,15 @@ class AssignmentsQuery:
         """
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().student_assignments(
+                    token=ctx._token() or "", student_id=str(student_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_student_assignment(r) for r in rows_gw]
         roles = set(access.roles)
         engine = ctx.db
         if "parent" in roles and not (access.has_org_role or roles & {"principal", "teacher", "staff", "it"}):
@@ -181,6 +310,15 @@ class AssignmentsQuery:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.GRADE_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().assignment_submissions(
+                    token=ctx._token() or "", assignment_id=str(assignment_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_submission(r) for r in rows_gw]
         engine = ctx.db
         roles = set(access.roles)
         staffish = {"principal", "teacher", "finance", "librarian", "staff", "it"}
@@ -230,6 +368,16 @@ class AssignmentsQuery:
 
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().my_submissions(
+                    token=ctx._token() or "",
+                    assignment_id=str(assignment_id) if assignment_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_submission(r) for r in rows_gw]
         engine = ctx.db
         params: dict[str, Any] = {"u": str(access.user_id)}
         where = "st.user_id = :u"
@@ -258,6 +406,17 @@ class AssignmentsQuery:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().materials(
+                    token=ctx._token() or "",
+                    class_id=str(class_id) if class_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            base_gw = _api_base_from_ctx(ctx)
+            return [_gw_material(r, base_gw) for r in rows_gw]
         where = "TRUE"
         params: dict[str, str] = {}
         if class_id:
@@ -291,6 +450,17 @@ class AssignmentsQuery:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().learning_videos(
+                    token=ctx._token() or "",
+                    class_id=str(class_id) if class_id else None,
+                    status=status,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_video(r) for r in rows_gw]
         clauses = ["TRUE"]
         params: dict[str, str] = {}
         if class_id:
@@ -313,6 +483,19 @@ class AssignmentsQuery:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                row_gw = await AcademicServiceGateway().learning_video(
+                    token=ctx._token() or "", video_id=str(id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                if exc.code == "NOT_FOUND":
+                    return None
+                raise _gw_error(exc) from exc
+            if not row_gw:
+                return None
+            return _gw_video(row_gw)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             row = await repo.fetch_learning_video(conn, str(id))
         if row is None:
@@ -342,6 +525,19 @@ class AssignmentsMutation:
         require_permission(access, Permission.GRADE_WRITE)
         if attachment_url and (".." in attachment_url or "/materials/" not in attachment_url):
             raise GraphQLError("Lampiran tugas tidak valid", extensions={"code": "BAD_REQUEST"})
+        if domain_enabled("academic") and ctx._token():
+            try:
+                created_gw = await AcademicServiceGateway().create_assignment(
+                    token=ctx._token() or "", class_id=str(class_id), title=title,
+                    school_id=str(school_id) if school_id else None,
+                    description=description,
+                    subject_id=str(subject_id) if subject_id else None,
+                    due_at=due_at, max_score=max_score, attachment_url=attachment_url,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_assignment(created_gw)
         aid = uuid.uuid4()
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             cls = await repo.fetch_class_school_id(conn, str(class_id))
@@ -393,6 +589,16 @@ class AssignmentsMutation:
 
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("academic") and ctx._token():
+            try:
+                submitted_gw = await AcademicServiceGateway().submit_assignment(
+                    token=ctx._token() or "", assignment_id=str(assignment_id),
+                    content=content, attachment_url=attachment_url,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_submission(submitted_gw)
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             me = await repo.fetch_student_by_user_id(conn, str(access.user_id))
@@ -446,6 +652,16 @@ class AssignmentsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.GRADE_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                graded_gw = await AcademicServiceGateway().grade_submission(
+                    token=ctx._token() or "", submission_id=str(submission_id),
+                    score=score, feedback=feedback,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_submission(graded_gw)
         engine = ctx.db
         now = _dt.now(_tz.utc)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -486,6 +702,24 @@ class AssignmentsMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                created_gw = await AcademicServiceGateway().create_material(
+                    token=ctx._token() or "", class_id=str(class_id), title=title,
+                    description=description, url=url,
+                    subject_id=str(subject_id) if subject_id else None,
+                    video_id=str(video_id) if video_id else None,
+                    attachments=[
+                        {
+                            "key": a.key, "name": a.name, "mime": a.mime, "size": a.size,
+                        }
+                        for a in (attachments or [])
+                    ],
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_material(created_gw, _api_base_from_ctx(ctx))
         if not title.strip():
             raise GraphQLError("Judul materi wajib diisi", extensions={"code": "BAD_REQUEST"})
         mid = uuid.uuid4()
@@ -554,6 +788,14 @@ class AssignmentsMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().delete_material(
+                    token=ctx._token() or "", material_id=str(material_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         keys: list[str] = []
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await repo.list_material_attachment_keys(conn, str(material_id))
@@ -576,6 +818,16 @@ class AssignmentsMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                updated_gw = await AcademicServiceGateway().update_learning_video(
+                    token=ctx._token() or "", video_id=str(id),
+                    title=title, description=description,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_video(updated_gw)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             row = await repo.fetch_learning_video(conn, str(id))
             if row is None:
@@ -597,6 +849,14 @@ class AssignmentsMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ASSESSMENT_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().delete_learning_video(
+                    token=ctx._token() or "", video_id=str(id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             row = await repo.fetch_learning_video_id(conn, str(id))
             if row is None:

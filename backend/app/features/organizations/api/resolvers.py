@@ -23,7 +23,10 @@ from app.features.organizations.api.types import (
     TenantSummaryType,
 )
 from app.features.organizations.infrastructure import repository as org_repo
+from app.gateway.adapters import PlatformServiceGateway
+from app.gateway.config import domain_enabled
 from app.shared.context import TenantContext
+from app.shared.errors import AppError
 
 
 @strawberry.type
@@ -115,6 +118,22 @@ class OrganizationsQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.SCHOOL_READ)
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().schools(
+                    token=ctx._token() or "",
+                    request_headers=dict(info.context.request.headers),
+                )
+            except AppError as exc:
+                raise GraphQLError(exc.message, extensions=exc.to_graphql_extensions()) from exc
+            return [
+                SchoolType(
+                    id=strawberry.ID(str(r.get("id"))),
+                    name=str(r.get("name") or ""),
+                    code=str(r.get("code") or ""),
+                )
+                for r in rows_gw
+            ]
         engine = ctx.db  # PC-3: engine tenant dari router (bukan global)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await org_repo.fetch_schools(conn)
@@ -219,6 +238,21 @@ class OrganizationsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ORG_SCHOOL_CREATE)
+        if domain_enabled("platform") and ctx._token():
+            try:
+                row_gw = await PlatformServiceGateway().create_school(
+                    token=ctx._token() or "",
+                    name=name,
+                    code=code,
+                    request_headers=dict(info.context.request.headers),
+                )
+            except AppError as exc:
+                raise GraphQLError(exc.message, extensions=exc.to_graphql_extensions()) from exc
+            return SchoolType(
+                id=strawberry.ID(str(row_gw.get("id"))),
+                name=str(row_gw.get("name") or name),
+                code=str(row_gw.get("code") or code),
+            )
         try:
             school_id = onboarding.create_school(
                 organization_id=access.organization_id, name=name, code=code,

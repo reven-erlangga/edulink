@@ -7,7 +7,6 @@ Migration URLs connect as the `edulink` superuser; app runtime connects as
 from functools import lru_cache
 
 from pydantic import model_validator
-
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -52,6 +51,25 @@ class Settings(BaseSettings):
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
+    # GraphQL Gateway / BFF (plans/35) — domain rollout flags + internal service URLs.
+    # Empty gateway_domains keeps the legacy monolith path (safe rollback).
+    gateway_domains: str = ""  # comma-separated: auth,access,platform,academic,...
+    gateway_timeout_seconds: float = 10.0
+    auth_service_url: str = "http://127.0.0.1:8102"
+    access_service_url: str = "http://127.0.0.1:8111"
+    platform_service_url: str = "http://127.0.0.1:8104"
+    academic_service_url: str = "http://127.0.0.1:8105"
+    communication_service_url: str = "http://127.0.0.1:8106"
+    messaging_service_url: str = "http://127.0.0.1:8107"
+    finance_service_url: str = "http://127.0.0.1:8108"
+    cbt_service_url: str = "http://127.0.0.1:8109"
+    media_service_url: str = "http://127.0.0.1:8110"
+    asset_service_url: str = "http://127.0.0.1:8103"
+    # Shared secret for the platform activation-completion signal bridge
+    # (X-Internal-Secret). Empty disables the bridge (activation still works).
+    platform_internal_secret: str = ""
+    presigned_upload_ttl_seconds: int = 900
+
     # Mail (EnvKit Mailpit — SMTP tanpa auth, tanpa enkripsi).
     # Dibaca dari EDULINK_SMTP_* bila ada, fallback ke MAIL_* (Laravel-style)
     # agar satu file .env bisa dipakai dua app. Default = Mailpit lokal.
@@ -92,6 +110,9 @@ class Settings(BaseSettings):
     # DEV default: MinIO EnvKit 127.0.0.1:9500 (minioadmin/minioadmin).
     # Produksi: S3/R2 lewat env EDULINK_S3_*; bucket privat, stream lewat API.
     s3_endpoint: str = "http://127.0.0.1:9500"
+    # Public endpoint used to sign browser-facing presigned URLs (plans/35 §10).
+    # Empty = same as s3_endpoint. In compose: http://localhost:9501 (host port of media-minio).
+    s3_public_endpoint: str = ""
     s3_access_key: str = "minioadmin"
     s3_secret_key: str = "minioadmin"
     s3_region: str = "us-east-1"

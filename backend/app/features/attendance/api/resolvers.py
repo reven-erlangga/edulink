@@ -52,7 +52,10 @@ from app.features.attendance.services.rules import (
     resolve_arrived_at,
     resolve_edit_reason,
 )
+from app.gateway.adapters import AcademicServiceGateway
+from app.gateway.config import domain_enabled
 from app.shared.context import TenantContext
+from app.shared.errors import AppError
 from app.shared.graphql_ids import gid, gid_opt
 from app.shared.history import (
     MODEL_ATTENDANCE_ATTACHMENT,
@@ -156,6 +159,119 @@ async def _build_record_objs(
     return result
 
 
+def _gw_headers(ctx: TenantContext) -> dict[str, str]:
+    return dict(getattr(ctx.request, "headers", {}) or {})
+
+
+def _gw_error(exc: AppError) -> GraphQLError:
+    return GraphQLError(exc.message, extensions=exc.to_graphql_extensions())
+
+
+def _gw_ts(value: Any) -> str | None:
+    if value is None or value == "":
+        return None
+    return str(value)
+
+
+def _gw_attachment(row: dict[str, Any]) -> AttendanceAttachmentType:
+    from app.core.config import settings as _settings
+
+    key = str(row.get("storage_key") or "")
+    base = (_settings().public_base_url or "").rstrip("/")
+    url = row.get("url") or (f"{base}/media/object/{key}" if base and key else f"/media/object/{key}")
+    return AttendanceAttachmentType(
+        id=gid(row["id"]),
+        record_id=gid(row["record_id"]),
+        storage_key=key,
+        url=str(url),
+        file_name=row.get("file_name") or None,
+        mime_type=row.get("mime_type") or None,
+        size_bytes=int(row["size_bytes"]) if row.get("size_bytes") is not None else None,
+        created_at=_gw_ts(row.get("created_at")),
+    )
+
+
+def _gw_history(row: dict[str, Any]) -> AttendanceHistoryType:
+    return AttendanceHistoryType(
+        id=gid(row["id"]),
+        model_type=str(row.get("model_type") or ""),
+        model_id=gid(row["model_id"]),
+        action=str(row.get("action") or ""),
+        changes_json=str(row.get("changes_json") or "{}"),
+        meta_json=str(row.get("meta_json") or "{}"),
+        reason=row.get("reason") or None,
+        actor_user_id=gid_opt(row.get("actor_user_id")) if row.get("actor_user_id") else None,
+        created_at=_gw_ts(row.get("created_at")),
+    )
+
+
+def _gw_session(row: dict[str, Any]) -> AttendanceSessionType:
+    return AttendanceSessionType(
+        id=gid(row["id"]),
+        class_id=gid(row["class_id"]),
+        subject_id=gid_opt(row.get("subject_id")) if row.get("subject_id") else None,
+        session_date=str(row.get("session_date") or ""),
+        status=str(row.get("status") or "draft"),
+        checkin_enabled=bool(row.get("checkin_enabled")),
+        checkin_mode=str(row.get("checkin_mode") or "manual"),
+        checkin_deadline=_gw_ts(row.get("checkin_deadline")),
+        opened_at=_gw_ts(row.get("opened_at")),
+        closed_at=_gw_ts(row.get("closed_at")),
+        checkin_count=int(row.get("checkin_count") or 0),
+        geo_lat=float(row["geo_lat"]) if row.get("geo_lat") is not None else None,
+        geo_lng=float(row["geo_lng"]) if row.get("geo_lng") is not None else None,
+        geo_radius_m=int(row["geo_radius_m"]) if row.get("geo_radius_m") is not None else None,
+        timetable_slot_id=gid_opt(row.get("timetable_slot_id")) if row.get("timetable_slot_id") else None,
+        period_start_at=_gw_ts(row.get("period_start_at")),
+        period_end_at=_gw_ts(row.get("period_end_at")),
+        submitted_at=_gw_ts(row.get("submitted_at")),
+        class_name=row.get("class_name") or None,
+        subject_name=row.get("subject_name") or None,
+        phase=str(row.get("phase") or "unscheduled"),
+        edit_requires_reason=bool(row.get("edit_requires_reason")),
+    )
+
+
+def _gw_record(row: dict[str, Any]) -> AttendanceRecordType:
+    return AttendanceRecordType(
+        id=gid(row["id"]),
+        session_id=gid(row["session_id"]),
+        student_id=gid(row["student_id"]),
+        status=str(row.get("status") or ""),
+        note=row.get("note") or None,
+        source=str(row.get("source") or "manual"),
+        arrived_at=_gw_ts(row.get("arrived_at")),
+        edited_at=_gw_ts(row.get("edited_at")),
+        attachments=[_gw_attachment(a) for a in row.get("attachments") or []],
+        history=[_gw_history(h) for h in row.get("history") or []],
+    )
+
+
+def _gw_student_session(row: dict[str, Any]) -> StudentAttendanceSessionType:
+    return StudentAttendanceSessionType(
+        session_id=gid(row["session_id"]),
+        record_id=gid_opt(row.get("record_id")) if row.get("record_id") else None,
+        session_date=str(row.get("session_date") or ""),
+        class_id=gid(row["class_id"]),
+        class_name=row.get("class_name") or None,
+        subject_id=gid_opt(row.get("subject_id")) if row.get("subject_id") else None,
+        subject_name=row.get("subject_name") or None,
+        start_time=row.get("start_time") or None,
+        end_time=row.get("end_time") or None,
+        room=row.get("room") or None,
+        teacher_name=row.get("teacher_name") or None,
+        period_start_at=_gw_ts(row.get("period_start_at")),
+        period_end_at=_gw_ts(row.get("period_end_at")),
+        status=row.get("status") or None,
+        note=row.get("note") or None,
+        source=row.get("source") or None,
+        arrived_at=_gw_ts(row.get("arrived_at")),
+        checked_in_at=_gw_ts(row.get("checked_in_at")),
+        checkin_method=row.get("checkin_method") or None,
+        attachments=[_gw_attachment(a) for a in row.get("attachments") or []],
+        history=[_gw_history(h) for h in row.get("history") or []],
+    )
+
 
 @strawberry.type
 class AttendanceQuery:
@@ -164,6 +280,16 @@ class AttendanceQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().attendance_sessions(
+                    token=ctx._token() or "",
+                    class_id=str(class_id) if class_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_session(r) for r in rows_gw]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await att_repo.fetch_session_rows(conn, str(class_id) if class_id else None)
@@ -173,6 +299,15 @@ class AttendanceQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().attendance_records(
+                    token=ctx._token() or "", session_id=str(session_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_record(r) for r in rows_gw]
         engine = ctx.db
         roles = set(access.roles)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -192,6 +327,15 @@ class AttendanceQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().attendance_record_history(
+                    token=ctx._token() or "", record_id=str(record_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_history(r) for r in rows_gw]
         engine = ctx.db
         roles = set(access.roles)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -222,6 +366,17 @@ class AttendanceQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().student_attendance(
+                    token=ctx._token() or "",
+                    student_id=str(student_id) if student_id else None,
+                    from_date=from_date, to_date=to_date,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_student_session(r) for r in rows_gw]
         roles = set(access.roles)
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -255,6 +410,18 @@ class AttendanceQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                detail_gw = await AcademicServiceGateway().student_attendance_detail(
+                    token=ctx._token() or "", session_id=str(session_id),
+                    student_id=str(student_id) if student_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            if not detail_gw:
+                raise GraphQLError("presensi tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            return _gw_student_session(detail_gw)
         roles = set(access.roles)
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -295,6 +462,17 @@ class AttendanceQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                row_gw = await AcademicServiceGateway().attendance_session(
+                    token=ctx._token() or "", session_id=str(session_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            if not row_gw:
+                raise GraphQLError("session not found", extensions={"code": "NOT_FOUND"})
+            return _gw_session(row_gw)
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             obj = await _fetch_session_obj(conn, session_id)
@@ -311,6 +489,26 @@ class AttendanceQuery:
         if "student" not in set(access.roles):
             raise GraphQLError(
                 "Hanya siswa yang dapat melihat sesi check-in", extensions={"code": "PERMISSION_DENIED"})
+        if domain_enabled("academic") and ctx._token():
+            try:
+                info_gw = await AcademicServiceGateway().attendance_checkin_info(
+                    token=ctx._token() or "", session_id=str(session_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return AttendanceCheckinInfoGql(
+                session_id=gid(info_gw.get("session_id") or session_id),
+                class_name=str(info_gw.get("class_name") or ""),
+                student_name=str(info_gw.get("student_name") or ""),
+                session_date=str(info_gw.get("session_date") or ""),
+                checkin_mode=str(info_gw.get("checkin_mode") or "manual"),
+                checkin_active=bool(info_gw.get("checkin_active")),
+                checkin_deadline=_gw_ts(info_gw.get("checkin_deadline")),
+                already_checked_in=bool(info_gw.get("already_checked_in")),
+                my_status=info_gw.get("my_status") or None,
+                my_checked_in_at=_gw_ts(info_gw.get("my_checked_in_at")),
+            )
         engine = ctx.db
         now = datetime.now(timezone.utc)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -355,6 +553,20 @@ class AttendanceQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                qr_gw = await AcademicServiceGateway().attendance_qr_token(
+                    token=ctx._token() or "", session_id=str(session_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return AttendanceQrTokenGql(
+                token=str(qr_gw.get("token") or ""),
+                expires_at=str(qr_gw.get("expires_at") or ""),
+                rotation_seconds=int(qr_gw.get("rotation_seconds") or 0),
+                checkin_deadline=str(qr_gw.get("checkin_deadline") or ""),
+            )
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             raw = await att_repo.fetch_session_raw(conn, session_id)
@@ -409,6 +621,36 @@ class AttendanceQuery:
         if Permission.ATTENDANCE_WRITE not in perms and Permission.ATTENDANCE_OVERRIDE not in perms:
             raise GraphQLError(
                 "Tidak boleh melihat daftar live presensi", extensions={"code": "PERMISSION_DENIED"})
+        if domain_enabled("academic") and ctx._token():
+            try:
+                live_gw = await AcademicServiceGateway().attendance_live(
+                    token=ctx._token() or "", session_id=str(session_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            session_row = live_gw.get("session") or {}
+            if not session_row:
+                raise GraphQLError("sesi tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            session_obj_gw = _gw_session(session_row)
+            students_gw = [
+                AttendanceLiveStudentGql(
+                    student_id=gid(r.get("student_id") or ""),
+                    student_name=str(r.get("student_name") or ""),
+                    nis=str(r.get("nis") or ""),
+                    status=r.get("status") or None,
+                    note=r.get("note") or None,
+                    source=r.get("source") or None,
+                    checked_in_at=_gw_ts(r.get("checked_in_at")),
+                    checkin_method=r.get("checkin_method") or None,
+                )
+                for r in live_gw.get("students") or []
+            ]
+            return AttendanceLiveGql(
+                session=session_obj_gw,
+                students=students_gw,
+                checkin_count=int(live_gw.get("checkin_count") or session_obj_gw.checkin_count),
+            )
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             raw = await att_repo.fetch_session_raw(conn, session_id)
@@ -442,6 +684,31 @@ class AttendanceQuery:
         require_permission(access, Permission.ATTENDANCE_READ)
         today = _date.today()
         y, m = year or today.year, month or today.month
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().attendance_recap(
+                    token=ctx._token() or "",
+                    year=y, month=m,
+                    class_id=str(class_id) if class_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                _json.dumps(
+                    {
+                        "nis": r.get("nis", ""),
+                        "name": r.get("name", ""),
+                        "hadir": int(r.get("hadir") or 0),
+                        "terlambat": int(r.get("terlambat") or 0),
+                        "sakit": int(r.get("sakit") or 0),
+                        "izin": int(r.get("izin") or 0),
+                        "alpa": int(r.get("alpa") or 0),
+                    },
+                    ensure_ascii=False,
+                )
+                for r in rows_gw
+            ]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await att_repo.fetch_attendance_recap(conn, y, m, str(class_id) if class_id else None)
@@ -468,6 +735,31 @@ class AttendanceMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                out_gw = await AcademicServiceGateway().sync_attendance(
+                    token=ctx._token() or "", school_id=str(school_id),
+                    session_id=str(session_id), idempotency_key=idempotency_key,
+                    items=[
+                        {
+                            "student_id": str(i.student_id),
+                            "status": i.status,
+                            "recorded_at": i.recorded_at,
+                            "notes": i.notes or "",
+                        }
+                        for i in items
+                    ],
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return SyncAttendanceResultType(
+                idempotency_key=str(out_gw.get("idempotency_key") or idempotency_key),
+                status=str(out_gw.get("status") or "applied"),
+                synced_count=int(out_gw.get("synced_count") or 0),
+                conflict_count=int(out_gw.get("conflict_count") or 0),
+                conflicts_json=str(out_gw.get("conflicts_json") or "[]"),
+            )
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             dup = await att_repo.fetch_sync_log_by_key(conn, idempotency_key)
             if dup:
@@ -531,6 +823,19 @@ class AttendanceMutation:
             session_day = _date.fromisoformat(session_date)
         except ValueError:
             raise GraphQLError("session_date must be YYYY-MM-DD", extensions={"code": "BAD_REQUEST"}) from None
+        if domain_enabled("academic") and ctx._token():
+            try:
+                created_gw = await AcademicServiceGateway().create_attendance_session(
+                    token=ctx._token() or "", class_id=str(class_id),
+                    session_date=session_date,
+                    subject_id=str(subject_id) if subject_id else None,
+                    checkin_enabled=checkin_enabled, checkin_mode=checkin_mode,
+                    timetable_slot_id=str(timetable_slot_id) if timetable_slot_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_session(created_gw)
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             cls = await att_repo.fetch_class_school(conn, class_id)
@@ -680,6 +985,25 @@ class AttendanceMutation:
             if it.source is not None and it.source.strip().lower() not in ("manual", "voice"):
                 raise GraphQLError(
                     "source item tidak valid", extensions={"code": "BAD_REQUEST"})
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().submit_attendance(
+                    token=ctx._token() or "", session_id=str(session_id),
+                    items=[
+                        {
+                            "student_id": str(it.student_id),
+                            "status": it.status,
+                            "note": it.note or "",
+                            "source": it.source or "",
+                            "arrived_at": it.arrived_at or "",
+                        }
+                        for it in items
+                    ],
+                    source=src, reason=reason,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         engine = ctx.db
         now = datetime.now(_tz.utc)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -805,6 +1129,16 @@ class AttendanceMutation:
             raise GraphQLError("invalid status", extensions={"code": "BAD_REQUEST"})
         if status in ("izin", "alpa") and not (note or "").strip():
             raise GraphQLError("note required for izin/alpa", extensions={"code": "BAD_REQUEST"})
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().record_attendance(
+                    token=ctx._token() or "", session_id=str(session_id),
+                    student_id=str(student_id), status=status, note=note,
+                    arrived_at=arrived_at, reason=reason,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         engine = ctx.db
         now = datetime.now(_tz.utc)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -868,6 +1202,17 @@ class AttendanceMutation:
                 "storageKey tidak valid (harus hasil unggahan attendance/)",
                 extensions={"code": "BAD_REQUEST"},
             )
+        if domain_enabled("academic") and ctx._token():
+            try:
+                row_gw = await AcademicServiceGateway().add_attendance_attachment(
+                    token=ctx._token() or "", record_id=str(record_id),
+                    storage_key=key, file_name=file_name, mime_type=mime_type,
+                    size_bytes=size_bytes, reason=reason,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_attachment(row_gw)
         engine = ctx.db
         now = datetime.now(_tz.utc)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -927,6 +1272,14 @@ class AttendanceMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().delete_attendance_attachment(
+                    token=ctx._token() or "", attachment_id=str(attachment_id),
+                    reason=reason, request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         engine = ctx.db
         now = datetime.now(_tz.utc)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -976,6 +1329,15 @@ class AttendanceMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.ATTENDANCE_WRITE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                opened_gw = await AcademicServiceGateway().start_attendance_checkin(
+                    token=ctx._token() or "", session_id=str(session_id), mode=mode,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_session(opened_gw)
         engine = ctx.db
         now = datetime.now(timezone.utc)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -1021,6 +1383,25 @@ class AttendanceMutation:
         if method_n not in ("qr", "push"):
             raise GraphQLError(
                 "method check-in tidak dikenal", extensions={"code": "BAD_REQUEST"})
+        if domain_enabled("academic") and ctx._token():
+            try:
+                result_gw = await AcademicServiceGateway().check_in_attendance(
+                    token=ctx._token() or "", session_id=str(session_id),
+                    method=method_n, token_value=token,
+                    latitude=latitude, longitude=longitude, accuracy_m=accuracy_m,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return AttendanceCheckinResultGql(
+                status=str(result_gw.get("status") or ""),
+                message=str(result_gw.get("message") or ""),
+                student_id=gid(result_gw.get("student_id") or ""),
+                student_name=str(result_gw.get("student_name") or ""),
+                checked_in_at=str(result_gw.get("checked_in_at") or ""),
+                distance_m=int(result_gw["distance_m"]) if result_gw.get("distance_m") is not None else None,
+                already_checked_in=bool(result_gw.get("already_checked_in")),
+            )
         engine = ctx.db
         now = datetime.now(timezone.utc)
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:

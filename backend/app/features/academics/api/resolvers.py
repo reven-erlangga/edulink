@@ -28,16 +28,27 @@ from app.features.academics.api.types import (
 )
 from app.features.academics.infrastructure import repository as academics_repo
 from app.features.academics.period_service import CURRICULUM_SEED, semester_bounds, shifted_periods
+from app.gateway.adapters import AcademicServiceGateway
+from app.gateway.config import domain_enabled
 from app.shared.academic_context import (
     AcademicContextError,
     resolve_academic_context,
 )
 from app.shared.context import TenantContext
+from app.shared.errors import AppError
 from app.shared.graphql_ids import gid, gid_opt
 
 
 def _d(v: Any) -> str | None:
-    return v.isoformat() if v is not None else None
+    return v.isoformat() if v else None
+
+
+def _gw_headers(ctx: TenantContext) -> dict[str, str]:
+    return dict(getattr(ctx.request, "headers", {}) or {})
+
+
+def _gw_error(exc: AppError) -> GraphQLError:
+    return GraphQLError(exc.message, extensions=exc.to_graphql_extensions())
 
 
 def _ay_type(r: dict[str, Any]) -> AcademicYearType:
@@ -94,6 +105,18 @@ class AcademicsQuery:
         """
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
+        if domain_enabled("academic") and ctx._token():
+            try:
+                resolved_gw = await AcademicServiceGateway().academic_context(
+                    token=ctx._token() or "",
+                    school_id=str(school_id) if school_id else None,
+                    academic_year_id=str(academic_year_id) if academic_year_id else None,
+                    semester_id=str(semester_id) if semester_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _context_type(resolved_gw)
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             try:
@@ -117,6 +140,26 @@ class AcademicsQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().classes(
+                    token=ctx._token() or "",
+                    academic_year_id=str(academic_year_id) if academic_year_id else None,
+                    school_id=str(school_id) if school_id else None,
+                    request_headers=dict(info.context.request.headers),
+                )
+            except AppError as exc:
+                raise GraphQLError(exc.message, extensions=exc.to_graphql_extensions()) from exc
+            return [
+                ClassType(
+                    id=gid(r.get("id")),
+                    name=str(r.get("name") or ""),
+                    school_id=gid(r.get("school_id")),
+                    academic_year_id=gid(r.get("academic_year_id")),
+                    capacity=int(r.get("capacity") or 0),
+                )
+                for r in rows_gw
+            ]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await academics_repo.fetch_classes(
@@ -133,6 +176,24 @@ class AcademicsQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                c_gw = await AcademicServiceGateway().class_detail(
+                    token=ctx._token() or "", class_id=str(class_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            if not c_gw:
+                raise GraphQLError("kelas tidak ditemukan", extensions={"code": "NOT_FOUND"})
+            return ClassDetailType(
+                id=gid(c_gw["id"]), name=str(c_gw.get("name") or ""),
+                school_id=gid(c_gw["school_id"]),
+                academic_year_id=gid(c_gw["academic_year_id"]),
+                capacity=int(c_gw.get("capacity") or 0),
+                student_count=int(c_gw.get("student_count") or 0),
+                homeroom_teacher_name=c_gw.get("homeroom_teacher_name") or None,
+            )
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             c = await academics_repo.fetch_class_detail_row(conn, str(class_id))
@@ -149,6 +210,22 @@ class AcademicsQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().semesters(
+                    token=ctx._token() or "", academic_year_id=str(academic_year_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                SemesterType(
+                    id=gid(r["id"]), academic_year_id=gid(r["academic_year_id"]),
+                    name=str(r.get("name") or ""), is_active=bool(r.get("is_active")),
+                    start_date=_d(r.get("start_date")), end_date=_d(r.get("end_date")),
+                )
+                for r in rows_gw
+            ]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await academics_repo.fetch_semesters(conn, str(academic_year_id))
@@ -181,6 +258,20 @@ class AcademicsQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.SUBJECT_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().subjects(
+                    token=ctx._token() or "", request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                SubjectType(
+                    id=gid(r["id"]), code=str(r.get("code") or ""),
+                    name=str(r.get("name") or ""), is_active=bool(r.get("is_active")),
+                )
+                for r in rows_gw
+            ]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await academics_repo.fetch_subjects(conn, str(access.organization_id))
@@ -194,6 +285,16 @@ class AcademicsQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().academic_years(
+                    token=ctx._token() or "",
+                    school_id=str(school_id) if school_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_ay_type(r) for r in rows_gw]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await academics_repo.fetch_academic_years(
@@ -208,6 +309,21 @@ class AcademicsQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().curricula(
+                    token=ctx._token() or "", request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                CurriculumType(
+                    code=str(r.get("code") or ""), name=str(r.get("name") or ""),
+                    description=r.get("description") or None,
+                    is_active=bool(r.get("is_active")),
+                )
+                for r in rows_gw
+            ]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             await academics_repo.seed_curricula(conn, [dict(r) for r in CURRICULUM_SEED])
@@ -229,6 +345,32 @@ class AcademicsQuery:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_READ)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().timetable_slots(
+                    token=ctx._token() or "",
+                    class_id=str(class_id) if class_id else None,
+                    school_id=str(school_id) if school_id else None,
+                    academic_year_id=str(academic_year_id) if academic_year_id else None,
+                    semester_id=str(semester_id) if semester_id else None,
+                    teacher_id=str(teacher_id) if teacher_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                TimetableSlotType(
+                    id=gid(r["id"]), class_id=gid(r["class_id"]),
+                    subject_id=gid_opt(r.get("subject_id")) if r.get("subject_id") else None,
+                    teacher_id=gid_opt(r.get("teacher_id")) if r.get("teacher_id") else None,
+                    day_of_week=int(r.get("day_of_week") or 0),
+                    start_time=str(r.get("start_time") or ""),
+                    end_time=str(r.get("end_time") or ""),
+                    room=r.get("room") or None,
+                    semester_id=gid_opt(r.get("semester_id")) if r.get("semester_id") else None,
+                )
+                for r in rows_gw
+            ]
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             rows = await academics_repo.fetch_timetable_slots(
@@ -295,6 +437,18 @@ class AcademicsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.SUBJECT_MANAGE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                await AcademicServiceGateway().upsert_class_subject(
+                    token=ctx._token() or "", class_id=str(class_id),
+                    subject_id=str(subject_id),
+                    teacher_id=str(teacher_id) if teacher_id else None,
+                    weekly_hours=weekly_hours, passing_grade=passing_grade,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return True
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             school_id = await academics_repo.fetch_class_school_id(conn, str(class_id))
@@ -353,6 +507,24 @@ class AcademicsMutation:
         school_id = None
         if access.accessible_schools:
             school_id = sorted(access.accessible_schools)[0]
+        if domain_enabled("academic") and ctx._token():
+            try:
+                created_gw = await AcademicServiceGateway().create_class(
+                    token=ctx._token() or "",
+                    school_id=str(school_id) if school_id else "",
+                    name=name, academic_year_id=str(academic_year_id),
+                    grade_level_id=str(grade_level_id) if grade_level_id else None,
+                    homeroom_teacher_id=str(homeroom_teacher_id) if homeroom_teacher_id else None,
+                    capacity=capacity, request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return ClassType(
+                id=gid(created_gw["id"]), name=str(created_gw.get("name") or name),
+                school_id=gid(created_gw["school_id"]),
+                academic_year_id=gid(created_gw["academic_year_id"]),
+                capacity=int(created_gw.get("capacity") or capacity),
+            )
         engine = ctx.db
         class_id = uuid.uuid4()
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -374,6 +546,19 @@ class AcademicsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.SUBJECT_MANAGE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                created_gw = await AcademicServiceGateway().create_subject(
+                    token=ctx._token() or "", code=code, name=name,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return SubjectType(
+                id=gid(created_gw["id"]), code=str(created_gw.get("code") or code),
+                name=str(created_gw.get("name") or name),
+                is_active=bool(created_gw.get("is_active", True)),
+            )
         engine = ctx.db
         subject_id = uuid.uuid4()
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -393,6 +578,16 @@ class AcademicsMutation:
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_MANAGE)
         school_id = sorted(access.accessible_schools)[0] if access.accessible_schools else None
+        if domain_enabled("academic") and ctx._token():
+            try:
+                created_gw = await AcademicServiceGateway().create_academic_year(
+                    token=ctx._token() or "", name=name.strip(), is_active=is_active,
+                    school_id=str(school_id) if school_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _ay_type(created_gw)
         engine = ctx.db
         ay_id = uuid.uuid4()
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -418,6 +613,18 @@ class AcademicsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_MANAGE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                rows_gw = await AcademicServiceGateway().create_academic_year_period(
+                    token=ctx._token() or "", start_date=start_date, end_date=end_date,
+                    curriculum_code=curriculum_code,
+                    school_id=str(school_id) if school_id else None,
+                    auto_years=auto_years, make_active=make_active,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_ay_type(r) for r in rows_gw]
         start, end = _parse_date(start_date, "start_date"), _parse_date(end_date, "end_date")
         try:
             periods = shifted_periods(start, end, auto_years)
@@ -474,6 +681,17 @@ class AcademicsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_MANAGE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                updated_gw = await AcademicServiceGateway().update_academic_year_period(
+                    token=ctx._token() or "", academic_year_id=str(academic_year_id),
+                    start_date=start_date, end_date=end_date,
+                    curriculum_code=curriculum_code, force=force,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _ay_type(updated_gw)
         start, end = _parse_date(start_date, "start_date"), _parse_date(end_date, "end_date")
         try:
             shifted_periods(start, end, 1)
@@ -536,6 +754,14 @@ class AcademicsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_MANAGE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().set_active_academic_year(
+                    token=ctx._token() or "", academic_year_id=str(academic_year_id),
+                    force=force, request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             school_id = await academics_repo.fetch_academic_year_school_id(conn, str(academic_year_id))
@@ -574,6 +800,23 @@ class AcademicsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_MANAGE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                created_gw = await AcademicServiceGateway().create_semester(
+                    token=ctx._token() or "", academic_year_id=str(academic_year_id),
+                    name=name.strip(), is_active=is_active,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return SemesterType(
+                id=gid(created_gw["id"]),
+                academic_year_id=gid(created_gw["academic_year_id"]),
+                name=str(created_gw.get("name") or name.strip()),
+                is_active=bool(created_gw.get("is_active", is_active)),
+                start_date=_d(created_gw.get("start_date")),
+                end_date=_d(created_gw.get("end_date")),
+            )
         engine = ctx.db
         sem_id = uuid.uuid4()
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -605,6 +848,16 @@ class AcademicsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_MANAGE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().update_class(
+                    token=ctx._token() or "", class_id=str(class_id),
+                    name=name, capacity=capacity,
+                    homeroom_teacher_id=str(homeroom_teacher_id) if homeroom_teacher_id is not None else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         sets: list[str] = []
         params: dict[str, Any] = {"c": str(class_id)}
         if name is not None:
@@ -642,6 +895,14 @@ class AcademicsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_MANAGE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().delete_class(
+                    token=ctx._token() or "", class_id=str(class_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             cls_school_id = await academics_repo.fetch_class_school_id(conn, str(class_id))
@@ -665,6 +926,15 @@ class AcademicsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.SUBJECT_MANAGE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().update_subject(
+                    token=ctx._token() or "", subject_id=str(subject_id),
+                    name=name, is_active=is_active,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         sets: list[str] = []
         params: dict[str, Any] = {"s": str(subject_id), "o": str(access.organization_id)}
         if name is not None:
@@ -730,6 +1000,16 @@ class AcademicsMutation:
         require_permission(access, Permission.CLASS_MANAGE)
         if uuid.UUID(str(school_id)) not in access.accessible_schools:
             raise GraphQLError("sekolah di luar scope", extensions={"code": "PERMISSION_DENIED"})
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().copy_class_structure(
+                    token=ctx._token() or "", school_id=str(school_id),
+                    from_academic_year_id=str(from_academic_year_id),
+                    to_academic_year_id=str(to_academic_year_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         engine = ctx.db
         n = 0
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -764,6 +1044,17 @@ class AcademicsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.SUBJECT_MANAGE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().update_class_subject(
+                    token=ctx._token() or "", class_id=str(class_id),
+                    subject_id=str(subject_id),
+                    teacher_id=str(teacher_id) if teacher_id is not None else None,
+                    weekly_hours=weekly_hours, passing_grade=passing_grade,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         sets: list[str] = []
         params: dict[str, Any] = {"c": str(class_id), "su": str(subject_id)}
         if teacher_id is not None:
@@ -802,6 +1093,29 @@ class AcademicsMutation:
         require_permission(access, Permission.CLASS_MANAGE)
         if day_of_week < 0 or day_of_week > 6:
             raise GraphQLError("hari tidak valid", extensions={"code": "BAD_REQUEST"})
+        if domain_enabled("academic") and ctx._token():
+            try:
+                slot_gw = await AcademicServiceGateway().create_timetable_slot(
+                    token=ctx._token() or "", class_id=str(class_id),
+                    day_of_week=day_of_week, start_time=start_time, end_time=end_time,
+                    subject_id=str(subject_id) if subject_id else None,
+                    teacher_id=str(teacher_id) if teacher_id else None,
+                    room=room,
+                    semester_id=str(semester_id) if semester_id else None,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return TimetableSlotType(
+                id=gid(slot_gw["id"]), class_id=gid(slot_gw["class_id"]),
+                subject_id=gid_opt(slot_gw.get("subject_id")) if slot_gw.get("subject_id") else None,
+                teacher_id=gid_opt(slot_gw.get("teacher_id")) if slot_gw.get("teacher_id") else None,
+                day_of_week=int(slot_gw.get("day_of_week") or day_of_week),
+                start_time=str(slot_gw.get("start_time") or start_time),
+                end_time=str(slot_gw.get("end_time") or end_time),
+                room=slot_gw.get("room") or room,
+                semester_id=gid_opt(slot_gw.get("semester_id")) if slot_gw.get("semester_id") else None,
+            )
         engine = ctx.db
         slot_id = uuid.uuid4()
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
@@ -857,6 +1171,14 @@ class AcademicsMutation:
         ctx: TenantContext = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.CLASS_MANAGE)
+        if domain_enabled("academic") and ctx._token():
+            try:
+                return await AcademicServiceGateway().delete_timetable_slot(
+                    token=ctx._token() or "", slot_id=str(slot_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         engine = ctx.db
         async with pinned_session(engine, access.organization_id, access.accessible_schools) as conn:
             await academics_repo.delete_timetable_slot(conn, str(slot_id))

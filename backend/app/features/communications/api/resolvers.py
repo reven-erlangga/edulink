@@ -20,13 +20,19 @@ from app.features.communications.api.types import (  # noqa: F401
     AnnouncementGql,
     ChatAttachmentGql,
     ChatAttachmentInput,
+    ChatMemberInput,
     ChatMessageGql,
     ChatRoomGql,
+    ChatRoomItemGql,
+    ChatRoomMemberGql,
+    ChatSearchHitGql,
     DashboardSummaryType,
     NotificationType,
     SearchHitType,
 )
 from app.features.communications.infrastructure import repository
+from app.gateway.adapters import CommunicationServiceGateway, MessagingServiceGateway
+from app.gateway.config import domain_enabled
 from app.services.config import ConfigContext, make_service
 from app.services.config_repo import SqlConfigRepo
 from app.services.push import schedule_push
@@ -39,6 +45,106 @@ from app.shared.academic_context import (
     slot_row_to_lesson,
 )
 from app.shared.context import TenantContext
+from app.shared.errors import AppError
+
+
+def _gw_headers(ctx: Any) -> dict[str, str]:
+    return dict(getattr(ctx.request, "headers", {}) or {})
+
+
+def _gw_error(exc: AppError) -> GraphQLError:
+    return GraphQLError(exc.message, extensions=exc.to_graphql_extensions())
+
+
+def _gw_notification(r: dict[str, Any]) -> NotificationType:
+    return NotificationType(
+        id=strawberry.ID(str(r["id"])),
+        title=str(r.get("title") or ""),
+        body=str(r.get("body") or ""),
+        category=str(r.get("category") or "general"),
+        link=r.get("link") or None,
+        is_read=bool(r.get("is_read")),
+        created_at=str(r.get("created_at") or ""),
+    )
+
+
+def _gw_announcement(r: dict[str, Any]) -> AnnouncementGql:
+    return AnnouncementGql(
+        id=strawberry.ID(str(r["id"])),
+        title=str(r.get("title") or ""),
+        body=str(r.get("body") or ""),
+        audience=str(r.get("audience") or "all"),
+        is_pinned=bool(r.get("is_pinned")),
+        published_at=str(r.get("published_at") or ""),
+        school_id=strawberry.ID(str(r["school_id"])) if r.get("school_id") else None,
+        class_id=strawberry.ID(str(r["class_id"])) if r.get("class_id") else None,
+    )
+
+
+def _gw_member(r: dict[str, Any]) -> "ChatRoomMemberGql":
+    return ChatRoomMemberGql(
+        user_id=strawberry.ID(str(r.get("user_id") or "")),
+        name=str(r.get("name") or ""),
+        role=str(r.get("role") or ""),
+        photo_url=r.get("photo_url") or None,
+        joined_at=str(r.get("joined_at") or ""),
+    )
+
+
+def _gw_chat_room(r: dict[str, Any]) -> "ChatRoomItemGql":
+    last_raw = r.get("last_message")
+    last: dict[str, Any] = dict(last_raw) if isinstance(last_raw, dict) else {}
+    return ChatRoomItemGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        room_type=str(r.get("type") or r.get("room_type") or "group"),
+        name=str(r.get("name") or ""),
+        title=str(r.get("title") or ""),
+        members=[_gw_member(m) for m in (r.get("members") or [])],
+        created_by=strawberry.ID(str(r.get("created_by") or "")),
+        created_at=str(r.get("created_at") or ""),
+        updated_at=str(r.get("updated_at") or ""),
+        unread_count=int(r.get("unread_count") or 0),
+        last_message_body=str(last.get("body") or "") or None,
+        last_message_at=str(last.get("created_at") or "") or None,
+    )
+
+
+def _gw_chat_attachment(r: dict[str, Any]) -> ChatAttachmentGql:
+    return ChatAttachmentGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        url=str(r.get("url") or ""),
+        name=str(r.get("name") or ""),
+        mime=str(r.get("mime") or ""),
+        size=int(r.get("size") or 0),
+    )
+
+
+def _gw_chat_message(r: dict[str, Any]) -> ChatMessageGql:
+    return ChatMessageGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        room_id=strawberry.ID(str(r.get("room_id") or "")),
+        sender_user_id=strawberry.ID(str(r.get("sender_user_id") or "")),
+        sender_name=str(r.get("sender_name") or "Pengguna"),
+        sender_role=str(r.get("sender_role") or ""),
+        sender_photo_url=r.get("sender_photo_url") or None,
+        body=str(r.get("body") or ""),
+        created_at=str(r.get("created_at") or ""),
+        mine=bool(r.get("mine")),
+        attachments=[_gw_chat_attachment(a) for a in (r.get("attachments") or [])],
+    )
+
+
+def _gw_chat_hit(r: dict[str, Any]) -> "ChatSearchHitGql":
+    return ChatSearchHitGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        kind=str(r.get("kind") or ""),
+        room_id=strawberry.ID(str(r.get("room_id") or "")),
+        title=str(r.get("title") or ""),
+        body=str(r.get("body") or ""),
+        sender_id=strawberry.ID(str(r["sender_id"])) if r.get("sender_id") else None,
+        sender_name=r.get("sender_name") or None,
+        created_at=str(r.get("created_at") or ""),
+    )
 
 
 @strawberry.type
@@ -49,6 +155,15 @@ class CommunicationsQuery:
     ) -> list[NotificationType]:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("messaging") and ctx._token():
+            try:
+                rows_gw = await MessagingServiceGateway().notifications(
+                    token=ctx._token() or "", unread_only=unread_only,
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_notification(r) for r in rows_gw]
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await repository.fetch_notifications(conn, str(access.user_id), unread_only)
         return [
@@ -106,6 +221,14 @@ class CommunicationsQuery:
     async def announcements(self, info: strawberry.Info) -> list[AnnouncementGql]:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("messaging") and ctx._token():
+            try:
+                rows_gw = await MessagingServiceGateway().announcements(
+                    token=ctx._token() or "", request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_gw_announcement(r) for r in rows_gw]
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await repository.fetch_announcements(conn)
             # Audience adalah batasan privasi + hierarki: tiap level hanya
@@ -259,6 +382,73 @@ class CommunicationsQuery:
             self.class_chat_rooms,
         )(info)
         return sum(r.unread_count for r in rooms)
+
+    @strawberry.field
+    async def rooms(self, info: strawberry.Info, limit: int | None = None) -> list[ChatRoomItemGql]:
+        ctx = info.context
+        await ctx.authenticate()
+        if not (domain_enabled("communication") and ctx._token()):
+            return []
+        try:
+            rows_gw = await CommunicationServiceGateway().rooms(
+                token=ctx._token() or "", limit=limit, request_headers=_gw_headers(ctx),
+            )
+        except AppError as exc:
+            raise _gw_error(exc) from exc
+        return [_gw_chat_room(r) for r in rows_gw]
+
+    @strawberry.field
+    async def room(self, info: strawberry.Info, room_id: strawberry.ID) -> ChatRoomItemGql:
+        ctx = info.context
+        await ctx.authenticate()
+        if not (domain_enabled("communication") and ctx._token()):
+            raise GraphQLError("Fitur chat gateway belum diaktifkan", extensions={"code": "SERVICE_UNAVAILABLE"})
+        try:
+            row_gw = await CommunicationServiceGateway().room(
+                token=ctx._token() or "", room_id=str(room_id), request_headers=_gw_headers(ctx),
+            )
+        except AppError as exc:
+            raise _gw_error(exc) from exc
+        if not row_gw:
+            raise GraphQLError("Room tidak ditemukan", extensions={"code": "NOT_FOUND"})
+        return _gw_chat_room(row_gw)
+
+    @strawberry.field
+    async def messages(
+        self,
+        info: strawberry.Info,
+        room_id: strawberry.ID,
+        before: str | None = None,
+        limit: int | None = None,
+    ) -> list[ChatMessageGql]:
+        ctx = info.context
+        await ctx.authenticate()
+        if not (domain_enabled("communication") and ctx._token()):
+            return []
+        try:
+            rows_gw = await CommunicationServiceGateway().messages(
+                token=ctx._token() or "", room_id=str(room_id), before=before, limit=limit,
+                request_headers=_gw_headers(ctx),
+            )
+        except AppError as exc:
+            raise _gw_error(exc) from exc
+        return [_gw_chat_message(r) for r in rows_gw]
+
+    @strawberry.field
+    async def search_messages(
+        self, info: strawberry.Info, q: str, limit: int | None = None,
+    ) -> list[ChatSearchHitGql]:
+        ctx = info.context
+        await ctx.authenticate()
+        if not (domain_enabled("communication") and ctx._token()):
+            return []
+        try:
+            rows_gw = await CommunicationServiceGateway().search(
+                token=ctx._token() or "", q=q, limit=limit, request_headers=_gw_headers(ctx),
+            )
+        except AppError as exc:
+            raise _gw_error(exc) from exc
+        return [_gw_chat_hit(r) for r in rows_gw]
 
 
     @strawberry.field
@@ -501,6 +691,14 @@ class CommunicationsMutation:
     ) -> bool:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("messaging") and ctx._token():
+            try:
+                return await MessagingServiceGateway().mark_notification_read(
+                    token=ctx._token() or "", notification_id=str(notification_id),
+                    request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             await repository.mark_notification_read(conn, str(notification_id), str(access.user_id))
             await conn.commit()
@@ -509,6 +707,13 @@ class CommunicationsMutation:
     async def mark_all_notifications_read(self, info: strawberry.Info) -> bool:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("messaging") and ctx._token():
+            try:
+                return await MessagingServiceGateway().mark_all_notifications_read(
+                    token=ctx._token() or "", request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             await repository.mark_all_notifications_read(conn, str(access.user_id))
             await conn.commit()
@@ -533,6 +738,17 @@ class CommunicationsMutation:
         """
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("messaging") and ctx._token():
+            try:
+                created_gw = await MessagingServiceGateway().create_announcement(
+                    token=ctx._token() or "", title=title, body=body,
+                    audience=audience, school_id=str(school_id) if school_id else None,
+                    class_id=str(class_id) if class_id else None,
+                    is_pinned=is_pinned, request_headers=_gw_headers(ctx),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _gw_announcement(created_gw)
         aud = (audience or "all").strip().lower()
         known = {"foundation", "school_admin", "staff", "student", "parent", "teacher", "all"}
         if aud not in known:
@@ -707,6 +923,140 @@ class CommunicationsMutation:
         from app.services.chat_broker import broker
         await broker.publish(members, {"type": "message.deleted", "room_id": str(room["id"]), "id": str(message_id)})
         return True
+    @strawberry.mutation
+    async def create_direct_room(
+        self, info: strawberry.Info, user_id: strawberry.ID, name: str | None = None,
+    ) -> ChatRoomItemGql:
+        ctx = info.context
+        await ctx.authenticate()
+        if not (domain_enabled("communication") and ctx._token()):
+            raise GraphQLError("Fitur chat gateway belum diaktifkan", extensions={"code": "SERVICE_UNAVAILABLE"})
+        try:
+            row_gw = await CommunicationServiceGateway().create_direct_room(
+                token=ctx._token() or "", user_id=str(user_id), name=name,
+                request_headers=_gw_headers(ctx),
+            )
+        except AppError as exc:
+            raise _gw_error(exc) from exc
+        return _gw_chat_room(row_gw)
+
+    @strawberry.mutation
+    async def create_group_room(
+        self,
+        info: strawberry.Info,
+        name: str,
+        member_ids: list[strawberry.ID] | None = None,
+        members: list[ChatMemberInput] | None = None,
+    ) -> ChatRoomItemGql:
+        ctx = info.context
+        await ctx.authenticate()
+        if not (domain_enabled("communication") and ctx._token()):
+            raise GraphQLError("Fitur chat gateway belum diaktifkan", extensions={"code": "SERVICE_UNAVAILABLE"})
+        try:
+            row_gw = await CommunicationServiceGateway().create_group_room(
+                token=ctx._token() or "", name=name,
+                member_ids=[str(m) for m in (member_ids or [])],
+                members=[
+                    {"user_id": str(m.user_id), "name": m.name} for m in (members or [])
+                ],
+                request_headers=_gw_headers(ctx),
+            )
+        except AppError as exc:
+            raise _gw_error(exc) from exc
+        return _gw_chat_room(row_gw)
+
+    @strawberry.mutation
+    async def add_room_member(
+        self,
+        info: strawberry.Info,
+        room_id: strawberry.ID,
+        user_id: strawberry.ID,
+        name: str | None = None,
+    ) -> ChatRoomItemGql:
+        ctx = info.context
+        await ctx.authenticate()
+        if not (domain_enabled("communication") and ctx._token()):
+            raise GraphQLError("Fitur chat gateway belum diaktifkan", extensions={"code": "SERVICE_UNAVAILABLE"})
+        try:
+            row_gw = await CommunicationServiceGateway().add_room_members(
+                token=ctx._token() or "", room_id=str(room_id),
+                member_ids=[str(user_id)],
+                members=[{"user_id": str(user_id), "name": name}],
+                request_headers=_gw_headers(ctx),
+            )
+        except AppError as exc:
+            raise _gw_error(exc) from exc
+        return _gw_chat_room(row_gw)
+
+    @strawberry.mutation
+    async def remove_room_member(
+        self, info: strawberry.Info, room_id: strawberry.ID, user_id: strawberry.ID,
+    ) -> bool:
+        ctx = info.context
+        await ctx.authenticate()
+        if not (domain_enabled("communication") and ctx._token()):
+            raise GraphQLError("Fitur chat gateway belum diaktifkan", extensions={"code": "SERVICE_UNAVAILABLE"})
+        try:
+            return await CommunicationServiceGateway().remove_room_member(
+                token=ctx._token() or "", room_id=str(room_id), user_id=str(user_id),
+                request_headers=_gw_headers(ctx),
+            )
+        except AppError as exc:
+            raise _gw_error(exc) from exc
+
+    @strawberry.mutation
+    async def send_message(
+        self,
+        info: strawberry.Info,
+        room_id: strawberry.ID,
+        text: str,
+        attachments: list[ChatAttachmentInput] | None = None,
+    ) -> ChatMessageGql:
+        ctx = info.context
+        await ctx.authenticate()
+        if not (domain_enabled("communication") and ctx._token()):
+            raise GraphQLError("Fitur chat gateway belum diaktifkan", extensions={"code": "SERVICE_UNAVAILABLE"})
+        try:
+            row_gw = await CommunicationServiceGateway().send_message(
+                token=ctx._token() or "", room_id=str(room_id), text=text,
+                attachments=[
+                    {"url": a.url, "name": a.name, "mime": a.mime, "size": a.size}
+                    for a in (attachments or [])
+                ],
+                request_headers=_gw_headers(ctx),
+            )
+        except AppError as exc:
+            raise _gw_error(exc) from exc
+        return _gw_chat_message(row_gw)
+
+    @strawberry.mutation
+    async def delete_message(self, info: strawberry.Info, message_id: strawberry.ID) -> bool:
+        ctx = info.context
+        await ctx.authenticate()
+        if not (domain_enabled("communication") and ctx._token()):
+            raise GraphQLError("Fitur chat gateway belum diaktifkan", extensions={"code": "SERVICE_UNAVAILABLE"})
+        try:
+            return await CommunicationServiceGateway().delete_message(
+                token=ctx._token() or "", message_id=str(message_id),
+                request_headers=_gw_headers(ctx),
+            )
+        except AppError as exc:
+            raise _gw_error(exc) from exc
+
+    @strawberry.mutation
+    async def mark_room_read(self, info: strawberry.Info, room_id: strawberry.ID) -> bool:
+        ctx = info.context
+        await ctx.authenticate()
+        if not (domain_enabled("communication") and ctx._token()):
+            raise GraphQLError("Fitur chat gateway belum diaktifkan", extensions={"code": "SERVICE_UNAVAILABLE"})
+        try:
+            return await CommunicationServiceGateway().mark_room_read(
+                token=ctx._token() or "", room_id=str(room_id),
+                request_headers=_gw_headers(ctx),
+            )
+        except AppError as exc:
+            raise _gw_error(exc) from exc
+
     @strawberry.mutation
     async def register_push_subscription(
         self, info: strawberry.Info, endpoint: str, p256dh: str, auth: str,

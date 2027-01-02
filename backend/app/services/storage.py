@@ -31,25 +31,40 @@ class ObjectStorage:
         self._bucket_ready = False
 
     # ── boto3 client (thread-local: aman untuk threadpool upload/transcode) ──
+    def _build_client(self, endpoint: str) -> Any:
+        cfg = settings()
+        return boto3.client(
+            "s3",
+            endpoint_url=endpoint,
+            aws_access_key_id=cfg.s3_access_key,
+            aws_secret_access_key=cfg.s3_secret_key,
+            region_name=cfg.s3_region,
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "path"},
+                retries={"max_attempts": 3, "mode": "standard"},
+                connect_timeout=3,
+                read_timeout=60,
+            ),
+        )
+
     def _client(self) -> Any:
         client = getattr(self._local, "client", None)
         if client is None:
-            cfg = settings()
-            client = boto3.client(
-                "s3",
-                endpoint_url=cfg.s3_endpoint,
-                aws_access_key_id=cfg.s3_access_key,
-                aws_secret_access_key=cfg.s3_secret_key,
-                region_name=cfg.s3_region,
-                config=Config(
-                    signature_version="s3v4",
-                    s3={"addressing_style": "path"},
-                    retries={"max_attempts": 3, "mode": "standard"},
-                    connect_timeout=3,
-                    read_timeout=60,
-                ),
-            )
+            client = self._build_client(settings().s3_endpoint)
             self._local.client = client
+        return client
+
+    def _presign_client(self) -> Any:
+        """Client whose endpoint appears in the signed URL (browser reachable)."""
+        public = (settings().s3_public_endpoint or "").strip()
+        if not public:
+            return self._client()
+        client = getattr(self._local, "presign_client", None)
+        if client is None or getattr(self._local, "presign_endpoint", None) != public:
+            client = self._build_client(public)
+            self._local.presign_client = client
+            self._local.presign_endpoint = public
         return client
 
     @property
@@ -241,9 +256,24 @@ class ObjectStorage:
 
     def presigned_get_url(self, key: str, expires_seconds: int = 3600) -> str:
         self.ensure_bucket()
-        url: str = self._client().generate_presigned_url(
+        url: str = self._presign_client().generate_presigned_url(
             "get_object",
             Params={"Bucket": self.bucket, "Key": key},
+            ExpiresIn=expires_seconds,
+        )
+        return url
+
+    def presigned_put_url(
+        self,
+        key: str,
+        content_type: str = "application/octet-stream",
+        expires_seconds: int = 900,
+    ) -> str:
+        """Short-lived browser upload URL for the presigned upload flow (plans/35 §10)."""
+        self.ensure_bucket()
+        url: str = self._presign_client().generate_presigned_url(
+            "put_object",
+            Params={"Bucket": self.bucket, "Key": key, "ContentType": content_type},
             ExpiresIn=expires_seconds,
         )
         return url

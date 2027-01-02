@@ -29,6 +29,7 @@ dependencies = [
     "faster-whisper>=1.2,<2",
     "python-multipart>=0.0.9",
     "boto3>=1.35",
+    "httpx>=0.28",
 ]
 
 [project.optional-dependencies]

@@ -103,6 +103,7 @@ def test_bucket_create_and_crud():
     assert b"".join(st.iter_body(obj["body"])) == b"halo"
     assert list(st.list_keys("a/")) == ["a/b.txt"]
     assert st.presigned_get_url("a/b.txt").startswith("https://s3.test/")
+    assert st.presigned_put_url("a/b.txt", "image/png").startswith("https://s3.test/a/b.txt")
     st.delete("a/b.txt")
     assert not st.exists("a/b.txt")
     fake.fail_head_object = True

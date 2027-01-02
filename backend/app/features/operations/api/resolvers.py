@@ -19,8 +19,37 @@ from app.features.operations.api.types import (  # noqa: F401
     TeacherLeaveGql,
 )
 from app.features.operations.infrastructure import repository as ops_repo
+from app.gateway.adapters import PlatformServiceGateway
+from app.gateway.config import domain_enabled
 from app.services.push import schedule_push
+from app.shared.errors import AppError
 from app.shared.graphql_ids import gid
+
+
+def _gw_headers(info: "strawberry.Info") -> dict[str, str]:
+    return dict(info.context.request.headers)
+
+
+def _gw_error(exc: AppError) -> GraphQLError:
+    return GraphQLError(exc.message, extensions=exc.to_graphql_extensions())
+
+
+def _task_from_gw(r: dict[str, Any]) -> StaffTaskGql:
+    return StaffTaskGql(
+        id=strawberry.ID(str(r.get("id") or "")),
+        title=str(r.get("title") or ""),
+        description=r.get("description") or None,
+        task_type=str(r.get("task_type") or "general"),
+        assignee_user_id=strawberry.ID(str(r.get("assignee_user_id") or "")),
+        assignee_name=None,
+        assigned_by=strawberry.ID(str(r.get("assigned_by") or "")) if r.get("assigned_by") else None,
+        assigned_by_name=None,
+        school_id=None,
+        due_date=r.get("due_date") or None,
+        status=str(r.get("status") or ""),
+        created_at=str(r.get("created_at") or ""),
+        completed_at=r.get("completed_at") or None,
+    )
 
 
 def _can_manage_tasks(access: Access) -> bool:
@@ -46,6 +75,29 @@ class OperationsQuery:
     ) -> list[PpdbApplicationGql]:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().ppdb_applications(
+                    token=ctx._token() or "", status=status, request_headers=_gw_headers(info)
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                PpdbApplicationGql(
+                    id=strawberry.ID(str(r.get("id") or "")),
+                    registration_no=str(r.get("registration_no") or ""),
+                    full_name=str(r.get("full_name") or ""),
+                    nisn=r.get("nisn") or None,
+                    parent_name=str(r.get("parent_name") or ""),
+                    parent_phone=str(r.get("parent_phone") or ""),
+                    previous_school=r.get("previous_school") or None,
+                    target_grade=r.get("target_grade") or None,
+                    status=str(r.get("status") or ""),
+                    created_at=str(r.get("created_at") or ""),
+                    converted_student_id=gid(r.get("converted_student_id")) if r.get("converted_student_id") else None,
+                )
+                for r in rows_gw
+            ]
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await ops_repo.fetch_ppdb_applications(conn, status)
         return [
@@ -69,6 +121,26 @@ class OperationsQuery:
     ) -> list[StaffAttendanceGql]:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().staff_attendances(
+                    token=ctx._token() or "", attendance_date=attendance_date,
+                    request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                StaffAttendanceGql(
+                    id=strawberry.ID(str(r.get("id") or "")),
+                    user_id=strawberry.ID(str(r.get("user_id") or "")),
+                    attendance_date=str(r.get("attendance_date") or ""),
+                    check_in_at=r.get("check_in_at") or None,
+                    check_out_at=r.get("check_out_at") or None,
+                    status=str(r.get("status") or ""),
+                    notes=r.get("notes"),
+                )
+                for r in rows_gw
+            ]
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await ops_repo.fetch_staff_attendances(conn, attendance_date)
         return [
@@ -88,6 +160,21 @@ class OperationsQuery:
         """Direktori guru ringkas (nama saja) untuk memilih guru pengganti."""
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().teachers(
+                    token=ctx._token() or "", request_headers=_gw_headers(info)
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                TeacherDirectoryGql(
+                    id=gid(r.get("id")),
+                    user_id=gid(r.get("user_id")),
+                    full_name=str(r.get("full_name") or ""),
+                )
+                for r in rows_gw
+            ]
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await ops_repo.fetch_teacher_directory(conn)
         return [TeacherDirectoryGql(id=gid(r[0]), user_id=gid(r[1]), full_name=r[2]) for r in rows]
@@ -95,6 +182,29 @@ class OperationsQuery:
     async def teacher_leaves(self, info: strawberry.Info) -> list[TeacherLeaveGql]:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().teacher_leaves(
+                    token=ctx._token() or "", request_headers=_gw_headers(info)
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                TeacherLeaveGql(
+                    id=strawberry.ID(str(r.get("id") or "")),
+                    user_id=strawberry.ID(str(r.get("user_id") or "")),
+                    teacher_name=None,
+                    start_date=str(r.get("start_date") or ""),
+                    end_date=str(r.get("end_date") or ""),
+                    leave_type=str(r.get("leave_type") or ""),
+                    reason=r.get("reason") or None,
+                    substitute_teacher_id=gid(r.get("substitute_teacher_id")) if r.get("substitute_teacher_id") else None,
+                    substitute_name=None,
+                    status=str(r.get("status") or ""),
+                    created_at=str(r.get("created_at") or ""),
+                )
+                for r in rows_gw
+            ]
         own_only = "teacher" in set(access.roles) and not (access.has_org_role or set(access.roles) & {"principal", "admin", "owner"})
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await ops_repo.fetch_teacher_leaves(conn, own_only=own_only, user_id=access.user_id)
@@ -111,6 +221,25 @@ class OperationsQuery:
     async def extracurriculars(self, info: strawberry.Info) -> list[ExtracurricularGql]:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().extracurriculars(
+                    token=ctx._token() or "", request_headers=_gw_headers(info)
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [
+                ExtracurricularGql(
+                    id=strawberry.ID(str(r.get("id") or "")),
+                    school_id=None,
+                    name=str(r.get("name") or ""),
+                    coach_user_id=gid(r.get("coach_user_id")) if r.get("coach_user_id") else None,
+                    schedule=r.get("schedule") or None,
+                    description=r.get("description") or None,
+                    created_at=str(r.get("created_at") or ""),
+                )
+                for r in rows_gw
+            ]
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await ops_repo.fetch_extracurriculars(conn)
         return [
@@ -130,6 +259,14 @@ class OperationsQuery:
         guru melihat tugas yang di-assign kepadanya."""
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().staff_tasks(
+                    token=ctx._token() or "", request_headers=_gw_headers(info)
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_task_from_gw(r) for r in rows_gw]
         manager = _can_manage_tasks(access)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await ops_repo.fetch_staff_tasks(conn, manager=manager, user_id=access.user_id)
@@ -138,6 +275,14 @@ class OperationsQuery:
     async def my_tasks(self, info: strawberry.Info) -> list[StaffTaskGql]:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("platform") and ctx._token():
+            try:
+                rows_gw = await PlatformServiceGateway().my_tasks(
+                    token=ctx._token() or "", request_headers=_gw_headers(info)
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return [_task_from_gw(r) for r in rows_gw]
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             rows = await ops_repo.fetch_my_staff_tasks(conn, access.user_id)
         return [_task_gql(r) for r in rows]
@@ -243,6 +388,15 @@ class OperationsMutation:
         ctx = info.context
         access = await ctx.authenticate()
         require_permission(access, Permission.STUDENT_UPDATE)
+        if domain_enabled("platform") and ctx._token():
+            try:
+                await PlatformServiceGateway().update_ppdb_status(
+                    token=ctx._token() or "", application_id=str(application_id),
+                    status=status, request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return True
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             await ops_repo.update_ppdb_status(conn, application_id, status)
             await conn.commit()
@@ -259,6 +413,24 @@ class OperationsMutation:
     ) -> StaffAttendanceGql:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("platform") and ctx._token():
+            try:
+                row_gw = await PlatformServiceGateway().record_staff_attendance(
+                    token=ctx._token() or "", user_id=str(access.user_id),
+                    attendance_date=attendance_date, status=status,
+                    is_checkout=is_checkout, notes=notes, request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return StaffAttendanceGql(
+                id=strawberry.ID(str(row_gw.get("id") or "")),
+                user_id=strawberry.ID(str(row_gw.get("user_id") or access.user_id)),
+                attendance_date=str(row_gw.get("attendance_date") or attendance_date),
+                check_in_at=row_gw.get("check_in_at") or None,
+                check_out_at=row_gw.get("check_out_at") or None,
+                status=str(row_gw.get("status") or status),
+                notes=row_gw.get("notes"),
+            )
         now = datetime.now(timezone.utc)
         d = date.fromisoformat(attendance_date)
         sid = uuid.uuid4()
@@ -301,6 +473,29 @@ class OperationsMutation:
             raise GraphQLError("Jenis izin harus izin|sakit|cuti|dinas", extensions={"code": "BAD_REQUEST"})
         if uuid.UUID(str(school_id)) not in access.accessible_schools:
             raise GraphQLError("school out of scope", extensions={"code": "PERMISSION_DENIED"})
+        if domain_enabled("platform") and ctx._token():
+            try:
+                row_gw = await PlatformServiceGateway().create_teacher_leave(
+                    token=ctx._token() or "", user_id=str(access.user_id),
+                    start_date=start_date, end_date=end_date, leave_type=lt,
+                    reason=reason, substitute_teacher_id=str(substitute_teacher_id) if substitute_teacher_id else None,
+                    request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return TeacherLeaveGql(
+                id=strawberry.ID(str(row_gw.get("id") or "")),
+                user_id=strawberry.ID(str(row_gw.get("user_id") or access.user_id)),
+                teacher_name=None,
+                start_date=str(row_gw.get("start_date") or start_date),
+                end_date=str(row_gw.get("end_date") or end_date),
+                leave_type=str(row_gw.get("leave_type") or lt),
+                reason=row_gw.get("reason") or (reason or "").strip() or None,
+                substitute_teacher_id=gid(row_gw.get("substitute_teacher_id")) if row_gw.get("substitute_teacher_id") else substitute_teacher_id,
+                substitute_name=None,
+                status=str(row_gw.get("status") or "pending"),
+                created_at=str(row_gw.get("created_at") or datetime.now(timezone.utc).isoformat()),
+            )
         lid = uuid.uuid4()
         now = datetime.now(timezone.utc)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
@@ -334,6 +529,15 @@ class OperationsMutation:
         st = status.strip().lower()
         if st not in ("approved", "rejected"):
             raise GraphQLError("Status harus approved|rejected", extensions={"code": "BAD_REQUEST"})
+        if domain_enabled("platform") and ctx._token():
+            try:
+                await PlatformServiceGateway().update_teacher_leave_status(
+                    token=ctx._token() or "", leave_id=str(id), status=st,
+                    request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return True
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             n = await ops_repo.update_teacher_leave_status(
                 conn, str(id), st, [str(s) for s in access.accessible_schools]
@@ -367,6 +571,23 @@ class OperationsMutation:
             sc = str(school_id)
         elif access.accessible_schools:
             sc = str(next(iter(access.accessible_schools)))
+        if domain_enabled("platform") and ctx._token():
+            try:
+                item_gw = await PlatformServiceGateway().create_extracurricular(
+                    token=ctx._token() or "", name=name.strip(), coach_user_id=coach,
+                    schedule=schedule, description=description, request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return ExtracurricularGql(
+                id=strawberry.ID(str(item_gw.get("id") or "")),
+                school_id=None,
+                name=str(item_gw.get("name") or name.strip()),
+                coach_user_id=gid(item_gw.get("coach_user_id")) if item_gw.get("coach_user_id") else strawberry.ID(coach),
+                schedule=item_gw.get("schedule") or None,
+                description=item_gw.get("description") or None,
+                created_at=str(item_gw.get("created_at") or datetime.now(timezone.utc).isoformat()),
+            )
         eid = uuid.uuid4()
         now = datetime.now(timezone.utc)
         push_subs: list[dict[str, Any]] = []
@@ -432,6 +653,16 @@ class OperationsMutation:
             except ValueError as exc:
                 raise GraphQLError("tanggal tidak valid", extensions={"code": "BAD_REQUEST"}) from exc
         tt = (task_type or "general").strip().lower()[:40]
+        if domain_enabled("platform") and ctx._token():
+            try:
+                task_gw = await PlatformServiceGateway().create_staff_task(
+                    token=ctx._token() or "", title=title.strip(), task_type=tt,
+                    assignee_user_id=str(assignee_user_id), description=description,
+                    due_date=due_date, request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _task_from_gw(task_gw)
         push_subs: list[dict[str, Any]] = []
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             target = await ops_repo.fetch_task_user_in_org(conn, assignee_user_id, access.organization_id)
@@ -464,6 +695,15 @@ class OperationsMutation:
         access = await ctx.authenticate()
         if status not in {"assigned", "in_progress", "done"}:
             raise GraphQLError("status tidak valid", extensions={"code": "BAD_REQUEST"})
+        if domain_enabled("platform") and ctx._token():
+            try:
+                task_gw = await PlatformServiceGateway().update_staff_task_status(
+                    token=ctx._token() or "", task_id=str(task_id), status=status,
+                    request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
+            return _task_from_gw(task_gw)
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             cur = await ops_repo.fetch_task_for_update(conn, task_id)
             if cur is None:
@@ -478,6 +718,14 @@ class OperationsMutation:
     async def delete_staff_task(self, info: strawberry.Info, task_id: strawberry.ID) -> bool:
         ctx = info.context
         access = await ctx.authenticate()
+        if domain_enabled("platform") and ctx._token():
+            try:
+                return await PlatformServiceGateway().delete_staff_task(
+                    token=ctx._token() or "", task_id=str(task_id),
+                    request_headers=_gw_headers(info),
+                )
+            except AppError as exc:
+                raise _gw_error(exc) from exc
         async with pinned_session(ctx.db, access.organization_id, access.accessible_schools) as conn:
             cur = await ops_repo.fetch_task_for_delete(conn, task_id)
             if cur is None:
