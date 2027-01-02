@@ -37,7 +37,7 @@ func NewPostgresUserRepository(ctx context.Context, dsn string) (*PostgresUserRe
 const userColumns = `
 	id::text, organization_id::text, tenant, email, full_name,
 	COALESCE(phone,''), COALESCE(photo_url,''), password_hash, roles, schools, classes,
-	is_active, failed_attempts, locked_until, last_login_at, created_at, updated_at`
+	is_active, token_version, failed_attempts, locked_until, last_login_at, created_at, updated_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -48,7 +48,7 @@ func scanUser(row rowScanner) (*biz.User, error) {
 	if err := row.Scan(
 		&u.ID, &u.OrganizationID, &u.Tenant, &u.Email, &u.FullName,
 		&u.Phone, &u.PhotoURL, &u.PasswordHash, &u.Roles, &u.Schools, &u.Classes,
-		&u.IsActive, &u.FailedAttempts, &u.LockedUntil, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
+		&u.IsActive, &u.TokenVersion, &u.FailedAttempts, &u.LockedUntil, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
@@ -125,15 +125,15 @@ func (r *PostgresUserRepository) CreateUser(ctx context.Context, user *biz.User)
 	const query = `
 		INSERT INTO auth_users
 			(id, organization_id, tenant, email, full_name, phone, photo_url, password_hash,
-			 roles, schools, classes, is_active, failed_attempts, locked_until, last_login_at,
-			 created_at, updated_at)
+			 roles, schools, classes, is_active, token_version, failed_attempts, locked_until,
+			 last_login_at, created_at, updated_at)
 		VALUES ($1::uuid, $2::uuid, $3, $4, $5, NULLIF($6,''), NULLIF($7,''), $8,
-		        $9, $10, $11, $12, $13, $14, $15, $16, $17)`
+		        $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`
 	_, err := r.pool.Exec(ctx, query,
 		user.ID, user.OrganizationID, user.Tenant, biz.NormalizeEmail(user.Email), user.FullName,
 		user.Phone, user.PhotoURL, user.PasswordHash, nonNil(user.Roles), nonNil(user.Schools),
-		nonNil(user.Classes), user.IsActive, user.FailedAttempts, user.LockedUntil, user.LastLoginAt,
-		now, updated,
+		nonNil(user.Classes), user.IsActive, user.TokenVersion, user.FailedAttempts, user.LockedUntil,
+		user.LastLoginAt, now, updated,
 	)
 	if isUniqueViolation(err) {
 		return biz.ErrEmailTaken
@@ -144,25 +144,30 @@ func (r *PostgresUserRepository) CreateUser(ctx context.Context, user *biz.User)
 	return nil
 }
 
-// UpdateUser updates mutable identity fields.
+// UpdateUser updates mutable identity fields. Authorization scope changes bump
+// token_version so previously issued tokens become stale.
 func (r *PostgresUserRepository) UpdateUser(ctx context.Context, user *biz.User) error {
 	const query = `
 		UPDATE auth_users
 		SET email = $2, full_name = $3, phone = NULLIF($4,''), photo_url = NULLIF($5,''),
-		    roles = $6, schools = $7, classes = $8, is_active = $9, updated_at = $10
-		WHERE id = $1::uuid`
-	tag, err := r.pool.Exec(ctx, query,
+		    roles = $6, schools = $7, classes = $8, is_active = $9, updated_at = $10,
+		    token_version = CASE
+		        WHEN roles IS DISTINCT FROM $6 OR schools IS DISTINCT FROM $7 OR classes IS DISTINCT FROM $8
+		        THEN token_version + 1 ELSE token_version END
+		WHERE id = $1::uuid
+		RETURNING token_version`
+	err := r.pool.QueryRow(ctx, query,
 		user.ID, biz.NormalizeEmail(user.Email), user.FullName, user.Phone, user.PhotoURL,
 		nonNil(user.Roles), nonNil(user.Schools), nonNil(user.Classes), user.IsActive, user.UpdatedAt,
-	)
+	).Scan(&user.TokenVersion)
 	if isUniqueViolation(err) {
 		return biz.ErrEmailTaken
 	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return biz.ErrUserNotFound
+	}
 	if err != nil {
 		return fmt.Errorf("update auth user: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return biz.ErrUserNotFound
 	}
 	return nil
 }
@@ -182,10 +187,15 @@ func (r *PostgresUserRepository) UpdatePassword(ctx context.Context, userID, pas
 	return nil
 }
 
-// UpdateRoles updates role/school/class snapshots.
+// UpdateRoles updates role/school/class snapshots and bumps token_version when
+// the authorization scope actually changes.
 func (r *PostgresUserRepository) UpdateRoles(ctx context.Context, userID string, roles, schools, classes []string, now time.Time) error {
 	tag, err := r.pool.Exec(ctx, `
-		UPDATE auth_users SET roles = $2, schools = $3, classes = $4, updated_at = $5
+		UPDATE auth_users
+		SET roles = $2, schools = $3, classes = $4, updated_at = $5,
+		    token_version = CASE
+		        WHEN roles IS DISTINCT FROM $2 OR schools IS DISTINCT FROM $3 OR classes IS DISTINCT FROM $4
+		        THEN token_version + 1 ELSE token_version END
 		WHERE id = $1::uuid`, userID, nonNil(roles), nonNil(schools), nonNil(classes), now)
 	if err != nil {
 		return fmt.Errorf("update auth roles: %w", err)
@@ -199,7 +209,9 @@ func (r *PostgresUserRepository) UpdateRoles(ctx context.Context, userID string,
 // SetActive toggles is_active.
 func (r *PostgresUserRepository) SetActive(ctx context.Context, userID string, active bool, now time.Time) error {
 	tag, err := r.pool.Exec(ctx, `
-		UPDATE auth_users SET is_active = $2, updated_at = $3 WHERE id = $1::uuid`, userID, active, now)
+		UPDATE auth_users
+		SET is_active = $2, updated_at = $3, token_version = token_version + 1
+		WHERE id = $1::uuid`, userID, active, now)
 	if err != nil {
 		return fmt.Errorf("update auth active: %w", err)
 	}
@@ -334,7 +346,7 @@ func (r *PostgresUserRepository) ConsumeResetToken(ctx context.Context, tokenHas
 		SELECT t.consumed_at, t.expires_at,
 		       u.id::text, u.organization_id::text, u.tenant, u.email, u.full_name,
 		       COALESCE(u.phone,''), COALESCE(u.photo_url,''), u.password_hash,
-		       u.roles, u.schools, u.classes, u.is_active, u.failed_attempts,
+		       u.roles, u.schools, u.classes, u.is_active, u.token_version, u.failed_attempts,
 		       u.locked_until, u.last_login_at, u.created_at, u.updated_at
 		FROM auth_password_reset_tokens t
 		JOIN auth_users u ON u.id = t.user_id
@@ -343,7 +355,7 @@ func (r *PostgresUserRepository) ConsumeResetToken(ctx context.Context, tokenHas
 		&consumedAt, &expiresAt,
 		&u.ID, &u.OrganizationID, &u.Tenant, &u.Email, &u.FullName,
 		&u.Phone, &u.PhotoURL, &u.PasswordHash,
-		&u.Roles, &u.Schools, &u.Classes, &u.IsActive, &u.FailedAttempts,
+		&u.Roles, &u.Schools, &u.Classes, &u.IsActive, &u.TokenVersion, &u.FailedAttempts,
 		&u.LockedUntil, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -358,7 +370,8 @@ func (r *PostgresUserRepository) ConsumeResetToken(ctx context.Context, tokenHas
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE auth_users
-		SET password_hash = $1, failed_attempts = 0, locked_until = NULL, updated_at = $2
+		SET password_hash = $1, failed_attempts = 0, locked_until = NULL, updated_at = $2,
+		    token_version = token_version + 1
 		WHERE id = $3::uuid`, passwordHash, now, u.ID); err != nil {
 		return nil, fmt.Errorf("update password hash: %w", err)
 	}
@@ -372,6 +385,7 @@ func (r *PostgresUserRepository) ConsumeResetToken(ctx context.Context, tokenHas
 		return nil, fmt.Errorf("commit password reset: %w", err)
 	}
 	u.PasswordHash = passwordHash
+	u.TokenVersion++
 	return &u, nil
 }
 

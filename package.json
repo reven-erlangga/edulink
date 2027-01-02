@@ -24,6 +24,7 @@
     "test:e2e": "playwright test",
     "test:e2e:app": "playwright test --project=app-e2e",
     "test:e2e:app:attendance": "playwright test --project=app-e2e tests/app/specs/attendance-detail.spec.ts tests/app/specs/teacher-attendance.spec.ts",
+    "test:e2e:auth": "playwright test --project=auth-e2e",
     "test:all": "pnpm test:frontend && pnpm test:auth && pnpm test:platform && pnpm test:academic && pnpm test:communication && pnpm test:messaging && pnpm test:finance && pnpm test:cbt && pnpm test:media",
     "test:auth": "scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-all ./...",
     "test:auth:unit": "scripts/reportportal/run-go-tests.sh apps/auth edulink-auth-unit ./tests/unit/...",

@@ -8,6 +8,34 @@ The service owns its own PostgreSQL database (`edulink_auth`) and never shares
 tables with other services. Platform profile/school relations stay in
 `apps/platform`; credentials and roles are owned here.
 
+## Hardening, configuration & audit pipeline
+
+- `AUTH_ENV=development|test|production` (default `development`). Production
+  validation rejects the in-memory store, non-postgres databases without
+  `sslmode=require|verify-ca|verify-full`, HTTP or loopback Hydra/Plunk/reset/invite
+  URLs, default or weak Hydra/Internal/Plunk/legacy JWT secrets, and a missing
+  `AUTH_AUDIT_LOG_PATH`.
+- `AUTH_AUDIT_LOG_PATH` enables the structured JSONL audit sink
+  (`data.FileAuditSink`). Every audit event is written to both the database and
+  this file with top-level `action` and `ip`; `login.success`, `login.failed`
+  (including `rate_limited`, `account_locked`, `bad_credentials`, ...) and
+  `logout` always carry the client IP resolved from `X-Forwarded-For`,
+  `X-Real-IP`, or `RemoteAddr`.
+- Token revocation: `auth_users.token_version` (migration
+  `0004_token_version.sql`) is embedded in session claims (`token_version`).
+  Role/school/class changes (role sync or admin update), resets, and
+  activation/deactivation bump the version and revoke tracked/Hydra sessions;
+  introspection rejects tokens whose version is stale. This applies to every
+  role (admin, teacher, student, parent, staff, etc.). `ChangePassword` keeps the
+  current session (revokes only other sessions) by design.
+- Compose: run from the root compose; the `auth` service mounts the shared named
+  volume `edulink-auth-audit-logs` at `/var/log/edulink`; `infra/fluent-bit`
+  tails the JSONL file and ships events to OpenObserve stream `auth_audit`
+  (`COMPOSE_PROFILES=sso,observability`). Apply migration
+  `0004_token_version.sql` to existing development databases or recreate
+  `auth-postgres`.
+
+
 ## Features
 
 - `POST /api/v1/auth/login` — verify credentials (Argon2id), enforce IP
@@ -162,7 +190,8 @@ apps/auth/
 ├── migrations/
 │   ├── 0001_init.sql            # auth users schema
 │   ├── 0002_password_reset.sql  # single-use password reset tokens
-│   └── 0003_identity_core.sql   # claims fields, sessions, invitations, activation, audit
+│   ├── 0003_identity_core.sql   # claims fields, sessions, invitations, activation, audit
+│   └── 0004_token_version.sql   # token_version for stale-token revocation
 ├── scripts/seed_dev_users.sql   # dev-only role fixtures (password demo-password)
 ├── tests/                       # Test Pyramid layout: unit, feature, e2e
 ├── Makefile
@@ -263,6 +292,8 @@ migrations once:
 ```bash
 docker compose exec -T auth-postgres psql -U auth -d edulink_auth \
   < apps/auth/migrations/0003_identity_core.sql
+docker compose exec -T auth-postgres psql -U auth -d edulink_auth \
+  < apps/auth/migrations/0004_token_version.sql
 ```
 
 `AUTH_USER_STORE`: `postgres` (production/compose) or `memory` (dev/test only).

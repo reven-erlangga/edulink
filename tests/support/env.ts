@@ -4,6 +4,7 @@ export const URLS = {
   client: process.env.EDULINK_CLIENT_URL ?? 'http://localhost:4321',
   teacher: process.env.EDULINK_TEACHER_URL ?? 'http://localhost:4323',
   education: process.env.EDULINK_EDUCATION_URL ?? 'http://localhost:4324',
+  auth: process.env.EDULINK_AUTH_URL ?? 'http://localhost:8102',
 } as const;
 
 export const DEMO_PASSWORD = 'demo-password';

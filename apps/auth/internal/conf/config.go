@@ -3,6 +3,8 @@ package conf
 
 import (
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -32,6 +34,7 @@ func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 
 // Config is the root auth service configuration.
 type Config struct {
+	Environment    string               `yaml:"environment"`
 	Server         ServerConfig         `yaml:"server"`
 	Hydra          HydraConfig          `yaml:"hydra"`
 	Database       DatabaseConfig       `yaml:"database"`
@@ -42,6 +45,12 @@ type Config struct {
 	Invitations    InvitationConfig     `yaml:"invitations"`
 	Internal       InternalConfig       `yaml:"internal"`
 	LegacyJWT      LegacyJWTConfig      `yaml:"legacy_jwt"`
+	Audit          AuditConfig          `yaml:"audit"`
+}
+
+// AuditConfig controls the structured audit log sink consumed by Fluent Bit.
+type AuditConfig struct {
+	LogPath string `yaml:"log_path"`
 }
 
 // SecurityConfig controls login throttling, lockout, sessions, and cache.
@@ -157,6 +166,7 @@ func Load(path string) (*Config, error) {
 // Default returns built-in development defaults before YAML/env overrides.
 func Default() *Config {
 	return &Config{
+		Environment: "development",
 		Server: ServerConfig{
 			HTTPAddr: ":8102",
 			Timeout:  Duration{15 * time.Second},
@@ -224,10 +234,19 @@ func Default() *Config {
 			Secret: "",
 			Issuer: "edulink",
 		},
+		Audit: AuditConfig{
+			LogPath: "",
+		},
 	}
 }
 
 func applyEnv(cfg *Config) {
+	if v := os.Getenv("AUTH_ENV"); v != "" {
+		cfg.Environment = strings.ToLower(strings.TrimSpace(v))
+	}
+	if v := os.Getenv("AUTH_AUDIT_LOG_PATH"); v != "" {
+		cfg.Audit.LogPath = strings.TrimSpace(v)
+	}
 	if v := os.Getenv("AUTH_HTTP_ADDR"); v != "" {
 		cfg.Server.HTTPAddr = v
 	}
@@ -437,6 +456,16 @@ func parseBool(v string) (bool, bool) {
 
 // Validate checks required fields before wiring the app.
 func (c *Config) Validate() error {
+	env := strings.ToLower(strings.TrimSpace(c.Environment))
+	if env == "" {
+		env = "development"
+		c.Environment = env
+	}
+	switch env {
+	case "development", "test", "production":
+	default:
+		return fmt.Errorf("environment must be development, test, or production")
+	}
 	if strings.TrimSpace(c.Server.HTTPAddr) == "" {
 		return fmt.Errorf("server.http_addr is required")
 	}
@@ -514,6 +543,137 @@ func (c *Config) Validate() error {
 	}
 	if strings.TrimSpace(c.LegacyJWT.Issuer) == "" {
 		return fmt.Errorf("legacy_jwt.issuer is required")
+	}
+	if env == "production" {
+		if err := c.validateProduction(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const (
+	defaultHydraClientSecret = "dev-only-hydra-auth-secret"
+	defaultInternalSecret    = "dev-only-auth-internal-secret-change-me"
+	defaultPlunkAPIKey       = "sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx"
+)
+
+// validateProduction enforces hardening rules for production deployments:
+// persistent storage, TLS endpoints, strong secrets, encrypted database
+// connections, and an audit sink for the Fluent Bit pipeline.
+func (c *Config) validateProduction() error {
+	if c.Database.UserStore != "postgres" {
+		return fmt.Errorf("production: database.user_store must be postgres")
+	}
+	if err := validatePostgresURL(c.Database.URL); err != nil {
+		return fmt.Errorf("production: database.url: %w", err)
+	}
+	if strings.TrimSpace(c.Audit.LogPath) == "" {
+		return fmt.Errorf("production: audit.log_path is required")
+	}
+	for name, raw := range map[string]string{
+		"hydra.public_url":   c.Hydra.PublicURL,
+		"hydra.internal_url": c.Hydra.InternalURL,
+		"hydra.admin_url":    c.Hydra.AdminURL,
+		"hydra.issuer":       c.Hydra.Issuer,
+		"hydra.redirect_uri": c.Hydra.RedirectURI,
+		"invitations.url":    c.Invitations.URL,
+		"plunk.base_url":     c.Plunk.BaseURL,
+	} {
+		if err := validatePublicHTTPSURL(raw); err != nil {
+			return fmt.Errorf("production: %s: %w", name, err)
+		}
+	}
+	if raw := strings.TrimSpace(c.PasswordReset.URL); raw != "" {
+		if err := validatePublicHTTPSURL(raw); err != nil {
+			return fmt.Errorf("production: password_reset.url: %w", err)
+		}
+	}
+	if raw := strings.TrimSpace(c.PasswordReset.URLTemplate); raw != "" {
+		// Render the tenant placeholder with a safe label before URL validation.
+		if err := validatePublicHTTPSURL(strings.ReplaceAll(raw, "{tenant}", "tenant")); err != nil {
+			return fmt.Errorf("production: password_reset.url_template: %w", err)
+		}
+	}
+	if err := validateSecret("hydra.client_secret", c.Hydra.ClientSecret, 16, defaultHydraClientSecret); err != nil {
+		return err
+	}
+	if err := validateSecret("internal.secret", c.Internal.Secret, 24, defaultInternalSecret); err != nil {
+		return err
+	}
+	if err := validateSecret("plunk.api_key", c.Plunk.APIKey, 16, defaultPlunkAPIKey); err != nil {
+		return err
+	}
+	if c.LegacyJWT.Secret != "" {
+		if err := validateSecret("legacy_jwt.secret", c.LegacyJWT.Secret, 32, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validatePostgresURL(raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return fmt.Errorf("must be a valid postgres URL")
+	}
+	if u.Scheme != "postgres" && u.Scheme != "postgresql" {
+		return fmt.Errorf("scheme must be postgres or postgresql")
+	}
+	host := u.Hostname()
+	if isLoopbackHost(host) {
+		return fmt.Errorf("host %q must not be loopback/localhost in production", host)
+	}
+	mode := strings.ToLower(strings.TrimSpace(u.Query().Get("sslmode")))
+	switch mode {
+	case "require", "verify-ca", "verify-full":
+	default:
+		return fmt.Errorf("sslmode must be require, verify-ca, or verify-full")
+	}
+	return nil
+}
+
+func validatePublicHTTPSURL(raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return fmt.Errorf("must be a valid absolute URL")
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		return fmt.Errorf("scheme must be https")
+	}
+	if isLoopbackHost(u.Hostname()) {
+		return fmt.Errorf("host %q must not be loopback/localhost in production", u.Hostname())
+	}
+	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsUnspecified()
+	}
+	return false
+}
+
+func validateSecret(name, value string, minLen int, knownDefault string) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return fmt.Errorf("production: %s is required", name)
+	}
+	if knownDefault != "" && value == knownDefault {
+		return fmt.Errorf("production: %s must not use the development default", name)
+	}
+	lower := strings.ToLower(value)
+	for _, marker := range []string{"dev-only", "change-me", "changeme"} {
+		if strings.Contains(lower, marker) {
+			return fmt.Errorf("production: %s must not contain placeholder text %q", name, marker)
+		}
+	}
+	if len(value) < minLen {
+		return fmt.Errorf("production: %s must be at least %d characters", name, minLen)
 	}
 	return nil
 }

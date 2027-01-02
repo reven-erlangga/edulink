@@ -5,6 +5,7 @@ import { playwrightReportPortalReporter } from './tests/support/reportportal';
 /**
  * Playwright Test configuration for the whole `/tests` tree:
  * - `app-e2e`: browser tests for admin, teacher, and education apps (POM)
+ * - `auth-e2e`: auth audit pipeline tests against live auth + OpenObserve
  *
  * Reports: playwright-smart-reporter (single file, opens over file://) plus list.
  * When RP_API_KEY is set, adds @reportportal/agent-js-playwright.
@@ -46,6 +47,12 @@ export default defineConfig({
       name: 'app-e2e',
       testDir: './tests/app',
       testMatch: '**/*.spec.ts',
+    },
+    {
+      name: 'auth-e2e',
+      testDir: './tests/auth',
+      testMatch: '**/*.spec.ts',
+      use: { baseURL: URLS.auth },
     },
   ],
 });
