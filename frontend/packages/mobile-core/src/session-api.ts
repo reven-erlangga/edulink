@@ -1,8 +1,9 @@
 /**
  * Klien sesi/auth REST untuk PWA guru & education — lewat BFF client
- * (`/api/auth/*`) yang meneruskan ke apps/auth dengan Bearer token Hydra.
+ * (`/api/auth/*`) dengan kredensial cookie httpOnly + header CSRF, sama
+ * seperti refresh/logout (lihat docs/auth-bff-spa-unification.md).
  */
-import { getAccessToken, type HydraConfig } from './auth';
+import { getCsrfToken, type HydraConfig } from './auth';
 
 export interface AuthSession {
   id: string;
@@ -36,14 +37,19 @@ async function authRequest<T>(
   method: 'GET' | 'POST',
   body?: Record<string, unknown>,
 ): Promise<T> {
-  const token = await getAccessToken(config);
-  if (!token) throw new AuthApiError('Sesi berakhir', 'UNAUTHORIZED');
+  const headers: Record<string, string> = {};
+  if (body) headers['content-type'] = 'application/json';
+  if (method === 'POST') {
+    try {
+      headers['x-csrf-token'] = await getCsrfToken(config);
+    } catch {
+      throw new AuthApiError('Sesi berakhir', 'UNAUTHORIZED');
+    }
+  }
   const res = await fetch(`${baseUrl.replace(/\/$/, '')}/api/auth${path}`, {
     method,
-    headers: {
-      ...(body ? { 'content-type': 'application/json' } : {}),
-      authorization: `Bearer ${token}`,
-    },
+    credentials: 'include',
+    headers,
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;

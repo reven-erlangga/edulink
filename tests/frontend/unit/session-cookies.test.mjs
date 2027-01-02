@@ -14,6 +14,7 @@ import {
   clearSessionCookies,
   applyNoStore,
   sessionCookieOptions,
+  sessionCookieDomain,
   isProductionRuntime,
   SESSION_COOKIE_OPTIONS,
 } from '../../../frontend/client/src/lib/session-cookies.ts';
@@ -82,4 +83,27 @@ test('applyNoStore menambahkan Pragma dan Expires tanpa cache', () => {
   assert.equal(res.headers.get('pragma'), 'no-cache');
   assert.equal(res.headers.get('expires'), '0');
   assert.match(res.headers.get('vary') ?? '', /Cookie/);
+});
+
+test('domain cookie lintas-subdomain hanya dari env (default host-only)', () => {
+  const original = process.env.AUTH_COOKIE_DOMAIN;
+  try {
+    delete process.env.AUTH_COOKIE_DOMAIN;
+    delete process.env.PUBLIC_COOKIE_DOMAIN;
+    assert.equal(sessionCookieDomain(), undefined, 'tanpa env cookie tetap host-only (dev)');
+    assert.equal(sessionCookieOptions(60).domain, undefined);
+
+    process.env.AUTH_COOKIE_DOMAIN = '.edulink.id';
+    assert.equal(sessionCookieDomain(), '.edulink.id');
+    assert.equal(sessionCookieOptions(60).domain, '.edulink.id');
+
+    // Penghapusan cookie memakai domain yang sama agar ikut terhapus.
+    const deleted = [];
+    clearSessionCookies({ delete: (name, opts) => deleted.push([name, opts]) });
+    assert.ok(deleted.every(([, opts]) => opts.domain === '.edulink.id' && opts.path === '/'));
+  } finally {
+    if (original === undefined) delete process.env.AUTH_COOKIE_DOMAIN;
+    else process.env.AUTH_COOKIE_DOMAIN = original;
+    delete process.env.PUBLIC_COOKIE_DOMAIN;
+  }
 });

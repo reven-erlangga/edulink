@@ -26,17 +26,15 @@ async function boot(): Promise<void> {
   const publicPath =
     window.location.pathname === '/auth/callback' || window.location.pathname === '/forgot-password';
   if (!publicPath && !(await ensureSession(CONFIG))) {
-    // Simpan tujuan internal (mis. deep link push /attendance/checkin/<id>) agar
-    // setelah login Hydra pengguna kembali ke sesi check-in, bukan ke beranda.
-    try {
-      const next = `${window.location.pathname}${window.location.search}`;
-      if (next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/auth/') && next !== '/') {
-        sessionStorage.setItem('edulink_login_next', next);
-      }
-    } catch {
-      /* storage bisa diblokir */
-    }
-    startLogin(CONFIG);
+    // Simpan tujuan internal (mis. deep link push /attendance/checkin/<id>) sebagai
+    // returnTo alur login BFF — setelah handoff SPA kembali ke sesi check-in,
+    // bukan ke beranda (tanpa sessionStorage).
+    const next = `${window.location.pathname}${window.location.search}`;
+    const returnTo =
+      next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/auth/') && next !== '/'
+        ? next
+        : undefined;
+    startLogin(CONFIG, returnTo);
     return;
   }
   Framework7.use(Framework7Svelte);

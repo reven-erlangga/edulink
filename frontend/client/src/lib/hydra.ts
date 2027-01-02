@@ -26,6 +26,7 @@ import {
   REFRESH_MAX_AGE,
   sessionCookieOptions,
 } from './session-cookies';
+import { issueHandoff } from './handoff';
 export { AUTH_SRC_COOKIE, AUTH_SURFACE_COOKIE, HYDRA_EXP_COOKIE };
 
 export type Surface = 'client' | 'teacher' | 'education';
@@ -44,16 +45,19 @@ const SURFACES: Record<Surface, SurfaceCfg> = {
     callbackPath: '/api/auth/callback',
     home: '/settings/profile',
   },
+  // Redirect URI terdaftar di Hydra untuk semua surface adalah callback
+  // bersama di origin BFF (`/api/auth/callback`); surface dideteksi dari
+  // cookie state per-surface di handler callback.
   teacher: {
     clientId: 'edulink-teacher',
     secret: env('HYDRA_CLIENT_EDULINK_TEACHER_SECRET') ?? env('HYDRA_TEACHER_CLIENT_SECRET'),
-    callbackPath: '/teacher/api/auth/callback',
+    callbackPath: '/api/auth/callback',
     home: '/teacher',
   },
   education: {
     clientId: 'edulink-education',
     secret: env('HYDRA_CLIENT_EDULINK_EDUCATION_SECRET') ?? env('HYDRA_EDUCATION_CLIENT_SECRET'),
-    callbackPath: '/education/api/auth/callback',
+    callbackPath: '/api/auth/callback',
     home: '/education',
   },
 };
@@ -70,6 +74,20 @@ export function surfaceFromPath(pathname: string, hostname?: string): Surface {
 
 function b64url(buf: Buffer): string {
   return buf.toString('base64url');
+}
+
+/**
+ * Origin app surface: env PUBLIC_TEACHER_APP_URL / PUBLIC_EDUCATION_APP_URL
+ * apa adanya; tanpa env, turunkan dari hostname request dengan port dev
+ * (4323 guru, 4324 belajar). Surface client selalu origin BFF sendiri.
+ */
+export function surfaceAppUrl(surface: Surface, url?: URL): string {
+  if (surface === 'client') return url?.origin ?? '';
+  const configured = env(surface === 'teacher' ? 'PUBLIC_TEACHER_APP_URL' : 'PUBLIC_EDUCATION_APP_URL');
+  if (configured) return configured.replace(/\/$/, '');
+  if (!url) return '';
+  const port = surface === 'teacher' ? '4323' : '4324';
+  return `${url.protocol}//${url.hostname}:${port}`;
 }
 
 /**
@@ -157,7 +175,7 @@ async function tokenRequest(surface: Surface, form: URLSearchParams): Promise<To
 export async function refreshViaHydra(
   refreshToken: string,
   surface: Surface,
-): Promise<{ at: string; rt: string; expiresIn: number } | null> {
+): Promise<{ at: string; rt: string; expiresIn: number; idToken?: string } | null> {
   const form = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
@@ -169,6 +187,7 @@ export async function refreshViaHydra(
     at: tokens.access_token,
     rt: tokens.refresh_token ?? refreshToken,
     expiresIn: tokens.expires_in ?? 900,
+    idToken: tokens.id_token,
   };
 }
 
@@ -260,6 +279,18 @@ export async function handleHydraCallback(ctx: APIContext, surface: Surface): Pr
   const returnTo = ctx.cookies.get(`edulink_return_to_${surface}`)?.value ?? '';
   ctx.cookies.delete(`edulink_return_to_${surface}`, { path: '/' });
   const safeReturn = returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : cfg.home;
+  if (surface !== 'client') {
+    // SPA surface: refresh/ID token tetap di cookie httpOnly BFF; browser
+    // diarahkan ke callback SPA membawa code handoff sekali pakai di
+    // fragment (tidak dikirim ke server/log). SPA menukarnya menjadi
+    // access token memori — lihat docs/auth-bff-spa-unification.md.
+    const handoffCode = issueHandoff(surface, tokens.access_token, tokens.expires_in ?? 900);
+    const fragment = new URLSearchParams({ handoff: handoffCode });
+    if (returnTo.startsWith('/') && !returnTo.startsWith('//') && !returnTo.startsWith('/auth/')) {
+      fragment.set('next', returnTo);
+    }
+    return ctx.redirect(`${surfaceAppUrl(surface, ctx.url)}/auth/callback#${fragment.toString()}`, 303);
+  }
   return ctx.redirect(safeReturn, 303);
 }
 

@@ -16,6 +16,7 @@ import { test } from '../fixtures/test';
 
 const BACKEND = process.env.EDULINK_BACKEND_URL ?? 'http://localhost:8100/graphql';
 const EDUCATION_ORIGIN = process.env.EDUCATION_APP_URL ?? 'http://localhost:4324';
+const CLIENT_ORIGIN = process.env.CLIENT_APP_URL ?? 'http://localhost:4321';
 const PWD = 'demo-password';
 const MARK = `E2E-OF-${Date.now()}`;
 
@@ -39,14 +40,13 @@ async function login(email: string): Promise<string> {
   return r.data.authLogin.accessToken;
 }
 
-async function injectSession(page: any, token: string): Promise<void> {
-  const tokens = JSON.stringify({
-    accessToken: token,
-    refreshToken: '',
-    expiresAt: Math.floor(Date.now() / 1000) + 840,
-    tenant: 'demo',
+/** Sesi BFF nyata (cookie httpOnly) untuk email demo — pengganti suntik localStorage. */
+async function injectSession(page: any, email: string): Promise<void> {
+  const res = await page.request.post(`${CLIENT_ORIGIN}/api/auth/login`, {
+    form: { identifier: email, password: PWD },
+    maxRedirects: 0,
   });
-  await page.addInitScript(`localStorage.setItem('edulink_tokens', ${JSON.stringify(tokens)})`);
+  if (res.status() !== 303) throw new Error(`BFF login ${email} gagal: HTTP ${res.status()}`);
 }
 
 async function bodyIncludes(page: any, text: string, timeoutMs = 30_000): Promise<boolean> {
@@ -157,7 +157,7 @@ function ensureFixture(): Promise<Fixture> {
 test('offline: submisi tugas masuk antrean IndexedDB lalu terkirim otomatis saat online', async ({ page }) => {
   const fx = await ensureFixture();
   const siswaTok = await login('student@demo.sch.id');
-  await injectSession(page, siswaTok);
+  await injectSession(page, 'student@demo.sch.id');
   await page.goto(`${EDUCATION_ORIGIN}/assignments/${fx.assignmentId}`);
   if (!(await bodyIncludes(page, fx.assignmentTitle, 30_000))) {
     throw new Error('detail tugas tidak tampil di education app siswa');
@@ -191,7 +191,7 @@ test('offline: submisi tugas masuk antrean IndexedDB lalu terkirim otomatis saat
 test('offline: jawaban ujian masuk antrean lalu terkirim otomatis saat online dan bisa submit', async ({ page }) => {
   const fx = await ensureFixture();
   const siswaTok = await login('student@demo.sch.id');
-  await injectSession(page, siswaTok);
+  await injectSession(page, 'student@demo.sch.id');
   await page.goto(`${EDUCATION_ORIGIN}/exams/${fx.examId}`);
   if (!(await bodyIncludes(page, '2 + 2 = ?', 5_000).catch(() => false))) {
     // Halaman intro dulu: mulai ujian dari UI.
@@ -222,7 +222,7 @@ test('offline: jawaban ujian masuk antrean lalu terkirim otomatis saat online da
   await setOffline(page, false);
   const drained = await waitQueueCount(page, 'exam_answer_queue', 0, 60_000);
   if (drained !== 0) {
-    const dump = await page.evaluate(async () => {
+    const dump = await page.evaluate(async (clientOrigin: string) => {
       const items: any[] = await new Promise((resolve, reject) => {
         const r = indexedDB.open('edulink-offline');
         r.onsuccess = () => {
@@ -232,12 +232,15 @@ test('offline: jawaban ujian masuk antrean lalu terkirim otomatis saat online da
         };
         r.onerror = () => reject(r.error);
       });
+      const hasSession = await fetch(`${clientOrigin}/api/auth/sessions`, { credentials: 'include' })
+        .then((r) => r.ok)
+        .catch(() => false);
       return JSON.stringify({
         onLine: navigator.onLine,
-        hasToken: !!localStorage.getItem('edulink_tokens'),
+        hasToken: hasSession,
         items: items.map((i) => ({ attemptId: i.attemptId, questionId: i.questionId, optionId: i.optionId, attempts: i.attempts, lastError: i.lastError, nextInMs: i.nextAttemptAt ? i.nextAttemptAt - Date.now() : null })),
       });
-    }).catch((e: any) => `dump gagal: ${e}`);
+    }, CLIENT_ORIGIN).catch((e: any) => `dump gagal: ${e}`);
     throw new Error(`antrean ujian tidak terkuras. dump=${dump}`);
   }
   expect(drained).toBe(0);

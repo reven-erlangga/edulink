@@ -48,12 +48,15 @@ async function gql(query: string, variables?: any, token?: string) {
   return res.json();
 }
 
-async function guruToken(): Promise<string> {
-  const r = await gql('mutation($a: LoginArgs!) { authLogin(args: $a) { accessToken } }', {
-    a: { subdomain: 'demo', email: 'teacher@demo.sch.id', password: PWD },
+const CLIENT_ORIGIN = process.env.CLIENT_APP_URL ?? 'http://localhost:4321';
+
+/** Sesi BFF nyata (cookie httpOnly) — pola seeding baru, tanpa localStorage. */
+async function seedTeacherSession(page: any): Promise<void> {
+  const res = await page.request.post(`${CLIENT_ORIGIN}/api/auth/login`, {
+    form: { identifier: 'teacher@demo.sch.id', password: PWD },
+    maxRedirects: 0,
   });
-  if (!r.data?.authLogin?.accessToken) throw new Error(`login guru gagal: ${JSON.stringify(r.errors)}`);
-  return r.data.authLogin.accessToken;
+  if (res.status() !== 303) throw new Error(`BFF login guru gagal: HTTP ${res.status()}`);
 }
 
 async function bodyIncludes(page: any, text: string, timeoutMs = 30_000): Promise<boolean> {
@@ -69,28 +72,14 @@ async function bodyIncludes(page: any, text: string, timeoutMs = 30_000): Promis
 }
 
 test('teacher app: menu Video Pembelajaran ada di Home', async ({ page }) => {
-  const token = await guruToken();
-  const tokens = JSON.stringify({
-    accessToken: token,
-    refreshToken: '',
-    expiresAt: Math.floor(Date.now() / 1000) + 840,
-    tenant: 'demo',
-  });
-  await page.addInitScript(`localStorage.setItem('edulink_tokens', ${JSON.stringify(tokens)})`);
+  await seedTeacherSession(page);
   await page.goto(`${TEACHER_ORIGIN}/`);
   const found = await bodyIncludes(page, 'Video Pembelajaran', 20_000);
   if (!found) throw new Error('menu Video Pembelajaran tidak tampil di Home teacher app');
 });
 
 test('teacher app: guru upload video dari halaman /videos sampai Siap', async ({ page }) => {
-  const token = await guruToken();
-  const tokens = JSON.stringify({
-    accessToken: token,
-    refreshToken: '',
-    expiresAt: Math.floor(Date.now() / 1000) + 840,
-    tenant: 'demo',
-  });
-  await page.addInitScript(`localStorage.setItem('edulink_tokens', ${JSON.stringify(tokens)})`);
+  await seedTeacherSession(page);
   await page.goto(`${TEACHER_ORIGIN}/videos`);
 
   const title = `Video Teacher App ${MARK}`;

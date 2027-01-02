@@ -347,7 +347,9 @@ test('P0: keep-session ganti sandi, auth upload, back hardware, error state', ()
     assert.match(pw, /changeAuthPassword/, `${app}: ganti sandi lewat auth service unified`);
     const sessionApi = read('frontend/packages/mobile-core/src/session-api.ts');
     assert.match(sessionApi, /changeAuthPassword/, 'helper ganti sandi memakai service unified');
-    assert.match(sessionApi, /authorization: `Bearer \$\{token\}`/, 'request sesi memakai bearer token');
+    assert.match(sessionApi, /credentials: 'include'/, 'request sesi memakai cookie httpOnly BFF');
+    assert.match(sessionApi, /x-csrf-token/, 'request sesi POST memakai CSRF double-submit');
+    assert.doesNotMatch(sessionApi, /authorization: `Bearer/, 'tidak ada bearer token dari storage browser');
     const prof = read(`${APP_DIRS[app]}/src/pages/ProfilePage.svelte`);
     assert.match(prof, /getAccessToken\(CONFIG\)/, `${app}: upload memakai access token`);
     assert.match(prof, /authorization: `Bearer \$\{bearer\}`/i, `${app}: header Authorization dikirim`);
@@ -1326,13 +1328,15 @@ test('Objective: Fase 2 presensi — push check-in + geofence, deep link siswa, 
   assert.match(checkin, /t\('attendance\.checkin_im_here'\)/, 'label Saya Hadir i18n');
   assert.match(checkin, /phase === 'push_ready'/, 'state siap push');
   assert.match(checkin, /href="\/attendance\/checkin"/, 'fallback scan QR');
-  // Deep link login: simpan tujuan internal sebelum login, callback kembali ke tujuan
+  // Deep link login terpadu BFF: tujuan internal diteruskan sebagai returnTo
+  // ke BFF, callback kembali ke tujuan dari hasil handoff (bukan sessionStorage)
   const mainTs = read('frontend/app/education/src/main.ts');
-  assert.match(mainTs, /sessionStorage\.setItem\('edulink_login_next', next\)/, 'simpan next saat login');
+  assert.match(mainTs, /startLogin\(CONFIG, returnTo\)/, 'next diteruskan sebagai returnTo ke BFF');
   assert.match(mainTs, /next\.startsWith\('\/'\).*next\.startsWith\('\/\/'\)/, 'validasi next internal');
+  assert.doesNotMatch(mainTs, /edulink_login_next/, 'tidak ada login_next di sessionStorage');
   const cb = read('frontend/app/education/src/pages/CallbackPage.svelte');
-  assert.match(cb, /sessionStorage\.getItem\('edulink_login_next'\)/, 'callback baca next');
-  assert.match(cb, /window\.location\.replace\(next\)/, 'callback redirect ke next');
+  assert.match(cb, /tokens\.next/, 'callback baca next dari hasil handoff');
+  assert.match(cb, /window\.location\.replace\(tokens\.next/, 'callback redirect ke next');
   // Service worker notification click membuka data.url (deep link)
   const sw = read('frontend/packages/mobile-core/src/pwa/sw.ts');
   assert.match(sw, /notification\.data\.url/, 'SW pakai url payload');
