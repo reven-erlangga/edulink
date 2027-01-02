@@ -186,7 +186,7 @@
             />
           </label>
           <div style="margin-top:16px">
-            <Button type="submit" fill large disabled={busy}>{t('forgot.requestButton')}</Button>
+            <Button class={busy ? 'edu-btn-loading' : undefined} type="submit" fill large disabled={busy}>{t('forgot.requestButton')}</Button>
           </div>
         </form>
       </Block>
@@ -225,7 +225,7 @@
             </ul>
           {/if}
           <div style="margin-top:16px">
-            <Button type="submit" fill large disabled={busy}>{t('forgot.changeButton')}</Button>
+            <Button class={busy ? 'edu-btn-loading' : undefined} type="submit" fill large disabled={busy}>{t('forgot.changeButton')}</Button>
           </div>
         </form>
       </Block>
