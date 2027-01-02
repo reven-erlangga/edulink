@@ -70,6 +70,9 @@ type PlatformClient interface {
 	// Platform resolves links from the forwarded caller token
 	// (GET /api/v1/my-children), so parentUserID is informational only.
 	ListChildren(ctx context.Context, parentUserID string) ([]string, error)
+	// ListGuardianUserIDs resolves a student's linked guardian user ids
+	// (students/{id}/guardians -> parents/{id}.user_id) for event fan-out.
+	ListGuardianUserIDs(ctx context.Context, studentID string) ([]string, error)
 }
 
 // HTTPPlatformClient calls the platform service REST API, forwarding the
@@ -214,6 +217,58 @@ func (c *HTTPPlatformClient) ListChildren(ctx context.Context, _ string) ([]stri
 	return out, nil
 }
 
+// ListGuardianUserIDs resolves guardian user ids for a student via
+// GET /api/v1/students/{id}/guardians then GET /api/v1/parents/{id}.
+// Individual parent lookups that fail are skipped (best-effort fan-out).
+func (c *HTTPPlatformClient) ListGuardianUserIDs(ctx context.Context, studentID string) ([]string, error) {
+	var resp struct {
+		Items []struct {
+			GuardianID string `json:"guardian_id"`
+		} `json:"items"`
+	}
+	if err := c.do(ctx, "/api/v1/students/"+url.PathEscape(studentID)+"/guardians", &resp); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	out := []string{}
+	for _, link := range resp.Items {
+		if link.GuardianID == "" {
+			continue
+		}
+		var presp struct {
+			Parent *struct {
+				UserIDCamel string `json:"userId"`
+				UserIDSnake string `json:"user_id"`
+			} `json:"parent"`
+		}
+		if err := c.do(ctx, "/api/v1/parents/"+url.PathEscape(link.GuardianID), &presp); err != nil || presp.Parent == nil {
+			continue
+		}
+		uid := presp.Parent.UserIDCamel
+		if uid == "" {
+			uid = presp.Parent.UserIDSnake
+		}
+		if uid != "" && !seen[uid] {
+			seen[uid] = true
+			out = append(out, uid)
+		}
+	}
+	return out, nil
+}
+
+// GuardianUserIDs is a best-effort wrapper: nil platform or any error yields
+// no recipients, so notification fan-out never fails the originating write.
+func GuardianUserIDs(ctx context.Context, platform PlatformClient, studentID string) []string {
+	if platform == nil {
+		return nil
+	}
+	ids, err := platform.ListGuardianUserIDs(ctx, studentID)
+	if err != nil {
+		return nil
+	}
+	return ids
+}
+
 type unavailablePlatform struct{}
 
 func (unavailablePlatform) GetUser(context.Context, string) (*User, error) {
@@ -232,5 +287,9 @@ func (unavailablePlatform) GetSchoolGeofence(context.Context, string) (*SchoolGe
 	return nil, ErrUnavailable
 }
 func (unavailablePlatform) ListChildren(context.Context, string) ([]string, error) {
+	return nil, ErrUnavailable
+}
+
+func (unavailablePlatform) ListGuardianUserIDs(context.Context, string) ([]string, error) {
 	return nil, ErrUnavailable
 }

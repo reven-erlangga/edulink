@@ -46,6 +46,25 @@ var NoopNotifier Notifier = noopNotifier{}
 
 func (noopNotifier) Notify(context.Context, Event) error { return nil }
 
+// NotifyUsers fans one event out to deduped recipients, best-effort:
+// delivery errors are ignored so they never fail the originating write.
+func NotifyUsers(ctx context.Context, n Notifier, event Event, userIDs []string) {
+	if n == nil {
+		return
+	}
+	seen := map[string]bool{}
+	for _, uid := range userIDs {
+		uid = strings.TrimSpace(uid)
+		if uid == "" || seen[uid] {
+			continue
+		}
+		seen[uid] = true
+		e := event
+		e.UserID = uid
+		_ = n.Notify(ctx, e)
+	}
+}
+
 // HTTPNotifier forwards events to messaging POST /api/v1/notifications with
 // the caller's Bearer token, mirroring the platform client. When an internal
 // secret is configured it also sends X-Internal-Secret + X-Org-Id/X-School-Id

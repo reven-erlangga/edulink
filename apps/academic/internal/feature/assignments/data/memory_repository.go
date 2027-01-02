@@ -91,16 +91,16 @@ func (r *MemoryRepository) ClassTeacherAssigned(_ context.Context, orgID, classI
 	return false, nil
 }
 
-func (r *MemoryRepository) ClassStudentUserIDs(_ context.Context, orgID, classID string) ([]string, error) {
+func (r *MemoryRepository) ClassRosterStudents(_ context.Context, orgID, classID string) ([]*biz.RosterStudentRef, error) {
 	r.store.Mu.RLock()
 	defer r.store.Mu.RUnlock()
-	out := make([]string, 0)
+	out := make([]*biz.RosterStudentRef, 0)
 	for _, row := range r.store.Roster {
-		if row.OrgID == orgID && row.ClassID == classID && row.UserID != "" {
-			out = append(out, row.UserID)
+		if row.OrgID == orgID && row.ClassID == classID {
+			out = append(out, &biz.RosterStudentRef{StudentID: row.StudentID, UserID: row.UserID})
 		}
 	}
-	sort.Strings(out)
+	sort.Slice(out, func(i, j int) bool { return out[i].StudentID < out[j].StudentID })
 	return out, nil
 }
 

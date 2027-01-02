@@ -58,26 +58,25 @@ func (uc *Usecase) WithNotifier(notifier integration.Notifier) *Usecase {
 	return uc
 }
 
-// notifyLateOrAbsent best-effort notifies the student user on a new
-// terlambat/alpa record. Parents are resolved later (platform has no
-// student→guardian-user lookup yet); see README follow-ups.
+// notifyLateOrAbsent best-effort notifies the student and linked guardian
+// users on a new terlambat/alpa record.
 func (uc *Usecase) notifyLateOrAbsent(ctx context.Context, session *Session, studentID, status string) {
 	if session == nil || (status != "terlambat" && status != "alpa") {
 		return
 	}
-	roster, err := uc.repo.FindRosterStudent(ctx, session.OrgID, session.ClassID, studentID)
-	if err != nil || roster == nil || roster.UserID == "" {
-		return
+	userIDs := integration.GuardianUserIDs(ctx, uc.platform, studentID)
+	if roster, err := uc.repo.FindRosterStudent(ctx, session.OrgID, session.ClassID, studentID); err == nil && roster != nil {
+		userIDs = append([]string{roster.UserID}, userIDs...)
 	}
 	eventType, title := integration.EventAttendanceLate, "Terlambat hadir"
 	if status == "alpa" {
 		eventType, title = integration.EventAttendanceAbsent, "Tidak hadir (alpa)"
 	}
-	_ = uc.notifier.Notify(ctx, integration.Event{
-		Type: eventType, UserID: roster.UserID, SchoolID: session.SchoolID,
+	integration.NotifyUsers(ctx, uc.notifier, integration.Event{
+		Type: eventType, SchoolID: session.SchoolID,
 		Title: title, Body: "Presensi " + status + " pada " + session.SessionDate,
 		Link: "/attendance/detail/" + session.ID,
-	})
+	}, userIDs)
 }
 
 // classVisibleTo reports whether a student/parent caller belongs to the class

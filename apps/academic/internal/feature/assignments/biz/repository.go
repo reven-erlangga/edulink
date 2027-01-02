@@ -13,8 +13,8 @@ type Repository interface {
 	StudentClassIDs(ctx context.Context, orgID, studentID string) ([]string, error)
 	// ClassTeacherAssigned reports homeroom/teaching-load/timetable assignment.
 	ClassTeacherAssigned(ctx context.Context, orgID, classID, userID string) (bool, error)
-	// ClassStudentUserIDs returns linked user ids from the roster read-model.
-	ClassStudentUserIDs(ctx context.Context, orgID, classID string) ([]string, error)
+	// ClassRosterStudents returns roster rows (student + user id) for a class.
+	ClassRosterStudents(ctx context.Context, orgID, classID string) ([]*RosterStudentRef, error)
 
 	// Assignments
 	ListAssignments(ctx context.Context, orgID string, in ListAssignmentsInput) ([]*Assignment, error)

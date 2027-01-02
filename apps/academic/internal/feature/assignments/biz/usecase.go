@@ -114,32 +114,34 @@ func (uc *Usecase) visibleClassIDs(ctx context.Context, sc scope.Scope, orgID st
 }
 
 func (uc *Usecase) notifyAssignmentCreated(ctx context.Context, a *Assignment) {
-	userIDs, err := uc.repo.ClassStudentUserIDs(ctx, a.OrgID, a.ClassID)
+	roster, err := uc.repo.ClassRosterStudents(ctx, a.OrgID, a.ClassID)
 	if err != nil {
 		return
 	}
-	for _, uid := range userIDs {
-		// shortcut: best-effort fan-out, no retry/outbox yet — messaging down
-		// must not fail assignment creation. Upgrade when delivery SLAs matter.
-		_ = uc.notifier.Notify(ctx, integration.Event{
-			Type: integration.EventAssignmentCreated, UserID: uid, SchoolID: a.SchoolID,
-			Title: "Tugas baru", Body: a.Title, Link: "/assignments/" + a.ID,
-		})
+	userIDs := make([]string, 0, len(roster))
+	for _, row := range roster {
+		userIDs = append(userIDs, row.UserID)
+		userIDs = append(userIDs, integration.GuardianUserIDs(ctx, uc.platform, row.StudentID)...)
 	}
+	// shortcut: best-effort fan-out, no retry/outbox yet — messaging down
+	// must not fail assignment creation. Upgrade when delivery SLAs matter.
+	integration.NotifyUsers(ctx, uc.notifier, integration.Event{
+		Type: integration.EventAssignmentCreated, SchoolID: a.SchoolID,
+		Title: "Tugas baru", Body: a.Title, Link: "/assignments/" + a.ID,
+	}, userIDs)
 }
 
 func (uc *Usecase) notifyAssignmentGraded(ctx context.Context, sub *Submission) {
-	if uc.platform == nil {
-		return
+	userIDs := integration.GuardianUserIDs(ctx, uc.platform, sub.StudentID)
+	if uc.platform != nil {
+		if st, err := uc.platform.GetStudent(ctx, sub.StudentID); err == nil && st != nil && st.UserID != "" {
+			userIDs = append([]string{st.UserID}, userIDs...)
+		}
 	}
-	st, err := uc.platform.GetStudent(ctx, sub.StudentID)
-	if err != nil || st == nil || st.UserID == "" {
-		return
-	}
-	_ = uc.notifier.Notify(ctx, integration.Event{
-		Type: integration.EventAssignmentGraded, UserID: st.UserID, SchoolID: sub.SchoolID,
+	integration.NotifyUsers(ctx, uc.notifier, integration.Event{
+		Type: integration.EventAssignmentGraded, SchoolID: sub.SchoolID,
 		Title: "Nilai tugas tersedia", Body: "Tugas Anda sudah dinilai guru.", Link: "/assignments/" + sub.AssignmentID,
-	})
+	}, userIDs)
 }
 
 // WithClock overrides the usecase clock for tests.

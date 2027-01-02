@@ -68,17 +68,18 @@ retry/outbox yet):
 
 | Event | Trigger | Recipient | Link |
 |---|---|---|---|
-| `assignment.created` | teacher/admin creates assignment | roster student users of the class | `/assignments/{id}` |
-| `assignment.graded` | teacher/admin grades submission | submission student user | `/assignments/{id}` |
-| `attendance.late` / `attendance.alpa` | record becomes `terlambat`/`alpa` (submit, single record, offline sync, late check-in) | student user from roster | `/attendance/detail/{session_id}` |
+| `assignment.created` | teacher/admin creates assignment | roster student users + linked guardian users of each roster student | `/assignments/{id}` |
+| `assignment.graded` | teacher/admin grades submission | submission student user + linked guardian users | `/assignments/{id}` |
+| `attendance.late` / `attendance.alpa` | record becomes `terlambat`/`alpa` (submit, single record, offline sync, late check-in) | student user from roster + linked guardian users | `/attendance/detail/{session_id}` |
 | `attendance.excuse.submitted` | student/parent files an excuse | homeroom + teaching-load + slot teachers of the class | `/attendance?classId={id}` |
 
 With `ACADEMIC_MESSAGING_INTERNAL_SECRET` set (shared with messaging
 `MESSAGING_INTERNAL_SECRET`), the notifier also sends `X-Internal-Secret` +
 `X-Org-Id`/`X-School-Id` so student/parent-originated events pass messaging's
 service auth path; otherwise it forwards the caller token like CBT does.
-Parents are not yet resolved as recipients (platform has no
-student→guardian-user lookup); student delivery works today.
+Guardian recipients resolve student→guardian links via platform
+`GET /students/{id}/guardians` + `GET /parents/{id}` (`ListGuardianUserIDs`),
+deduped with the student user before fan-out.
 
 ## Layout
 

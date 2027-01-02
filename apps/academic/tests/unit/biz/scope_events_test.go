@@ -79,6 +79,9 @@ func TestScopeDenyCrossTeacherCrossSchoolAndEvents(t *testing.T) {
 	if !rec.has(integration.EventAssignmentCreated, testutil.StudentUserID) {
 		t.Fatalf("missing assignment.created event: %+v", rec.events)
 	}
+	if !rec.has(integration.EventAssignmentCreated, testutil.ParentID) {
+		t.Fatalf("missing assignment.created parent event: %+v", rec.events)
+	}
 
 	// Unknown student sees no assignments (restricted visibility, no leak).
 	stranger := testutil.IdentityCtx("33333333-3333-4333-8333-333333333398", []string{"student"}, []string{testutil.SchoolID})
@@ -109,6 +112,9 @@ func TestScopeDenyCrossTeacherCrossSchoolAndEvents(t *testing.T) {
 	}
 	if !rec.has(integration.EventAssignmentGraded, testutil.StudentUserID) {
 		t.Fatalf("missing assignment.graded event: %+v", rec.events)
+	}
+	if !rec.has(integration.EventAssignmentGraded, testutil.ParentID) {
+		t.Fatalf("missing assignment.graded parent event: %+v", rec.events)
 	}
 
 	// Attendance excuse: student files, parent cannot file for another child,
@@ -158,5 +164,8 @@ func TestScopeDenyCrossTeacherCrossSchoolAndEvents(t *testing.T) {
 	}
 	if !rec.has(integration.EventAttendanceAbsent, testutil.StudentUserID) {
 		t.Fatalf("missing attendance.alpa event: %+v", rec.events)
+	}
+	if !rec.has(integration.EventAttendanceAbsent, testutil.ParentID) {
+		t.Fatalf("missing attendance.alpa parent event: %+v", rec.events)
 	}
 }

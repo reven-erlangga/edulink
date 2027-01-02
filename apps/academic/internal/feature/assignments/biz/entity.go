@@ -150,6 +150,12 @@ type storedRendition struct {
 	Playlist  string `json:"playlist"`
 }
 
+// RosterStudentRef is one roster row (student + linked user id, may be empty).
+type RosterStudentRef struct {
+	StudentID string
+	UserID    string
+}
+
 // ClassRef is the minimal class lookup needed by this feature.
 type ClassRef struct {
 	ID             string

@@ -58,6 +58,9 @@ func TestScopeDenyAndAcademicEventsHTTP(t *testing.T) {
 	if !s.notifier.has(integration.EventAssignmentCreated, testutil.StudentUserID) {
 		t.Fatalf("missing assignment.created event")
 	}
+	if !s.notifier.has(integration.EventAssignmentCreated, testutil.ParentID) {
+		t.Fatalf("missing assignment.created parent event")
+	}
 
 	submitted := s.requireStatus(s.do(http.MethodPost, "/assignments/"+assignmentID+"/submit", student, map[string]any{
 		"content": "jawaban",
@@ -74,6 +77,9 @@ func TestScopeDenyAndAcademicEventsHTTP(t *testing.T) {
 	}), http.StatusOK)
 	if !s.notifier.has(integration.EventAssignmentGraded, testutil.StudentUserID) {
 		t.Fatalf("missing assignment.graded event")
+	}
+	if !s.notifier.has(integration.EventAssignmentGraded, testutil.ParentID) {
+		t.Fatalf("missing assignment.graded parent event")
 	}
 
 	// Attendance excuse flow end to end.
@@ -126,5 +132,8 @@ func TestScopeDenyAndAcademicEventsHTTP(t *testing.T) {
 	}), http.StatusOK)
 	if !s.notifier.has(integration.EventAttendanceAbsent, testutil.StudentUserID) {
 		t.Fatalf("missing attendance.alpa event")
+	}
+	if !s.notifier.has(integration.EventAttendanceAbsent, testutil.ParentID) {
+		t.Fatalf("missing attendance.alpa parent event")
 	}
 }

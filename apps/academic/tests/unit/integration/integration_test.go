@@ -40,6 +40,15 @@ func TestHTTPPlatformClient(t *testing.T) {
 				{"student_id": testutil.StudentID, "nis": "12345"},
 				{"student_id": "", "nis": "skip"},
 			}})
+		case "/api/v1/students/" + testutil.StudentID + "/guardians":
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
+				{"guardian_id": "55555555-5555-4555-8555-555555555551", "student_id": testutil.StudentID},
+				{"guardian_id": "55555555-5555-4555-8555-555555555552", "student_id": testutil.StudentID},
+			}})
+		case "/api/v1/parents/55555555-5555-4555-8555-555555555551":
+			_ = json.NewEncoder(w).Encode(map[string]any{"parent": map[string]any{"userId": testutil.ParentID}})
+		case "/api/v1/parents/55555555-5555-4555-8555-555555555552":
+			http.NotFound(w, r)
 		case "/api/v1/settings/assessment.default_passing_grade":
 			_ = json.NewEncoder(w).Encode(map[string]any{"setting": map[string]any{"value": 78}})
 		default:
@@ -81,6 +90,10 @@ func TestHTTPPlatformClient(t *testing.T) {
 	}
 	if gotAuth != "Bearer token-abc" {
 		t.Fatalf("my-children auth=%q", gotAuth)
+	}
+	guardians, err := client.ListGuardianUserIDs(ctx, testutil.StudentID)
+	if err != nil || len(guardians) != 1 || guardians[0] != testutil.ParentID {
+		t.Fatalf("guardians=%v err=%v", guardians, err)
 	}
 }
 

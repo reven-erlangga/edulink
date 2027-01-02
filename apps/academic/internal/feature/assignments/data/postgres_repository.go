@@ -72,20 +72,20 @@ func (r *PostgresRepository) ClassTeacherAssigned(ctx context.Context, orgID, cl
 	return exists, nil
 }
 
-func (r *PostgresRepository) ClassStudentUserIDs(ctx context.Context, orgID, classID string) ([]string, error) {
-	rows, err := r.pool.Query(ctx, `SELECT user_id::text FROM roll
-		WHERE org_id=$1::uuid AND class_id=$2::uuid AND user_id IS NOT NULL ORDER BY student_id`, orgID, classID)
+func (r *PostgresRepository) ClassRosterStudents(ctx context.Context, orgID, classID string) ([]*biz.RosterStudentRef, error) {
+	rows, err := r.pool.Query(ctx, `SELECT student_id::text, COALESCE(user_id::text,'') FROM roll
+		WHERE org_id=$1::uuid AND class_id=$2::uuid ORDER BY student_id`, orgID, classID)
 	if err != nil {
 		return nil, pgxerr.Map(err)
 	}
 	defer rows.Close()
-	out := make([]string, 0)
+	out := make([]*biz.RosterStudentRef, 0)
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		ref := &biz.RosterStudentRef{}
+		if err := rows.Scan(&ref.StudentID, &ref.UserID); err != nil {
 			return nil, err
 		}
-		out = append(out, id)
+		out = append(out, ref)
 	}
 	return out, rows.Err()
 }
