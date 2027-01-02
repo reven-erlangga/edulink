@@ -210,21 +210,52 @@ export async function handleCallback(config: HydraConfig): Promise<TokenSet> {
   return promise;
 }
 
-let refreshInFlight: Promise<TokenSet> | null = null;
+let refreshInFlight: { key: string; promise: Promise<TokenSet> } | null = null;
 
-/** Refresh token (single-flight). */
+/** Jendela grace pasca-rotasi — cerminan BFF/auth service (REFRESH_GRACE_MS). */
+const REFRESH_GRACE_MS = 10_000;
+let lastRotation: { oldRefreshToken: string; tokens: TokenSet; at: number } | null = null;
+
+/**
+ * Refresh token (single-flight per refresh token + grace window).
+ *
+ * Kunci flight adalah nilai refresh token saat panggilan dibuat: panggilan
+ * konkuren dengan token yang sama berbagi satu rotasi di Hydra, sedangkan
+ * panggilan yang tiba setelah rotasi dengan token lama yang sama (di dalam
+ * jendela grace) menerima pasangan baru dari cache lokal — bukan menukar
+ * token lama lagi dan memicu deteksi reuse Hydra yang mencabut keluarga
+ * token. Setelah grace lewat, token lama benar-benar dipresentasikan lagi
+ * sehingga reuse asli tetap terdeteksi di Hydra.
+ */
 export function refreshTokens(config: HydraConfig): Promise<TokenSet> {
-  refreshInFlight ??= tokenRequest(
+  const currentRefreshToken = getTokens()?.refreshToken ?? '';
+  if (
+    lastRotation &&
+    currentRefreshToken === lastRotation.oldRefreshToken &&
+    Date.now() - lastRotation.at < REFRESH_GRACE_MS
+  ) {
+    return Promise.resolve(lastRotation.tokens);
+  }
+  if (refreshInFlight?.key === currentRefreshToken) return refreshInFlight.promise;
+  const promise = tokenRequest(
     config,
     new URLSearchParams({
       grant_type: 'refresh_token',
-      refresh_token: getTokens()?.refreshToken ?? '',
+      refresh_token: currentRefreshToken,
       client_id: config.clientId,
     }),
-  ).finally(() => {
-    refreshInFlight = null;
-  });
-  return refreshInFlight;
+  )
+    .then((tokens) => {
+      if (tokens.refreshToken && tokens.refreshToken !== currentRefreshToken) {
+        lastRotation = { oldRefreshToken: currentRefreshToken, tokens, at: Date.now() };
+      }
+      return tokens;
+    })
+    .finally(() => {
+      if (refreshInFlight?.key === currentRefreshToken) refreshInFlight = null;
+    });
+  refreshInFlight = { key: currentRefreshToken, promise };
+  return promise;
 }
 
 function f7StateUrl(state: unknown): string | null {

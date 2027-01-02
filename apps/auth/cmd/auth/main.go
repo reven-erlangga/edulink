@@ -110,6 +110,7 @@ func main() {
 			IntrospectionTTL:      cfg.Security.IntrospectionCacheTTL.Duration,
 			IntrospectionCacheMax: cfg.Security.IntrospectionCacheMax,
 		}),
+		biz.WithRefreshGraceWindow(cfg.Security.RefreshGrace.Duration),
 	}
 	if auditSink != nil {
 		options = append(options, biz.WithAuditSink(auditSink))

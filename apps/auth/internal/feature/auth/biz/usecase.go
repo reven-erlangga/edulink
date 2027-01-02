@@ -156,6 +156,24 @@ func WithAuditSink(sink AuditSink) UsecaseOption {
 	}
 }
 
+// DefaultRefreshGraceWindow is how long a just-rotated refresh token still
+// resolves to its replacement (see Refresh). Parallel callers that raced the
+// rotation must not look like token reuse to Hydra.
+const DefaultRefreshGraceWindow = 10 * time.Second
+
+// WithRefreshGraceWindow sets the post-rotation grace window for Refresh.
+// Zero restores the default; a negative duration disables the grace cache
+// (single-flight de-duplication of concurrent calls still applies).
+func WithRefreshGraceWindow(d time.Duration) UsecaseOption {
+	return func(uc *Usecase) {
+		if d == 0 {
+			uc.refreshGrace = DefaultRefreshGraceWindow
+			return
+		}
+		uc.refreshGrace = d
+	}
+}
+
 // WithMetrics attaches the auth security counter recorder.
 func WithMetrics(recorder MetricsRecorder) UsecaseOption {
 	return func(uc *Usecase) {
@@ -213,18 +231,43 @@ type Usecase struct {
 	resetAccountLimiter *ipLimiter
 	cache               *introspectionCache
 	sessionSvc          *SessionService
+
+	refreshGrace    time.Duration
+	refreshMu       sync.Mutex
+	refreshInFlight map[string]*refreshCall
+	refreshGraceMap map[string]refreshGraceEntry
 }
+
+// refreshCall is one in-flight upstream rotation shared by concurrent callers.
+type refreshCall struct {
+	done   chan struct{}
+	tokens TokenSet
+	err    error
+}
+
+// refreshGraceEntry remembers the replacement pair for a just-rotated token
+// until the grace window expires. Keyed by sha256 of the old token: raw
+// refresh tokens are never retained as map keys beyond the upstream call.
+type refreshGraceEntry struct {
+	tokens    TokenSet
+	expiresAt time.Time
+}
+
+const maxRefreshGraceEntries = 1024
 
 // NewUsecase builds an auth usecase. publicURL is the browser-facing Hydra URL.
 func NewUsecase(users UserRepository, hydra HydraClient, publicURL string, opts ...UsecaseOption) *Usecase {
 	uc := &Usecase{
-		users:        users,
-		hydra:        hydra,
-		publicURL:    strings.TrimRight(publicURL, "/"),
-		now:          time.Now,
-		newToken:     generateResetToken,
-		legacyIssuer: "edulink",
-		metrics:      noopMetrics{},
+		users:           users,
+		hydra:           hydra,
+		publicURL:       strings.TrimRight(publicURL, "/"),
+		now:             time.Now,
+		newToken:        generateResetToken,
+		legacyIssuer:    "edulink",
+		refreshGrace:    DefaultRefreshGraceWindow,
+		refreshInFlight: make(map[string]*refreshCall),
+		refreshGraceMap: make(map[string]refreshGraceEntry),
+		metrics:         noopMetrics{},
 	}
 	if store, ok := users.(SessionRepository); ok {
 		uc.sessions = store
@@ -536,11 +579,79 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 }
 
 // Refresh exchanges a refresh token for a fresh token set via Hydra.
+//
+// Concurrency safety (same mechanism as the BFF flight in
+// frontend/client/src/lib/refresh-flight.ts):
+//   - Concurrent calls with the same token share one upstream rotation
+//     (single-flight, keyed by sha256(token)).
+//   - A call arriving within the grace window after a successful rotation
+//     returns the replacement pair without calling Hydra again, so racing
+//     clients are not mistaken for token reuse (which makes Hydra revoke
+//     the whole token family).
+//   - After the grace window the entry is gone and the token is presented
+//     to Hydra again: genuine reuse is still detected and rejected there.
+//   - Failures are never grace-cached, and a non-rotating response
+//     (same refresh token returned) is not cached either.
 func (uc *Usecase) Refresh(ctx context.Context, in RefreshInput) (TokenSet, error) {
 	refresh := strings.TrimSpace(in.RefreshToken)
 	if refresh == "" {
 		return TokenSet{}, apperr.Validation("refresh_token wajib diisi")
 	}
+	keySum := sha256.Sum256([]byte(refresh))
+	key := hex.EncodeToString(keySum[:])
+
+	uc.refreshMu.Lock()
+	uc.pruneRefreshGraceLocked()
+	if entry, ok := uc.refreshGraceMap[key]; ok {
+		uc.refreshMu.Unlock()
+		return entry.tokens, nil
+	}
+	if call, ok := uc.refreshInFlight[key]; ok {
+		uc.refreshMu.Unlock()
+		select {
+		case <-call.done:
+			return call.tokens, call.err
+		case <-ctx.Done():
+			return TokenSet{}, ctx.Err()
+		}
+	}
+	call := &refreshCall{done: make(chan struct{})}
+	uc.refreshInFlight[key] = call
+	uc.refreshMu.Unlock()
+
+	tokens, err := uc.refreshViaHydra(ctx, refresh)
+
+	uc.refreshMu.Lock()
+	call.tokens, call.err = tokens, err
+	if err == nil && uc.refreshGrace > 0 && tokens.RefreshToken != refresh {
+		uc.pruneRefreshGraceLocked()
+		uc.refreshGraceMap[key] = refreshGraceEntry{
+			tokens:    tokens,
+			expiresAt: uc.now().Add(uc.refreshGrace),
+		}
+		for len(uc.refreshGraceMap) > maxRefreshGraceEntries {
+			for oldest := range uc.refreshGraceMap {
+				delete(uc.refreshGraceMap, oldest)
+				break
+			}
+		}
+	}
+	delete(uc.refreshInFlight, key)
+	close(call.done)
+	uc.refreshMu.Unlock()
+	return tokens, err
+}
+
+func (uc *Usecase) pruneRefreshGraceLocked() {
+	now := uc.now()
+	for key, entry := range uc.refreshGraceMap {
+		if !entry.expiresAt.After(now) {
+			delete(uc.refreshGraceMap, key)
+		}
+	}
+}
+
+func (uc *Usecase) refreshViaHydra(ctx context.Context, refresh string) (TokenSet, error) {
 	tokens, err := uc.hydra.RefreshToken(ctx, refresh)
 	if err != nil {
 		return TokenSet{}, mapHydraError(err, "gagal memperbarui token di Hydra")
