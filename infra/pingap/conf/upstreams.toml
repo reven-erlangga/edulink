@@ -9,13 +9,6 @@
 # h1_upgrade = "websocket_only" is Pingap's default; it is stated explicitly
 # here because every service may receive WebSocket traffic through the gateway.
 ###
-[upstreams.backend]
-addrs = ["backend:8100"]
-health_check = "http://backend/healthz?connection_timeout=2s&read_timeout=3s&check_frequency=10s&success=1&failure=3"
-connection_timeout = "3s"
-total_connection_timeout = "10s"
-h1_upgrade = "websocket_only"
-remark = "FastAPI backend: tenant /graphql, platform /admin/graphql, chat SSE, uploads, webhooks"
 
 [upstreams.auth]
 addrs = ["auth:8102"]

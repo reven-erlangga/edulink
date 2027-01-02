@@ -2,9 +2,7 @@
 # EduLink gateway routing (plans/35 Phase 6 public surface).
 #
 # Public allowlist:
-#   - GraphQL: /graphql (tenant), /admin/graphql (platform)
-#   - backend retained: /healthz, /readyz, /docs, /openapi.json, /telemetry/client-error,
-#     /events/chat (SSE fallback)
+#   - (GraphQL /graphql and /admin/graphql pending rewiring to apps/* services)
 #   - media/binary uploads: /uploads/*, /videos (+ retry), /media/object/*, HLS /media/t/*,
 #     /attendance/voice, /api/v1/media/speech/transcribe
 #   - asset binary/content: POST /api/v1/assets, GET /api/v1/assets/{code}/content
@@ -14,8 +12,8 @@
 #   - exports: /api/v1/student-imports/template|export, /api/v1/schools/{id}/export
 #   - webhook: /webhooks/midtrans/{subdomain}
 #
-# All other /api/v1/* service REST routes are internal-only and rewritten to a
-# backend 404 at the public gateway. Services remain reachable on the compose
+# All other /api/v1/* service REST routes are internal-only: unmatched paths
+# fall through to the gateway 404. Services remain reachable on the compose
 # network for gateway/internal calls.
 ###
 # Routing priorities follow Pingap's auto weight rules:
@@ -25,79 +23,6 @@
 # Explicit higher weights (900/1000) win over the catch-all REST guard (800).
 ###
 
-# ── Backend: GraphQL, SSE, telemetry, health, docs ───────────────────────────
-[locations.backend_graphql]
-path = "= /graphql"
-upstream = "backend"
-enable_reverse_proxy_headers = true
-remark = "Tenant GraphQL endpoint"
-
-[locations.backend_admin_graphql]
-path = "= /admin/graphql"
-upstream = "backend"
-enable_reverse_proxy_headers = true
-remark = "Platform admin GraphQL endpoint"
-
-[locations.backend_chat_events]
-path = "= /events/chat"
-upstream = "backend"
-enable_reverse_proxy_headers = true
-remark = "Chat SSE fallback stream"
-
-[locations.backend_telemetry]
-path = "= /telemetry/client-error"
-upstream = "backend"
-enable_reverse_proxy_headers = true
-remark = "Client error telemetry ingestion"
-
-[locations.backend_readyz]
-path = "= /readyz"
-upstream = "backend"
-enable_reverse_proxy_headers = true
-remark = "Backend database readiness"
-
-[locations.backend_healthz]
-path = "= /healthz"
-upstream = "backend"
-enable_reverse_proxy_headers = true
-remark = "Gateway passthrough of backend health"
-
-[locations.backend_docs]
-path = "= /docs"
-upstream = "backend"
-enable_reverse_proxy_headers = true
-remark = "Retained API docs UI"
-
-[locations.backend_openapi]
-path = "= /openapi.json"
-upstream = "backend"
-enable_reverse_proxy_headers = true
-remark = "Retained OpenAPI schema"
-
-[locations.blocked_internal]
-path = "= /__blocked_internal_auth"
-upstream = "backend"
-enable_reverse_proxy_headers = true
-remark = "Rewrite target for blocked internal/public-service REST routes (backend returns 404)"
-
-# ── Service REST hiding guards ──────────────────────────────────────────────
-[locations.auth_internal_guard]
-path = "~^/api/v1/auth/(internal|introspect)(/|$)"
-weight = 900
-rewrite = "^/api/v1/auth/.*$ /__blocked_internal_auth"
-upstream = "backend"
-enable_reverse_proxy_headers = true
-remark = "Block auth service-to-service endpoints from public gateway"
-
-[locations.service_rest_guard]
-path = "~^/api/v1(/|$)"
-weight = 800
-rewrite = "^/api/v1.*$ /__blocked_internal_auth"
-upstream = "backend"
-enable_reverse_proxy_headers = true
-remark = "Hide migrated service REST APIs; GraphQL is the public contract"
-
-# ── Retained public REST/HTTP exceptions under /api/v1 ──────────────────────
 [locations.retained_asset_upload]
 path = "= /api/v1/assets"
 weight = 1000

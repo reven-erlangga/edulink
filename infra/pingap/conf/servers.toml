@@ -7,17 +7,6 @@
 addr = "0.0.0.0:3002"
 access_log = "tiny"
 locations = [
-    "backend_graphql",
-    "backend_admin_graphql",
-    "backend_chat_events",
-    "backend_telemetry",
-    "backend_readyz",
-    "backend_healthz",
-    "backend_docs",
-    "backend_openapi",
-    "blocked_internal",
-    "auth_internal_guard",
-    "service_rest_guard",
     "retained_asset_upload",
     "retained_asset_content",
     "retained_room_attachments",
