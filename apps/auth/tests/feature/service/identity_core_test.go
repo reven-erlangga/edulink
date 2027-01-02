@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/edulink/auth/internal/conf"
 	"github.com/edulink/auth/internal/feature/auth/biz"
@@ -291,6 +293,121 @@ func TestFeatureSessionRevokeAndRevokeAll(t *testing.T) {
 	}
 	if status, _ := doJSON(t, http.MethodGet, stack.baseURL+"/api/v1/auth/sessions", token1, nil, nil); status != http.StatusUnauthorized {
 		t.Fatalf("sessions after revoke-all = %d", status)
+	}
+}
+
+func TestFeatureSessionLifecycleHydraSourceRevokeCacheAndLogoutSSO(t *testing.T) {
+	stack := startFeatureStack(t)
+	first := loginFeature(t, stack.baseURL, "teacher@demo.sch.id", "demo-password", "laptop", "10.9.0.1")
+	second := loginFeature(t, stack.baseURL, "teacher@demo.sch.id", "demo-password", "phone", "10.9.0.2")
+	token1 := fmt.Sprint(first["access_token"])
+	refresh1 := fmt.Sprint(first["refresh_token"])
+	idToken1 := fmt.Sprint(first["id_token"])
+	token2 := fmt.Sprint(second["access_token"])
+	session1 := fmt.Sprint(first["session_id"])
+	session2 := fmt.Sprint(second["session_id"])
+
+	status, sessionsResp := doJSON(t, http.MethodGet, stack.baseURL+"/api/v1/auth/sessions", token1, nil, nil)
+	if status != http.StatusOK {
+		t.Fatalf("sessions = %d %v", status, sessionsResp)
+	}
+	list, _ := sessionsResp["sessions"].([]any)
+	var hydraSID2 string
+	seen := 0
+	for _, raw := range list {
+		row, _ := raw.(map[string]any)
+		id := fmt.Sprint(row["id"])
+		if id != session1 && id != session2 {
+			continue
+		}
+		seen++
+		if row["source"] != "hydra" {
+			t.Fatalf("session %s source = %v, want hydra", id, row["source"])
+		}
+		sid := fmt.Sprint(row["hydra_session_id"])
+		if sid == "" || sid == "<nil>" {
+			t.Fatalf("session %s missing hydra_session_id: %v", id, row)
+		}
+		if id == session1 && row["current"] != true {
+			t.Fatalf("session1 should be current: %v", row)
+		}
+		if id == session2 {
+			hydraSID2 = sid
+		}
+	}
+	if seen != 2 || hydraSID2 == "" {
+		t.Fatalf("expected both Hydra sessions with mapping, got %v", sessionsResp)
+	}
+
+	// Warm the introspection cache for session2, then revoke it: cache must be
+	// invalidated and Hydra must receive DELETE ?sid=<mapped id>.
+	if active := introspectFeature(t, stack.baseURL, token2)["active"]; active != true {
+		t.Fatalf("session2 token should start active")
+	}
+	status, rev := doJSON(t, http.MethodPost, stack.baseURL+"/api/v1/auth/sessions/"+session2+"/revoke", token1, nil, nil)
+	if status != http.StatusOK || rev["revoked"] != true {
+		t.Fatalf("revoke hydra session = %d %v", status, rev)
+	}
+	if !stack.hydra.deletedSID(hydraSID2) {
+		t.Fatalf("Hydra delete by sid %q not called; sids=%v", hydraSID2, stack.hydra.deletedSIDs)
+	}
+	if active := introspectFeature(t, stack.baseURL, token2)["active"]; active == true {
+		t.Fatalf("session2 token must be inactive immediately after revoke (cache invalidated)")
+	}
+	if active := introspectFeature(t, stack.baseURL, token1)["active"]; active != true {
+		t.Fatalf("session1 token should remain active")
+	}
+
+	// Logout SSO returns the RP-initiated logout URL for Hydra.
+	status, logout := doJSON(t, http.MethodPost, stack.baseURL+"/api/v1/auth/logout", "", nil, map[string]any{
+		"access_token": token1, "refresh_token": refresh1,
+		"id_token_hint": idToken1, "post_logout_redirect_uri": "http://localhost:4321/auth/login",
+	})
+	if status != http.StatusOK || logout["status"] != "ok" {
+		t.Fatalf("logout SSO = %d %v", status, logout)
+	}
+	logoutURL := fmt.Sprint(logout["logout_url"])
+	if !strings.Contains(logoutURL, "/oauth2/sessions/logout?") ||
+		!strings.Contains(logoutURL, "id_token_hint=") ||
+		!strings.Contains(logoutURL, "post_logout_redirect_uri=") {
+		t.Fatalf("logout_url is not RP-initiated: %q", logoutURL)
+	}
+	if active := introspectFeature(t, stack.baseURL, token1)["active"]; active == true {
+		t.Fatalf("token1 must be inactive after logout")
+	}
+}
+
+func TestFeatureLegacySessionRevoke(t *testing.T) {
+	stack := startFeatureStack(t)
+	current := loginFeature(t, stack.baseURL, "teacher@demo.sch.id", "demo-password", "laptop", "10.9.1.1")
+	token := fmt.Sprint(current["access_token"])
+	now := time.Now().UTC()
+	legacyID := "44444444-4444-4444-8444-444444444444"
+	if err := stack.repo.CreateSession(context.Background(), &biz.Session{
+		ID: legacyID, UserID: "00000000-0000-0000-0000-000000000109",
+		OrganizationID: "00000000-0000-0000-0000-000000000001", Tenant: "demo",
+		Device: "legacy-device", IP: "10.9.1.9", Source: biz.SessionSourceLegacy,
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(24 * time.Hour),
+	}); err != nil {
+		t.Fatalf("create legacy session: %v", err)
+	}
+	stack.hydra.registerAccessToken("legacy-access", "00000000-0000-0000-0000-000000000109", map[string]string{
+		"tenant": "demo", "org_id": "00000000-0000-0000-0000-000000000001",
+		"email": "teacher@demo.sch.id", "role": "teacher", "roles": "teacher",
+		"user_id": "00000000-0000-0000-0000-000000000109", "sid": legacyID,
+	})
+	if active := introspectFeature(t, stack.baseURL, "legacy-access")["active"]; active != true {
+		t.Fatalf("legacy token should be active before revoke")
+	}
+	status, body := doJSON(t, http.MethodPost, stack.baseURL+"/api/v1/auth/sessions/"+legacyID+"/revoke", token, nil, nil)
+	if status != http.StatusOK || body["revoked"] != true {
+		t.Fatalf("revoke legacy session = %d %v", status, body)
+	}
+	if active := introspectFeature(t, stack.baseURL, "legacy-access")["active"]; active == true {
+		t.Fatalf("legacy token must be inactive after revoke")
+	}
+	if len(stack.hydra.deletedSIDs) != 0 {
+		t.Fatalf("legacy revoke must not delete Hydra sid: %v", stack.hydra.deletedSIDs)
 	}
 }
 

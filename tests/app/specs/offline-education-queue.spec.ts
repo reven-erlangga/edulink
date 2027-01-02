@@ -114,7 +114,7 @@ interface Fixture { assignmentId: string; assignmentTitle: string; examId: strin
 let fixturePromise: Promise<Fixture> | undefined;
 function ensureFixture(): Promise<Fixture> {
   fixturePromise ??= (async () => {
-    const guruTok = await login('guru@demo.sch.id');
+    const guruTok = await login('teacher@demo.sch.id');
     const clsRes = await gql('query { classes { id name } }', undefined, guruTok);
     const cls = (clsRes.data?.classes ?? []).find((c: any) => c.name === '7A Demo') ?? clsRes.data?.classes?.[0];
     if (!cls) throw new Error(`kelas guru tidak ditemukan: ${JSON.stringify(clsRes.errors)}`);
@@ -156,7 +156,7 @@ function ensureFixture(): Promise<Fixture> {
 
 test('offline: submisi tugas masuk antrean IndexedDB lalu terkirim otomatis saat online', async ({ page }) => {
   const fx = await ensureFixture();
-  const siswaTok = await login('siswa@demo.sch.id');
+  const siswaTok = await login('student@demo.sch.id');
   await injectSession(page, siswaTok);
   await page.goto(`${EDUCATION_ORIGIN}/assignments/${fx.assignmentId}`);
   if (!(await bodyIncludes(page, fx.assignmentTitle, 30_000))) {
@@ -190,7 +190,7 @@ test('offline: submisi tugas masuk antrean IndexedDB lalu terkirim otomatis saat
 
 test('offline: jawaban ujian masuk antrean lalu terkirim otomatis saat online dan bisa submit', async ({ page }) => {
   const fx = await ensureFixture();
-  const siswaTok = await login('siswa@demo.sch.id');
+  const siswaTok = await login('student@demo.sch.id');
   await injectSession(page, siswaTok);
   await page.goto(`${EDUCATION_ORIGIN}/exams/${fx.examId}`);
   if (!(await bodyIncludes(page, '2 + 2 = ?', 5_000).catch(() => false))) {
@@ -266,6 +266,6 @@ test('offline: jawaban ujian masuk antrean lalu terkirim otomatis saat online da
   expect(Number(a?.score ?? -1)).toBe(100);
 
   // Bersihkan ujian e2e (idle best-effort).
-  const guruTok = await login('guru@demo.sch.id');
+  const guruTok = await login('teacher@demo.sch.id');
   await gql('mutation($e: ID!) { deleteExam(examId: $e) }', { e: fx.examId }, guruTok).catch(() => null);
 });

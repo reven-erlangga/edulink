@@ -40,6 +40,7 @@ type fakeHydra struct {
 	codes            map[string]*fakeCode
 	tokens           map[string]*fakeToken
 	deleted          []string
+	deletedSIDs      []string
 }
 
 type fakeLoginState struct {
@@ -284,7 +285,8 @@ func (f *fakeHydra) issueTokens(subject string, claims map[string]string) map[st
 	seq := f.seq + 1
 	access := fmt.Sprintf("access-%d", seq)
 	refresh := fmt.Sprintf("refresh-%d", seq)
-	idToken := fmt.Sprintf("id-%d", seq)
+	sid := fmt.Sprintf("hydra-sid-%d", seq)
+	idToken := fakeJWT(map[string]any{"sid": sid, "sub": subject})
 	f.seq++
 	f.tokens[access] = &fakeToken{value: access, kind: "access", subject: subject, claims: claims, active: true}
 	f.tokens[refresh] = &fakeToken{value: refresh, kind: "refresh", subject: subject, claims: claims, active: true}
@@ -296,6 +298,12 @@ func (f *fakeHydra) issueTokens(subject string, claims map[string]string) map[st
 		"scope":         "openid offline_access",
 		"expires_in":    900,
 	}
+}
+
+func fakeJWT(claims map[string]any) string {
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
+	payload, _ := json.Marshal(claims)
+	return header + "." + base64.RawURLEncoding.EncodeToString(payload) + ".sig"
 }
 
 func (f *fakeHydra) handleRevoke(w http.ResponseWriter, r *http.Request) {
@@ -339,7 +347,11 @@ func (f *fakeHydra) handleDeleteLoginSessions(w http.ResponseWriter, r *http.Req
 		return
 	}
 	f.mu.Lock()
-	f.deleted = append(f.deleted, r.URL.Query().Get("subject"))
+	if sid := r.URL.Query().Get("sid"); sid != "" {
+		f.deletedSIDs = append(f.deletedSIDs, sid)
+	} else {
+		f.deleted = append(f.deleted, r.URL.Query().Get("subject"))
+	}
 	f.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -360,6 +372,26 @@ func (f *fakeHydra) deletedSubject(subject string) bool {
 		}
 	}
 	return false
+}
+
+func (f *fakeHydra) deletedSID(sid string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, s := range f.deletedSIDs {
+		if s == sid {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeHydra) registerAccessToken(token, subject string, claims map[string]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.tokens == nil {
+		f.tokens = map[string]*fakeToken{}
+	}
+	f.tokens[token] = &fakeToken{value: token, kind: "access", subject: subject, claims: claims, active: true}
 }
 
 func writeOAuthError(w http.ResponseWriter, code string) {
@@ -1173,5 +1205,83 @@ func TestFeatureEmptyRefreshAndLogoutValidation(t *testing.T) {
 	status, body = postJSON(t, stack.baseURL+"/api/v1/auth/refresh", map[string]any{"refresh_token": "does-not-exist"})
 	if status != http.StatusUnauthorized || body["reason"] != "TOKEN_INVALID" {
 		t.Fatalf("invalid refresh = %d %v", status, body)
+	}
+}
+
+func doRequestWithHeaders(t *testing.T, method, endpoint string, body string, headers map[string]string) (int, http.Header, map[string]any) {
+	t.Helper()
+	req, err := http.NewRequest(method, endpoint, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, endpoint, err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	var out map[string]any
+	_ = json.Unmarshal(raw, &out)
+	return resp.StatusCode, resp.Header, out
+}
+
+func TestFeatureAuthBrowserHardeningOriginMethodAndNoStore(t *testing.T) {
+	stack := startFeatureStackWithUsers(t, data.DemoUsers(), func(cfg *conf.Config) {
+		cfg.Security.AllowedOrigins = []string{"https://app.edulink.id", "https://*.edulink.id"}
+	})
+	loginBody := `{"tenant":"demo","identifier":"teacher@demo.sch.id","password":"demo-password","role":"teacher"}`
+
+	// Cross-origin Origin and Referer are rejected before reaching the login usecase.
+	status, headers, resp := doRequestWithHeaders(t, http.MethodPost, stack.baseURL+"/api/v1/auth/login", loginBody, map[string]string{
+		"Origin": "https://evil.example",
+	})
+	if status != http.StatusForbidden || resp["reason"] != "ORIGIN_INVALID" {
+		t.Fatalf("evil origin login = %d %v", status, resp)
+	}
+	if !strings.Contains(headers.Get("Cache-Control"), "no-store") || headers.Get("Pragma") != "no-cache" {
+		t.Fatalf("rejected login missing no-store headers: %v", headers)
+	}
+	status, _, resp = doRequestWithHeaders(t, http.MethodPost, stack.baseURL+"/api/v1/auth/login", loginBody, map[string]string{
+		"Referer": "https://evil.example/phish",
+	})
+	if status != http.StatusForbidden || resp["reason"] != "ORIGIN_INVALID" {
+		t.Fatalf("evil referer login = %d %v", status, resp)
+	}
+
+	// Allowed Origin works and the response itself is no-store.
+	status, headers, resp = doRequestWithHeaders(t, http.MethodPost, stack.baseURL+"/api/v1/auth/login", loginBody, map[string]string{
+		"Origin": "https://app.edulink.id",
+	})
+	if status != http.StatusOK || resp["access_token"] == "" {
+		t.Fatalf("allowed origin login = %d %v", status, resp)
+	}
+	if !strings.Contains(headers.Get("Cache-Control"), "no-store") || headers.Get("Vary") != "Cookie" {
+		t.Fatalf("login response missing no-store headers: %v", headers)
+	}
+
+	// State-changing auth routes reject GET with 405 and no-store.
+	status, headers, resp = doRequestWithHeaders(t, http.MethodGet, stack.baseURL+"/api/v1/auth/logout", "", map[string]string{
+		"Origin": "https://app.edulink.id",
+	})
+	if status != http.StatusMethodNotAllowed || resp["reason"] != "METHOD_NOT_ALLOWED" {
+		t.Fatalf("GET logout = %d %v", status, resp)
+	}
+	if !strings.Contains(headers.Get("Cache-Control"), "no-store") {
+		t.Fatalf("GET logout missing no-store: %v", headers)
+	}
+
+	// Read-only auth GET endpoints remain available and no-store.
+	status, headers, resp = doRequestWithHeaders(t, http.MethodGet, stack.baseURL+"/api/v1/auth/password-policy", "", nil)
+	if status != http.StatusOK || resp["min_length"] == nil {
+		t.Fatalf("password policy = %d %v", status, resp)
+	}
+	if !strings.Contains(headers.Get("Cache-Control"), "no-store") {
+		t.Fatalf("password policy missing no-store: %v", headers)
 	}
 }

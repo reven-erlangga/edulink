@@ -62,7 +62,12 @@ type SecurityConfig struct {
 	IPWindowSeconds       int      `yaml:"ip_window_seconds"`
 	SessionTTL            Duration `yaml:"session_ttl"`
 	IntrospectionCacheTTL Duration `yaml:"introspection_cache_ttl"`
+	IntrospectionCacheMax int      `yaml:"introspection_cache_max_entries"`
 	ActivationTTL         Duration `yaml:"activation_ttl"`
+	// AllowedOrigins is the browser Origin/Referer allowlist for state-changing
+	// auth API requests. Exact origins and wildcard hosts (https://*.edulink.id)
+	// are supported; missing Origin/Referer is allowed for server-to-server calls.
+	AllowedOrigins []string `yaml:"allowed_origins"`
 }
 
 // InvitationConfig controls invitation link URL and lifetime.
@@ -236,7 +241,19 @@ func Default() *Config {
 			IPWindowSeconds:       900,
 			SessionTTL:            Duration{30 * 24 * time.Hour},
 			IntrospectionCacheTTL: Duration{30 * time.Second},
+			IntrospectionCacheMax: 2048,
 			ActivationTTL:         Duration{7 * 24 * time.Hour},
+			AllowedOrigins: []string{
+				"http://localhost:4321",
+				"http://localhost:4323",
+				"http://localhost:4324",
+				"http://*.localhost:4321",
+				"http://*.localhost:4323",
+				"http://*.localhost:4324",
+				"http://127.0.0.1:4321",
+				"http://127.0.0.1:4323",
+				"http://127.0.0.1:4324",
+			},
 		},
 		Invitations: InvitationConfig{
 			URL: "http://localhost:4321/auth/invite",
@@ -423,10 +440,18 @@ func applyEnv(cfg *Config) {
 			cfg.Security.IntrospectionCacheTTL = Duration{d}
 		}
 	}
+	if v := os.Getenv("AUTH_INTROSPECTION_CACHE_MAX_ENTRIES"); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.Security.IntrospectionCacheMax = n
+		}
+	}
 	if v := os.Getenv("AUTH_ACTIVATION_TTL"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			cfg.Security.ActivationTTL = Duration{d}
 		}
+	}
+	if v := os.Getenv("AUTH_ALLOWED_ORIGINS"); v != "" {
+		cfg.Security.AllowedOrigins = splitCSV(v)
 	}
 	if v := os.Getenv("AUTH_INVITATION_URL"); v != "" {
 		cfg.Invitations.URL = v
@@ -561,6 +586,14 @@ func (c *Config) Validate() error {
 	if c.Security.SessionTTL.Duration <= 0 || c.Security.IntrospectionCacheTTL.Duration <= 0 || c.Security.ActivationTTL.Duration <= 0 {
 		return fmt.Errorf("security durations must be positive")
 	}
+	if c.Security.IntrospectionCacheMax <= 0 {
+		return fmt.Errorf("security.introspection_cache_max_entries must be positive")
+	}
+	for _, origin := range c.Security.AllowedOrigins {
+		if strings.TrimSpace(origin) == "" {
+			return fmt.Errorf("security.allowed_origins must not contain empty entries")
+		}
+	}
 	if strings.TrimSpace(c.Invitations.URL) == "" || c.Invitations.TTL.Duration <= 0 {
 		return fmt.Errorf("invitations.url and invitations.ttl are required")
 	}
@@ -652,6 +685,35 @@ func (c *Config) validateProduction() error {
 		if err := validateSecret("platform.internal_secret", c.Platform.InternalSecret, 24, ""); err != nil {
 			return err
 		}
+	}
+	if len(c.Security.AllowedOrigins) == 0 {
+		return fmt.Errorf("production: security.allowed_origins is required")
+	}
+	for _, origin := range c.Security.AllowedOrigins {
+		if err := validateOriginPattern(origin); err != nil {
+			return fmt.Errorf("production: security.allowed_origins: %w", err)
+		}
+	}
+	return nil
+}
+
+// validateOriginPattern requires HTTPS public origins; wildcard host entries
+// such as https://*.edulink.id are accepted.
+func validateOriginPattern(raw string) error {
+	origin := strings.TrimSpace(raw)
+	if origin == "" {
+		return fmt.Errorf("origin must not be empty")
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return fmt.Errorf("must be a valid absolute origin")
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		return fmt.Errorf("origin %q scheme must be https", origin)
+	}
+	host := u.Hostname()
+	if isLoopbackHost(host) {
+		return fmt.Errorf("origin %q host must not be loopback/localhost in production", origin)
 	}
 	return nil
 }

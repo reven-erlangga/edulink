@@ -506,5 +506,7 @@
   "forgot.errors.RESET_TOKEN_INVALID": "The reset link is invalid or expired. Request a new link.",
   "forgot.errors.PASSWORD_MISMATCH": "Password confirmation does not match.",
   "forgot.errors.SERVICE_UNAVAILABLE": "Password reset service is unavailable. Try again later.",
-  "forgot.errors.FAILED": "Reset request failed. Try again."
+  "forgot.errors.FAILED": "Reset request failed. Try again.",
+  "settings_devices.source_legacy": "Legacy",
+  "settings_devices.source_hydra": "Hydra SSO"
 }

@@ -1446,5 +1446,7 @@
   "page.settings-config.schoolScopeNote": "Nilai di bawah khusus sekolah dan menimpa default yayasan:",
   "page.settings-config.activeSchool": "Sekolah aktif",
   "page.settings-config.noSchool": "Belum ada sekolah dalam cakupan akun Anda.",
-  "page.settings-config.othersDesc": "Konfigurasi lain yang berlaku pada lingkup ini."
+  "page.settings-config.othersDesc": "Konfigurasi lain yang berlaku pada lingkup ini.",
+  "page.settings-profile-devices.sourceLegacy": "Legacy",
+  "page.settings-profile-devices.sourceHydra": "Hydra SSO"
 }

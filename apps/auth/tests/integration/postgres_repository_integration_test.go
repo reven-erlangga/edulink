@@ -122,12 +122,14 @@ func TestIntegrationPostgresRepositoryIdentityCore(t *testing.T) {
 	session1 := &biz.Session{
 		ID: "cccccccc-cccc-4ccc-8ccc-" + padSuffix(suffix), UserID: userID,
 		OrganizationID: orgID, Tenant: tenant, Device: "laptop", IP: "127.0.0.1",
-		UserAgent: "agent", CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour),
+		UserAgent: "agent", Source: biz.SessionSourceLegacy,
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour),
 	}
 	session2 := &biz.Session{
 		ID: "dddddddd-dddd-4ddd-8ddd-" + padSuffix(suffix), UserID: userID,
 		OrganizationID: orgID, Tenant: tenant, Device: "phone", IP: "127.0.0.2",
-		UserAgent: "agent2", CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour),
+		UserAgent: "agent2", Source: biz.SessionSourceHydra, HydraSessionID: "hydra-sid-" + padSuffix(suffix),
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour),
 	}
 	if err := repo.CreateSession(ctx, session1); err != nil {
 		t.Fatalf("CreateSession 1: %v", err)
@@ -138,6 +140,17 @@ func TestIntegrationPostgresRepositoryIdentityCore(t *testing.T) {
 	sessions, err := repo.ListSessions(ctx, userID)
 	if err != nil || len(sessions) != 2 {
 		t.Fatalf("ListSessions = %v err=%v", sessions, err)
+	}
+	bySessionID := map[string]biz.Session{}
+	for _, item := range sessions {
+		bySessionID[item.ID] = item
+	}
+	if bySessionID[session1.ID].Source != biz.SessionSourceLegacy || bySessionID[session1.ID].HydraSessionID != "" {
+		t.Fatalf("session1 source/hydra = %+v", bySessionID[session1.ID])
+	}
+	if bySessionID[session2.ID].Source != biz.SessionSourceHydra ||
+		bySessionID[session2.ID].HydraSessionID != "hydra-sid-"+padSuffix(suffix) {
+		t.Fatalf("session2 source/hydra = %+v", bySessionID[session2.ID])
 	}
 	ok, err := repo.RevokeSession(ctx, userID, session2.ID, now)
 	if err != nil || !ok {

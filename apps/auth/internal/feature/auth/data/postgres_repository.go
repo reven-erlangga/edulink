@@ -431,6 +431,7 @@ func (r *PostgresUserRepository) ConsumeResetToken(ctx context.Context, tokenHas
 const sessionColumns = `
 	id::text, user_id::text, COALESCE(organization_id::text,''), tenant,
 	COALESCE(device,''), COALESCE(ip,''), COALESCE(user_agent,''),
+	COALESCE(source,'legacy'), COALESCE(hydra_session_id,''),
 	created_at, last_seen_at, expires_at, revoked_at`
 
 func scanSession(row rowScanner) (*biz.Session, error) {
@@ -438,6 +439,7 @@ func scanSession(row rowScanner) (*biz.Session, error) {
 	if err := row.Scan(
 		&s.ID, &s.UserID, &s.OrganizationID, &s.Tenant,
 		&s.Device, &s.IP, &s.UserAgent,
+		&s.Source, &s.HydraSessionID,
 		&s.CreatedAt, &s.LastSeenAt, &s.ExpiresAt, &s.RevokedAt,
 	); err != nil {
 		return nil, err
@@ -447,14 +449,19 @@ func scanSession(row rowScanner) (*biz.Session, error) {
 
 // CreateSession inserts a login session.
 func (r *PostgresUserRepository) CreateSession(ctx context.Context, session *biz.Session) error {
+	source := strings.TrimSpace(session.Source)
+	if source == "" {
+		source = biz.SessionSourceLegacy
+	}
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO auth_sessions
 			(id, user_id, organization_id, tenant, device, ip, user_agent,
-			 created_at, last_seen_at, expires_at, revoked_at)
+			 source, hydra_session_id, created_at, last_seen_at, expires_at, revoked_at)
 		VALUES ($1::uuid, $2::uuid, NULLIF($3,'')::uuid, $4, NULLIF($5,''), NULLIF($6,''),
-		        NULLIF($7,''), $8, $9, $10, $11)`,
+		        NULLIF($7,''), $8, NULLIF($9,''), $10, $11, $12, $13)`,
 		session.ID, session.UserID, session.OrganizationID, session.Tenant,
 		session.Device, session.IP, session.UserAgent,
+		source, session.HydraSessionID,
 		session.CreatedAt, session.LastSeenAt, session.ExpiresAt, session.RevokedAt,
 	)
 	if err != nil {

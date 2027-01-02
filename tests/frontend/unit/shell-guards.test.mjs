@@ -344,8 +344,10 @@ test('Fitur baru: notifikasi, ganti foto, Nilai dashboard→detail infinite scro
 test('P0: keep-session ganti sandi, auth upload, back hardware, error state', () => {
   for (const app of ['teacher', 'education']) {
     const pw = read(`${APP_DIRS[app]}/src/pages/SettingsPasswordPage.svelte`);
-    assert.match(pw, /keepRefreshToken/, `${app}: kirim refresh token aktif saat ganti sandi`);
-    assert.match(pw, /getTokens\(\)\?\.refreshToken/, `${app}: ambil refresh dari token store`);
+    assert.match(pw, /changeAuthPassword/, `${app}: ganti sandi lewat auth service unified`);
+    const sessionApi = read('frontend/packages/mobile-core/src/session-api.ts');
+    assert.match(sessionApi, /changeAuthPassword/, 'helper ganti sandi memakai service unified');
+    assert.match(sessionApi, /authorization: `Bearer \$\{token\}`/, 'request sesi memakai bearer token');
     const prof = read(`${APP_DIRS[app]}/src/pages/ProfilePage.svelte`);
     assert.match(prof, /getAccessToken\(CONFIG\)/, `${app}: upload memakai access token`);
     assert.match(prof, /authorization: `Bearer \$\{bearer\}`/i, `${app}: header Authorization dikirim`);

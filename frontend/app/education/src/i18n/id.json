@@ -506,5 +506,7 @@
   "forgot.errors.RESET_TOKEN_INVALID": "Tautan reset tidak valid atau sudah kedaluwarsa. Minta tautan baru.",
   "forgot.errors.PASSWORD_MISMATCH": "Konfirmasi kata sandi tidak sama.",
   "forgot.errors.SERVICE_UNAVAILABLE": "Layanan reset password sedang tidak tersedia. Coba lagi nanti.",
-  "forgot.errors.FAILED": "Permintaan reset gagal. Coba lagi."
+  "forgot.errors.FAILED": "Permintaan reset gagal. Coba lagi.",
+  "settings_devices.source_legacy": "Legacy",
+  "settings_devices.source_hydra": "Hydra SSO"
 }

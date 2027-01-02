@@ -1,28 +1,34 @@
 import type { APIRoute } from 'astro';
-import { gql } from '@/lib/gql/server';
+import { logoutTokens } from '@/lib/auth-service';
 import {
+  AT_COOKIE,
   RT_COOKIE,
-  SD_COOKIE,
+  IDT_COOKIE,
   clearSessionCookies,
   applyNoStore,
 } from '@/lib/session-cookies';
 
-export const POST: APIRoute = async ({ cookies, redirect }) => {
-  const rt = cookies.get(RT_COOKIE)?.value;
-  const sd = cookies.get(SD_COOKIE)?.value;
-  if (rt) {
-    // best-effort revoke; ignore failures (cookies are cleared anyway)
-    try {
-      await gql(
-        'mutation($t: String!, $s: String) { authLogout(refreshToken: $t, subdomain: $s) }',
-        { t: rt, s: sd },
-      );
-    } catch {
-      /* abaikan */
+export const POST: APIRoute = async ({ request, cookies, redirect }) => {
+  const accessToken = cookies.get(AT_COOKIE)?.value;
+  const refreshToken = cookies.get(RT_COOKIE)?.value;
+  const idToken = cookies.get(IDT_COOKIE)?.value;
+  const postLogoutRedirectUri = new URL('/auth/login', request.url).toString();
+
+  let logoutUrl = '';
+  if (accessToken || refreshToken || idToken) {
+    const res = await logoutTokens({
+      accessToken,
+      refreshToken,
+      idTokenHint: idToken,
+      postLogoutRedirectUri,
+    });
+    if (res.ok && res.data?.logout_url) {
+      logoutUrl = res.data.logout_url;
     }
   }
-  // Hapus SEMUA cookie sesi (legacy + Hydra + PKCE per surface) — menyisakan
-  // cookie Hydra lama membuat login berikutnya terpental (lihat session-cookies.ts).
+
+  // Hapus SEMUA cookie sesi (legacy + Hydra + ID token + PKCE per surface).
   clearSessionCookies(cookies);
-  return applyNoStore(redirect('/auth/login', 303));
+  const target = logoutUrl && /^https?:\/\//.test(logoutUrl) ? logoutUrl : '/auth/login';
+  return applyNoStore(redirect(target, 303));
 };

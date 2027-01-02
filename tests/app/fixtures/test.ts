@@ -1,6 +1,7 @@
 import { test as base, expect } from '@playwright/test';
 import { EdulinkApi, api, appSessionToken } from '../../support/api-client';
 import { LoginPage } from '../pages/LoginPage';
+import { DevicesPage } from '../pages/DevicesPage';
 import { AdminConfigPage } from '../pages/AdminConfigPage';
 import { AdminSidebarPage } from '../pages/AdminSidebarPage';
 import { UsersPage } from '../pages/UsersPage';
@@ -11,6 +12,7 @@ import { TeacherAttendancePage } from '../pages/TeacherAttendancePage';
 type AppFixtures = {
   api: EdulinkApi;
   loginPage: LoginPage;
+  devicesPage: DevicesPage;
   adminConfigPage: AdminConfigPage;
   adminSidebarPage: AdminSidebarPage;
   usersPage: UsersPage;
@@ -25,6 +27,9 @@ export const test = base.extend<AppFixtures>({
   },
   loginPage: async ({ page }, use) => {
     await use(new LoginPage(page));
+  },
+  devicesPage: async ({ page }, use) => {
+    await use(new DevicesPage(page));
   },
   adminConfigPage: async ({ page }, use) => {
     await use(new AdminConfigPage(page));

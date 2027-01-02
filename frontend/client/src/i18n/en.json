@@ -1446,5 +1446,7 @@
   "page.settings-config.schoolScopeNote": "Values below are specific to the school and override foundation defaults:",
   "page.settings-config.activeSchool": "Active school",
   "page.settings-config.noSchool": "No school in your account scope yet.",
-  "page.settings-config.othersDesc": "Other configuration effective at this scope."
+  "page.settings-config.othersDesc": "Other configuration effective at this scope.",
+  "page.settings-profile-devices.sourceLegacy": "Legacy",
+  "page.settings-profile-devices.sourceHydra": "Hydra SSO"
 }
