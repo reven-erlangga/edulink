@@ -587,6 +587,7 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 	}
 	registry := metrics.NewRegistry()
 	options = append(options, biz.WithMetrics(registry))
+	options = append(options, biz.WithEnvironment(cfg.Environment))
 	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL, options...)
 	logger := log.NewStdLogger(io.Discard)
 	svc := service.NewHTTPService(uc, logger)

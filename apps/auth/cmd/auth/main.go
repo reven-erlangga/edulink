@@ -119,6 +119,7 @@ func main() {
 	}
 	registry := metrics.NewRegistry()
 	options = append(options, biz.WithMetrics(registry))
+	options = append(options, biz.WithEnvironment(cfg.Environment))
 	uc := biz.NewUsecase(users, hydra, cfg.Hydra.PublicURL, options...)
 	svc := service.NewHTTPService(uc, logger)
 	svc.SetInternalSecret(cfg.Internal.Secret)
