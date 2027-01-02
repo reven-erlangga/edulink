@@ -7,9 +7,6 @@ x-logging: &default-logging
 # Asset service compose. Includes the shared DopBase module for secret loading.
 # PostgreSQL and MinIO are provided by the dev environment (EnvKit) and
 # reached through host.docker.internal from inside the container.
-include:
-  - ../../infra/dopbase/docker-compose.yml
-
 services:
   asset:
     build:

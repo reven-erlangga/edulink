@@ -4,9 +4,6 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
-include:
-  - ../../infra/dopbase/docker-compose.yml
-
 services:
   platform:
     build:
