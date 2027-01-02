@@ -35,7 +35,7 @@ RUN composer dump-autoload --no-dev --optimize --no-scripts \
     && php artisan package:discover --ansi \
     && php artisan filament:upgrade --ansi
 COPY portal/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh
 EXPOSE 4322
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 --start-period=20s \
     CMD wget -q -O /dev/null http://127.0.0.1:4322/up || exit 1

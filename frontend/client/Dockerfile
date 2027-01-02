@@ -35,7 +35,7 @@ COPY --from=builder /repo/frontend/client/package.json ./frontend/client/package
 COPY --from=builder /repo/frontend/packages/ui/package.json ./frontend/packages/ui/package.json
 COPY --from=builder /repo/frontend/packages/ui/src ./frontend/packages/ui/src
 COPY frontend/client/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh
 WORKDIR /app/frontend/client
 EXPOSE 4321
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 --start-period=20s \
