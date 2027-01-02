@@ -67,7 +67,7 @@ plans/        Dokumentasi produk & engineering — TIDAK di-commit (gitignore)
 | Framework | Astro 7, `output: 'server'`, `@astrojs/node` standalone (client + portal) |
 | UI framework | **Svelte 5** (runes mode) — first and only choice |
 | Styling | Tailwind v4 via `@tailwindcss/vite`, tokens in `frontend/packages/ui/src/styles/index.css` |
-| API | FastAPI + Strawberry GraphQL |
+| API | apps/* microservices via Pingap gateway (backend monolith removed) |
 | Database | PostgreSQL with RLS for multi-tenancy |
 | Cache/Queue | Redis |
 | Monorepo | pnpm workspaces |
@@ -186,7 +186,7 @@ Current state
   (`services/config.py` + 20 key registry + plans seed), seed demo, 28 test unit hijau +
   3 isolasi RLS level-DB. DEV memakai layanan **EnvKit** (postgres :5432 · redis :6379
   · mailpit :8025; tanpa docker images — compose file kept untuk dockerization).
-  Jalankan: `make up && make db-test && make test && make dev` (:8100).
+  Jalankan: `make docker-up` (backend monolith removed; services from `apps/`).
   Next per `plans/06` Fase 1 lanjutan: wizard onboarding, admin schema CRUD,
   activation codes siswa/ortu, `own_subject` narrowing.
 - **Fase 1 core jadi (2026-10-30).** JWT auth — access 15m HS256 (sub+org),

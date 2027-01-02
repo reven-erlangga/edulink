@@ -5,7 +5,7 @@
 Pingap is the only public entry point. The allowlist in
 `infra/pingap/conf/locations.toml` exposes:
 
-- **GraphQL:** `POST /graphql` (tenant), `POST /admin/graphql` (platform).
+- **GraphQL:** pending — `/graphql` dan `/admin/graphql` belum diarahkan ke `apps/*` (backend monolith dihapus).
 - **Realtime fallback:** `GET /events/chat` (SSE).
 - **Infra/docs:** `/healthz`, `/readyz`, `/docs`, `/openapi.json`,
   `/telemetry/client-error`.
@@ -19,8 +19,7 @@ Pingap is the only public entry point. The allowlist in
 - **Webhook:** `POST /webhooks/midtrans/{subdomain}` (raw body + signature
   verified by finance service).
 
-Everything else under `/api/v1/*` is rewritten by `service_rest_guard` to the
-backend 404 target. Services remain reachable only on the private compose
+Everything else under `/api/v1/*` falls through to the gateway 404. Services remain reachable only on the private compose
 network (or localhost published ports in local dev); gateway/validator calls
 them directly, never through Pingap.
 
