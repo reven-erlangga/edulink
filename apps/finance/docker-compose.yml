@@ -26,6 +26,8 @@ services:
       FINANCE_JWT_ISSUER: "${FINANCE_JWT_ISSUER:-edulink}"
       FINANCE_JWT_INTROSPECTION_URL: "${FINANCE_JWT_INTROSPECTION_URL:-http://auth:8102/api/v1/auth/introspect}"
       FINANCE_SECRET_KEY: "${FINANCE_SECRET_KEY:-dev-only-finance-aes-secret-change-me}"
+      # Local dev compose only: allow X-Tenant-Host spoof-free tenant override for direct calls.
+      FINANCE_TENANT_HOST_HEADER_ENABLED: "true"
       FINANCE_MIDTRANS_ENVIRONMENT: "${FINANCE_MIDTRANS_ENVIRONMENT:-sandbox}"
       FINANCE_MIDTRANS_MERCHANT_ID: "${FINANCE_MIDTRANS_MERCHANT_ID:-}"
       FINANCE_MIDTRANS_CLIENT_KEY: "${FINANCE_MIDTRANS_CLIENT_KEY:-}"
