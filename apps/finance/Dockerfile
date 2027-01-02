@@ -22,7 +22,7 @@ WORKDIR /app
 COPY --from=builder /src/target/finance-0.1.0.jar /app/app.jar
 COPY --from=dopbase-cli /usr/local/bin/dopbase /usr/local/bin/dopbase
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh && chown -R app:app /app
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh && chown -R app:app /app
 USER app
 EXPOSE 8108
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 --start-period=25s \
