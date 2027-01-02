@@ -257,9 +257,14 @@ func (s *Session) Active(now time.Time) bool {
 }
 
 // ForgotPasswordInput requests a password reset email for a tenant account.
+// Tenant may be provided explicitly or derived from Host (server-validated).
 type ForgotPasswordInput struct {
-	Tenant string
-	Email  string
+	Tenant    string
+	Email     string
+	IP        string
+	UserAgent string
+	Host      string
+	Scheme    string
 }
 
 // ResetPasswordInput completes a password reset with a single-use token.
@@ -279,12 +284,31 @@ type ChangePasswordInput struct {
 	UserAgent     string
 }
 
-// PasswordResetPolicy carries configurable reset token and password rules.
+// PasswordResetPolicy carries configurable reset token, URL and rate limit rules.
 type PasswordResetPolicy struct {
-	ResetURL          string
-	TokenTTL          time.Duration
-	Cooldown          time.Duration
-	MinPasswordLength int
+	ResetURL           string
+	ResetURLTemplate   string
+	TokenTTL           time.Duration
+	Cooldown           time.Duration
+	MinPasswordLength  int
+	IPMaxRequests      int
+	AccountMaxRequests int
+	RateWindow         time.Duration
+}
+
+// PasswordPolicy defines the configurable password strength policy.
+type PasswordPolicy struct {
+	MinLength        int
+	MaxLength        int
+	RequireUppercase bool
+	RequireLowercase bool
+	RequireDigit     bool
+	RequireSymbol    bool
+}
+
+// DefaultPasswordPolicy returns the safe default policy.
+func DefaultPasswordPolicy() PasswordPolicy {
+	return PasswordPolicy{MinLength: 8, MaxLength: 128}
 }
 
 // SecurityPolicy carries login throttling, lockout, session and invitation rules.
@@ -323,6 +347,7 @@ type PasswordResetEmail struct {
 	ToName         string
 	Tenant         string
 	ResetURL       string
+	LoginURL       string
 	ExpiresMinutes int
 }
 

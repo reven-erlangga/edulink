@@ -16,12 +16,13 @@ import (
 
 // PlunkClient sends transactional email through self-hosted Plunk's POST /v1/send.
 type PlunkClient struct {
-	baseURL    string
-	apiKey     string
-	templateID string
-	fromEmail  string
-	fromName   string
-	client     *http.Client
+	baseURL         string
+	apiKey          string
+	templateID      string
+	resetTemplateID string
+	fromEmail       string
+	fromName        string
+	client          *http.Client
 }
 
 // NewPlunkClient builds a Plunk API client from auth config.
@@ -30,13 +31,18 @@ func NewPlunkClient(cfg conf.PlunkConfig) *PlunkClient {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
+	resetTemplateID := strings.TrimSpace(cfg.PasswordResetTemplateID)
+	if resetTemplateID == "" {
+		resetTemplateID = cfg.TemplateID
+	}
 	return &PlunkClient{
-		baseURL:    strings.TrimRight(cfg.BaseURL, "/"),
-		apiKey:     cfg.APIKey,
-		templateID: cfg.TemplateID,
-		fromEmail:  cfg.FromEmail,
-		fromName:   cfg.FromName,
-		client:     &http.Client{Timeout: timeout},
+		baseURL:         strings.TrimRight(cfg.BaseURL, "/"),
+		apiKey:          cfg.APIKey,
+		templateID:      cfg.TemplateID,
+		resetTemplateID: resetTemplateID,
+		fromEmail:       cfg.FromEmail,
+		fromName:        cfg.FromName,
+		client:          &http.Client{Timeout: timeout},
 	}
 }
 
@@ -56,9 +62,10 @@ func transient(value any) plunkTransient {
 	return plunkTransient{Value: value, Persistent: false}
 }
 
-// SendPasswordReset delivers the reset email using the configured Plunk template.
-// Reset URL/token values are passed as transient template data and are never
-// included in returned error messages.
+// SendPasswordReset delivers the reset email using the dedicated password-reset
+// Plunk template (infra/plunk/templates/password-reset.html). Reset URL/token
+// values are passed as transient template data and are never included in
+// returned error messages.
 func (c *PlunkClient) SendPasswordReset(ctx context.Context, email biz.PasswordResetEmail) error {
 	displayName := strings.TrimSpace(email.ToName)
 	if displayName == "" {
@@ -68,15 +75,22 @@ func (c *PlunkClient) SendPasswordReset(ctx context.Context, email biz.PasswordR
 	if strings.TrimSpace(c.fromName) != "" {
 		from["name"] = c.fromName
 	}
+	templateID := c.resetTemplateID
+	if strings.TrimSpace(templateID) == "" {
+		templateID = c.templateID
+	}
 	payload := plunkSendRequest{
 		To:       map[string]any{"email": email.ToEmail},
 		From:     from,
-		Template: c.templateID,
+		Template: templateID,
 		Data: map[string]any{
 			"name":            transient(displayName),
+			"email":           transient(email.ToEmail),
 			"reset_url":       transient(email.ResetURL),
+			"login_url":       transient(email.LoginURL),
 			"expires_minutes": transient(email.ExpiresMinutes),
 			"tenant":          transient(email.Tenant),
+			"year":            transient(time.Now().UTC().Year()),
 		},
 	}
 	body, err := json.Marshal(payload)

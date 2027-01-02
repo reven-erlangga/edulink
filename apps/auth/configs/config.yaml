@@ -24,11 +24,25 @@ database:
   url: ""
 
 password_reset:
-  # Frontend page that accepts ?token=<raw-token>&email=<email>.
-  url: "http://localhost:4321/auth/reset-password"
+  # Fallback frontend page that accepts ?token=<raw-token>.
+  url: "http://localhost:4321/auth/forgot-password"
+  # Tenant-aware reset link template ({tenant} = tenant subdomain).
+  url_template: "http://{tenant}.localhost:4321/auth/forgot-password"
   token_ttl: 30m
   cooldown: 60s
   min_password_length: 8
+  # Per-IP and per-account request budgets within rate_window.
+  ip_max_requests: 20
+  account_max_requests: 5
+  rate_window: 15m
+
+password_policy:
+  min_length: 8
+  max_length: 128
+  require_uppercase: false
+  require_lowercase: false
+  require_digit: false
+  require_symbol: false
 
 plunk:
   # Self-hosted Plunk API. Compose overrides url with http://plunk:80.
@@ -36,6 +50,8 @@ plunk:
   # Dev fallback matching infra/plunk seeder. Prefer DopBase in real environments.
   api_key: "sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx"
   template_id: "11111111-1111-4111-8111-111111111111"
+  # Dedicated template from infra/plunk/templates/password-reset.html.
+  password_reset_template_id: "11111111-1111-4111-8111-111111111111"
   from_email: "noreply@edulink.local"
   from_name: "EduLink"
   timeout: 5s

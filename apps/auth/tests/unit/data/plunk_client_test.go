@@ -44,12 +44,13 @@ func newFakePlunkServer(t *testing.T, handler func(w http.ResponseWriter, r *htt
 
 func testPlunkConfig(url string) conf.PlunkConfig {
 	return conf.PlunkConfig{
-		BaseURL:    url,
-		APIKey:     "sk_test_key",
-		TemplateID: "11111111-1111-4111-8111-111111111111",
-		FromEmail:  "noreply@edulink.local",
-		FromName:   "EduLink",
-		Timeout:    conf.Duration{Duration: 2 * time.Second},
+		BaseURL:                 url,
+		APIKey:                  "sk_test_key",
+		TemplateID:              "11111111-1111-4111-8111-111111111111",
+		PasswordResetTemplateID: "11111111-1111-4111-8111-111111111111",
+		FromEmail:               "noreply@edulink.local",
+		FromName:                "EduLink",
+		Timeout:                 conf.Duration{Duration: 2 * time.Second},
 	}
 }
 
@@ -64,6 +65,7 @@ func TestPlunkClientSendPasswordReset(t *testing.T) {
 		ToName:         "Demo teacher",
 		Tenant:         "demo",
 		ResetURL:       "http://localhost:4321/auth/reset-password?token=secret-token",
+		LoginURL:       "http://localhost:4321/auth/login",
 		ExpiresMinutes: 30,
 	})
 	if err != nil {
@@ -93,7 +95,9 @@ func TestPlunkClientSendPasswordReset(t *testing.T) {
 	data := rec.Body["data"].(map[string]any)
 	for key, want := range map[string]any{
 		"name":            "Demo teacher",
+		"email":           "teacher@demo.sch.id",
 		"reset_url":       "http://localhost:4321/auth/reset-password?token=secret-token",
+		"login_url":       "http://localhost:4321/auth/login",
 		"expires_minutes": float64(30),
 		"tenant":          "demo",
 	} {
@@ -107,6 +111,30 @@ func TestPlunkClientSendPasswordReset(t *testing.T) {
 		if entry["persistent"] != false {
 			t.Fatalf("data[%s].persistent = %v, want false", key, entry["persistent"])
 		}
+	}
+	yearEntry, ok := data["year"].(map[string]any)
+	if !ok || yearEntry["value"] != float64(time.Now().UTC().Year()) {
+		t.Fatalf("data[year] = %#v, want current year", data["year"])
+	}
+}
+
+func TestPlunkClientUsesDedicatedPasswordResetTemplate(t *testing.T) {
+	srv, requests := newFakePlunkServer(t, func(w http.ResponseWriter, _ *http.Request, _ map[string]any) {
+		_, _ = w.Write([]byte(`{"success":true}`))
+	})
+	cfg := testPlunkConfig(srv.URL)
+	cfg.TemplateID = "generic-template"
+	cfg.PasswordResetTemplateID = "reset-template-id"
+	client := data.NewPlunkClient(cfg)
+	if err := client.SendPasswordReset(context.Background(), biz.PasswordResetEmail{
+		ToEmail: "teacher@demo.sch.id", Tenant: "demo",
+		ResetURL: "http://demo.localhost:4321/auth/forgot-password?token=abc",
+		LoginURL: "http://demo.localhost:4321/auth/login",
+	}); err != nil {
+		t.Fatalf("SendPasswordReset: %v", err)
+	}
+	if got := (*requests)[0].Body["template"]; got != "reset-template-id" {
+		t.Fatalf("template = %v, want dedicated reset-template-id", got)
 	}
 }
 

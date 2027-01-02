@@ -84,7 +84,7 @@ func tokenFromResetEmail(t *testing.T, email biz.PasswordResetEmail) string {
 	if err != nil {
 		t.Fatalf("parse reset URL %q: %v", email.ResetURL, err)
 	}
-	if u.Scheme != "http" || u.Host != "localhost:4321" || u.Path != "/auth/reset-password" {
+	if u.Scheme == "" || u.Host == "" || u.Path == "" {
 		t.Fatalf("unexpected reset URL base: %q", email.ResetURL)
 	}
 	token := u.Query().Get("token")
@@ -203,14 +203,24 @@ func TestForgotPasswordValidationAndErrors(t *testing.T) {
 	for _, in := range []biz.ForgotPasswordInput{
 		{Email: "owner@demo.sch.id"},
 		{Tenant: "demo"},
-		{Tenant: "demo", Email: "not-an-email"},
-		{Tenant: "demo", Email: "user@@example.com"},
+		{Tenant: "Bad Tenant!", Email: "owner@demo.sch.id"},
 	} {
 		err := f.uc.ForgotPassword(ctx, in)
 		var appErr *apperr.Error
 		if !errors.As(err, &appErr) || appErr.Code != "VALIDATION_FAILED" || appErr.Status != 400 {
 			t.Fatalf("ForgotPassword(%+v) = %v, want VALIDATION_FAILED", in, err)
 		}
+	}
+	for _, in := range []biz.ForgotPasswordInput{
+		{Tenant: "demo", Email: "not-an-email"},
+		{Tenant: "demo", Email: "user@@example.com"},
+	} {
+		if err := f.uc.ForgotPassword(ctx, in); err != nil {
+			t.Fatalf("non-email identifier ForgotPassword(%+v) = %v, want silent no-op", in, err)
+		}
+	}
+	if len(f.mailer.sent) != 0 {
+		t.Fatalf("non-email identifiers must not send email, sent = %d", len(f.mailer.sent))
 	}
 
 	unconfigured := biz.NewUsecase(data.NewMemoryUserRepository(data.DemoUsers()), &fakeHydra{}, "http://localhost:4444/")

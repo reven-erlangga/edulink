@@ -30,11 +30,21 @@ tables with other services. Platform profile/school relations stay in
 - `POST /api/v1/auth/sessions/{id}/revoke` — revoke one session (kick device).
 - `POST /api/v1/auth/sessions/revoke-all` — revoke all sessions (optional
   `keep_current: true`).
-- `POST /api/v1/auth/forgot-password` — issue a single-use, hashed reset token
-  and email the reset link via Plunk (enumeration-safe).
-- `POST /api/v1/auth/reset-password` — validate single-use token, store the new
+- `POST /api/v1/auth/forgot-password` — public reset-link request by
+  `identifier` (or `email`). Tenant comes from the body `tenant`/`subdomain`
+  (server-to-server BFF) or the server-validated `Host` header. Enforces
+  per-IP (`password_reset.ip_max_requests`) and per-account
+  (`password_reset.account_max_requests`) limits, returns the same generic
+  response for existing/unknown/inactive accounts (anti-enumeration), builds
+  the link with the tenant host template (`{tenant}`), and emails it via Plunk
+  with TTL from config (`password_reset.token_ttl`).
+- `POST /api/v1/auth/reset-password` — validate single-use `T1` token,
+  enforce `password_policy` (min/max length + character classes), store the new
   Argon2id hash, consume all outstanding reset tokens, revoke tracked sessions
   and Hydra login/consent sessions/tokens.
+- `GET /api/v1/auth/password-policy` — public effective password policy
+  (`min_length`, `max_length`, `require_uppercase`, `require_lowercase`,
+  `require_digit`, `require_symbol`) consumed by frontend hints/minlength.
 - Invitations: `POST/GET /api/v1/auth/invitations`,
   `POST /api/v1/auth/invitations/{id}/resend`,
   `POST /api/v1/auth/invitations/{id}/cancel`,
@@ -188,8 +198,16 @@ go run ./cmd/hydra-register
 docker compose --profile sso run --rm auth /app/hydra-register
 ```
 
-`edulink-access` and other resource clients are registered by
-`backend/scripts/register_hydra_clients.py`.
+### Password reset email link
+
+`AUTH_PASSWORD_RESET_URL_TEMPLATE` (default
+`http://{tenant}.localhost:4321/auth/forgot-password`) is rendered per tenant
+using the owner's tenant slug; `{tenant}` is replaced and the raw token is
+appended as `?token=<T1>`. TTL (`AUTH_PASSWORD_RESET_TTL`), cooldown, and
+per-IP/account limits (`AUTH_PASSWORD_RESET_IP_MAX`,
+`AUTH_PASSWORD_RESET_ACCOUNT_MAX`, `AUTH_PASSWORD_RESET_RATE_WINDOW`) come from
+config. `password_policy` governs new passwords (`AUTH_PASSWORD_MIN_LENGTH`,
+`AUTH_PASSWORD_MAX_LENGTH`, `AUTH_PASSWORD_REQUIRE_UPPER|LOWER|DIGIT|SYMBOL`).
 
 ### Role sync & backfill
 
@@ -224,8 +242,13 @@ Recommended DopBase environment: `auth/development`. Secrets to store:
 ### Plunk (transactional email)
 
 Password reset and invitation emails use self-hosted Plunk `POST /v1/send`
-with transient template data. Local capture: `COMPOSE_PROFILES=sso,email
-docker compose up -d` starts Plunk plus Mailpit (`http://127.0.0.1:8026`).
+with transient template data. The forgot-password email renders the
+tenant-aware template at `infra/plunk/templates/password-reset.html`
+(`AUTH_PLUNK_PASSWORD_RESET_TEMPLATE_ID`, default
+`11111111-1111-4111-8111-111111111111`) with `name`, `email`, `reset_url`,
+`login_url`, `expires_minutes`, `tenant`, and `year`. Local capture:
+`COMPOSE_PROFILES=sso,email docker compose up -d` starts Plunk plus Mailpit
+(`http://127.0.0.1:8026`).
 
 ### Database
 
