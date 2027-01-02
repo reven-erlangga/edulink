@@ -1,13 +1,19 @@
 import type { APIRoute } from 'astro';
 import { gql } from '@/lib/gql/server';
+import { tenantSlugForHost } from '@/lib/tenant';
 
 export const POST: APIRoute = async ({ request, redirect }) => {
   const form = await request.formData();
-  const subdomain = String(form.get('subdomain') || '').trim().toLowerCase();
+  // Tenant selalu dari Host server — nilai subdomain di form tidak pernah
+  // dipercaya (form tidak lagi menampilkan field tersebut).
+  const subdomain = tenantSlugForHost(new URL(request.url).hostname) ?? '';
   const nis = String(form.get('nis') || '').trim();
   const code = String(form.get('code') || '').trim();
   const password = String(form.get('password') || '');
-  if (!subdomain || !nis || !code || !password) {
+  if (!subdomain) {
+    return redirect('/auth/activate-student?error=TENANT_NOT_FOUND', 303);
+  }
+  if (!nis || !code || !password) {
     return redirect('/auth/activate-student?error=All+fields+required', 303);
   }
   const res = await gql(

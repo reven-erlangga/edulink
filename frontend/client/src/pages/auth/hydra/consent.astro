@@ -26,9 +26,15 @@ if (!subject || !tenant || !orgId) {
       `/admin/oauth2/auth/requests/consent?consent_challenge=${encodeURIComponent(challenge)}`,
     );
     const loginChallenge = consentReq.login_challenge as string;
-    const requestTenant = new URL(consentReq.request_url as string).searchParams.get('tenant') ?? 'demo';
+    // Tenant tidak pernah dikarang: halaman login Hydra menurunkan tenant
+    // sendiri dari login_challenge (request_url authorize asal). Tanpa
+    // parameter tenant yang valid di request asal, alur ditolak.
+    const requestTenant = new URL(consentReq.request_url as string).searchParams.get('tenant');
+    if (!requestTenant || !/^[a-z0-9-]+$/.test(requestTenant)) {
+      return new Response(STR.consentNotFound, { status: 404 });
+    }
     return Astro.redirect(
-      `/auth/hydra/login?login_challenge=${encodeURIComponent(loginChallenge)}&tenant=${encodeURIComponent(requestTenant)}`,
+      `/auth/hydra/login?login_challenge=${encodeURIComponent(loginChallenge)}`,
       302,
     );
   } catch {

@@ -17,7 +17,12 @@ export function tenantSlugFromHost(hostname: string, fallback: string): string {
   const host = hostname.split(':')[0] ?? '';
   if (host === 'localhost' || host === '127.0.0.1') return fallback;
   const parts = host.split('.');
-  if (surfaceFromHost(host) && parts.length >= 2) return (parts[1] ?? fallback).toLowerCase();
+  // Surface host butuh label tenant: guru.<tenant>.localhost (3) atau
+  // guru.<tenant>.<domain> (4+). guru.<domain> tanpa tenant → fallback dev.
+  if (surfaceFromHost(host)) {
+    const hasTenantLabel = parts.length >= 4 || (parts.length === 3 && host.endsWith('.localhost'));
+    return hasTenantLabel ? (parts[1] ?? fallback).toLowerCase() : fallback;
+  }
   if (host.endsWith('.localhost')) return host.slice(0, -'.localhost'.length).toLowerCase() || fallback;
   if (parts.length >= 3) return (parts[0] ?? fallback).toLowerCase();
   return fallback;

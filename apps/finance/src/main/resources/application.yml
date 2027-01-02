@@ -33,6 +33,9 @@ finance:
     introspection-client-secret: ${FINANCE_JWT_INTROSPECTION_CLIENT_SECRET:}
     introspection-timeout-seconds: ${FINANCE_JWT_INTROSPECTION_TIMEOUT_SECONDS:3}
   secret-key: ${FINANCE_SECRET_KEY:dev-only-finance-aes-secret-change-me}
+  # Dev/test only: honor the custom X-Tenant-Host header for tenant routing.
+  # Default OFF; never enable under prod/production profiles (hard-blocked in code).
+  tenant-host-header-enabled: ${FINANCE_TENANT_HOST_HEADER_ENABLED:false}
   allow-prorate: ${FINANCE_ALLOW_PRORATE:true}
   allow-backdated: ${FINANCE_ALLOW_BACKDATED:true}
   frontend-url: ${FINANCE_FRONTEND_URL:http://localhost:4321}

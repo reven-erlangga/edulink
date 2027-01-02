@@ -25,7 +25,7 @@ import (
 func TestIntegrationRefreshParallelAgainstRealHydra(t *testing.T) {
 	h := newIntegrationHydra(t)
 	baseURL := startIntegrationAuthServerWithRepo(t, h,
-		data.NewMemoryUserRepository(data.DemoUsers()),
+		data.NewMemoryUserRepository(data.DemoUsers()), nil,
 		biz.WithRefreshGraceWindow(300*time.Millisecond),
 	)
 

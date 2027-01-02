@@ -9,11 +9,12 @@ import { pageStrings } from '@/lib/i18n';
 import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
 import ProfileTabs from '@edulink/ui/organisms/profile-tabs/ProfileTabs.svelte';
 import { resolveNavForRequest } from '@/lib/nav-server';
-import { gql, AT_COOKIE, SD_COOKIE } from '@/lib/gql/server';
+import { gql, AT_COOKIE } from '@/lib/gql/server';
 import { fetchMe } from '@/lib/me';
 
 const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
-const slug = Astro.cookies.get(SD_COOKIE)?.value ?? 'demo';
+// Slug tampilan dari tenant server (locals) — tanpa fallback demo.
+const slug = Astro.locals.tenant?.slug ?? '';
 const tenant = Astro.locals.tenant;
 const locale = Astro.locals.locale ?? 'id';
 const STR = pageStrings(locale, 'settings-profile');

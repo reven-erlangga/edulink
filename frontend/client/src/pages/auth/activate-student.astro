@@ -8,8 +8,8 @@ import { ensureCsrfToken } from '@/lib/session-cookies';
 const err = Astro.url.searchParams.get('error') ?? '';
 const ok = Astro.url.searchParams.get('ok') ?? '';
 // Prefilled when the student opens the activation link sent by email / copied by admin.
+// Tenant tidak diteruskan dari URL/form — selalu dari Host server.
 const prefillCode = Astro.url.searchParams.get('code') ?? '';
-const prefillSubdomain = Astro.url.searchParams.get('subdomain') ?? '';
 const locale = Astro.locals.locale ?? 'id';
 const STR = pageStrings(locale, 'auth-activate-student');
 const ERROR_MAP: Record<string, string> = pageStrings(locale, 'auth-activate-student.errors');
@@ -23,7 +23,6 @@ const csrfToken = ensureCsrfToken(Astro.cookies);
     {ok && <p class="mt-3 rounded-md bg-emerald-50 border px-3 py-2 text-sm">{STR.activatedPrefix} <a class="underline" href="/auth/login">{STR.signInLink}</a>.</p>}
     <form method="POST" action="/api/auth/activate-student" class="mt-6 space-y-4">
       <input type="hidden" name="_csrf" value={csrfToken} />
-      <TextField label={STR.subdomainLabel} name="subdomain" required placeholder="demo" value={prefillSubdomain} />
       <TextField label={STR.nisLabel} name="nis" required autocomplete="off" placeholder="cth. 12345" />
       <TextField label={STR.codeLabel} name="code" required placeholder="EDUXXXX" inputClass="uppercase" value={prefillCode} />
       <TextField label={STR.passwordLabel} name="password" type="password" autocomplete="new-password" required minlength={8} placeholder="••••••••" />
