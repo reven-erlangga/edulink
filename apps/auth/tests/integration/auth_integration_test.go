@@ -162,10 +162,10 @@ type integrationAuthRepository interface {
 
 func startIntegrationAuthServer(t *testing.T, h *integrationHydra) string {
 	t.Helper()
-	return startIntegrationAuthServerWithRepo(t, h, data.NewMemoryUserRepository(data.DemoUsers()))
+	return startIntegrationAuthServerWithRepo(t, h, data.NewMemoryUserRepository(data.DemoUsers()), nil)
 }
 
-func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo integrationAuthRepository, extra ...biz.UsecaseOption) string {
+func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo integrationAuthRepository, configure func(*conf.Config), extra ...biz.UsecaseOption) string {
 	t.Helper()
 	cfg := conf.Default()
 	cfg.Hydra.PublicURL = h.publicURL
@@ -193,6 +193,9 @@ func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo 
 	cfg.Plunk.FromEmail = envOr("AUTH_E2E_PLUNK_FROM_EMAIL", "noreply@edulink.local")
 	cfg.Plunk.FromName = envOr("AUTH_E2E_PLUNK_FROM_NAME", "EduLink")
 	cfg.Plunk.Timeout = conf.Duration{Duration: 10 * time.Second}
+	if configure != nil {
+		configure(cfg)
+	}
 
 	hydraClient := data.NewHydraClient(cfg.Hydra)
 	options := []biz.UsecaseOption{
@@ -214,6 +217,10 @@ func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo 
 			RequireDigit:     cfg.PasswordPolicy.RequireDigit,
 			RequireSymbol:    cfg.PasswordPolicy.RequireSymbol,
 		}),
+	}
+	if cfg.Platform.URL != "" {
+		options = append(options, biz.WithPolicyResolver(data.NewPlatformPolicyClient(
+			cfg.Platform.URL, cfg.Platform.InternalSecret, cfg.Platform.Timeout.Duration)))
 	}
 	options = append(options, extra...)
 	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL, options...)
@@ -592,7 +599,7 @@ func TestIntegrationPasswordResetWithPostgresRepository(t *testing.T) {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM auth_users WHERE id = $1::uuid`, userID)
 	})
 
-	baseURL := startIntegrationAuthServerWithRepo(t, h, repo)
+	baseURL := startIntegrationAuthServerWithRepo(t, h, repo, nil)
 	mailpitClear(t)
 
 	status, forgot := postIntegrationJSON(t, baseURL+"/api/v1/auth/forgot-password", map[string]any{
@@ -811,7 +818,7 @@ func TestIntegrationSessionLifecycleLegacyAndHydra(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create legacy session: %v", err)
 	}
-	baseURL := startIntegrationAuthServerWithRepo(t, h, repo, biz.WithLegacyJWT(legacySec, "edulink"))
+	baseURL := startIntegrationAuthServerWithRepo(t, h, repo, nil, biz.WithLegacyJWT(legacySec, "edulink"))
 
 	legacyToken := legacyHS256Token(t, legacySec, map[string]any{
 		"sub": teacherID, "org": orgID, "tenant": "demo", "email": "teacher@demo.sch.id",

@@ -38,6 +38,7 @@ func (s *Service) RegisterHTTP(r *khttp.Router) {
 	r.GET("/classes/{id}", s.httpGetClass)
 	r.GET("/school-settings/config", s.httpListConfig)
 	r.PUT("/school-settings/config/{key}", s.httpSetConfig)
+	r.GET("/internal/auth-policy", s.httpGetAuthPolicy)
 	r.GET("/school-settings/geofence/{school_id}", s.httpGetGeofence)
 	r.PUT("/school-settings/geofence/{school_id}", s.httpSetGeofence)
 	r.PUT("/school-settings/classes/{class_id}/geofence", s.httpSetClassGeofence)
@@ -132,6 +133,17 @@ func (s *Service) httpListConfig(ctx khttp.Context) error {
 		return s.fail(ctx, err)
 	}
 	return httpx.WriteJSON(ctx, http.StatusOK, httpx.ItemsResponse[biz.ConfigSetting]{Items: rows})
+}
+
+// httpGetAuthPolicy resolves the flat auth policy for an organization. It is
+// called by the auth service with X-Internal-Secret (see server.AuthFilter)
+// or a valid JWT; the usecase only needs the org UUID query parameter.
+func (s *Service) httpGetAuthPolicy(ctx khttp.Context) error {
+	policy, err := s.uc.GetAuthPolicy(ctx.Request().Context(), ctx.Query().Get("org_id"))
+	if err != nil {
+		return s.fail(ctx, err)
+	}
+	return httpx.WriteJSON(ctx, http.StatusOK, policy)
 }
 
 func (s *Service) httpSetConfig(ctx khttp.Context) error {

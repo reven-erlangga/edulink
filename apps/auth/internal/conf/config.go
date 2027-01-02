@@ -41,6 +41,7 @@ type Config struct {
 	PasswordReset  PasswordResetConfig  `yaml:"password_reset"`
 	PasswordPolicy PasswordPolicyConfig `yaml:"password_policy"`
 	Plunk          PlunkConfig          `yaml:"plunk"`
+	Platform       PlatformConfig       `yaml:"platform"`
 	Security       SecurityConfig       `yaml:"security"`
 	Invitations    InvitationConfig     `yaml:"invitations"`
 	Internal       InternalConfig       `yaml:"internal"`
@@ -119,6 +120,15 @@ type PlunkConfig struct {
 	FromEmail               string   `yaml:"from_email"`
 	FromName                string   `yaml:"from_name"`
 	Timeout                 Duration `yaml:"timeout"`
+}
+
+// PlatformConfig controls optional resolution of organization auth policies
+// from the platform config engine. An empty URL disables the resolver and
+// keeps local configuration authoritative.
+type PlatformConfig struct {
+	URL            string   `yaml:"url"`
+	InternalSecret string   `yaml:"internal_secret"`
+	Timeout        Duration `yaml:"timeout"`
 }
 
 // ServerConfig controls the Kratos HTTP transport.
@@ -218,6 +228,11 @@ func Default() *Config {
 			FromEmail:               "noreply@edulink.local",
 			FromName:                "EduLink",
 			Timeout:                 Duration{5 * time.Second},
+		},
+		Platform: PlatformConfig{
+			URL:            "",
+			InternalSecret: "",
+			Timeout:        Duration{5 * time.Second},
 		},
 		Security: SecurityConfig{
 			LoginMaxAttempts:      5,
@@ -446,6 +461,17 @@ func applyEnv(cfg *Config) {
 			cfg.Invitations.TTL = Duration{d}
 		}
 	}
+	if v := os.Getenv("AUTH_PLATFORM_URL"); v != "" {
+		cfg.Platform.URL = strings.TrimSpace(v)
+	}
+	if v := os.Getenv("AUTH_PLATFORM_INTERNAL_SECRET"); v != "" {
+		cfg.Platform.InternalSecret = strings.TrimSpace(v)
+	}
+	if v := os.Getenv("AUTH_PLATFORM_TIMEOUT"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Platform.Timeout = Duration{d}
+		}
+	}
 	if v := os.Getenv("AUTH_INTERNAL_SECRET"); v != "" {
 		cfg.Internal.Secret = v
 	}
@@ -574,6 +600,16 @@ func (c *Config) Validate() error {
 	if strings.TrimSpace(c.Internal.Secret) == "" {
 		return fmt.Errorf("internal.secret is required")
 	}
+	if strings.TrimSpace(c.Platform.URL) != "" {
+		parsed, err := url.Parse(strings.TrimSpace(c.Platform.URL))
+		if err != nil || parsed.Scheme == "" || parsed.Host == "" ||
+			(parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return fmt.Errorf("platform.url must be a valid http(s) URL when set")
+		}
+		if c.Platform.Timeout.Duration <= 0 {
+			return fmt.Errorf("platform.timeout must be positive when platform.url is set")
+		}
+	}
 	if strings.TrimSpace(c.LegacyJWT.Issuer) == "" {
 		return fmt.Errorf("legacy_jwt.issuer is required")
 	}
@@ -639,6 +675,14 @@ func (c *Config) validateProduction() error {
 	}
 	if c.LegacyJWT.Secret != "" {
 		if err := validateSecret("legacy_jwt.secret", c.LegacyJWT.Secret, 32, ""); err != nil {
+			return err
+		}
+	}
+	if strings.TrimSpace(c.Platform.URL) != "" {
+		if err := validatePublicHTTPSURL(c.Platform.URL); err != nil {
+			return fmt.Errorf("production: platform.url: %w", err)
+		}
+		if err := validateSecret("platform.internal_secret", c.Platform.InternalSecret, 24, ""); err != nil {
 			return err
 		}
 	}

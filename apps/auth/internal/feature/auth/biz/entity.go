@@ -2,6 +2,7 @@
 package biz
 
 import (
+	"context"
 	"strings"
 	"time"
 )
@@ -351,6 +352,41 @@ func DefaultSecurityPolicy() SecurityPolicy {
 		IntrospectionTTL:      30 * time.Second,
 		IntrospectionCacheMax: 2048,
 	}
+}
+
+// AuthPolicy is the flat auth/security policy resolved from the platform
+// config engine (GET /api/v1/internal/auth-policy). Durations use the same
+// integer units as the platform registry keys.
+type AuthPolicy struct {
+	OrganizationID             string `json:"org_id"`
+	MaxFailedAttempts          int    `json:"max_failed_attempts"`
+	LockMinutes                int    `json:"lock_minutes"`
+	IPMaxAttempts              int    `json:"ip_max_attempts"`
+	IPWindowMinutes            int    `json:"ip_window_minutes"`
+	PasswordMinLength          int    `json:"password_min_length"`
+	PasswordMaxLength          int    `json:"password_max_length"`
+	PasswordRequireUppercase   bool   `json:"password_require_uppercase"`
+	PasswordRequireLowercase   bool   `json:"password_require_lowercase"`
+	PasswordRequireDigit       bool   `json:"password_require_digit"`
+	PasswordRequireSymbol      bool   `json:"password_require_symbol"`
+	ResetTTLHours              int    `json:"reset_ttl_hours"`
+	ResetCooldownSeconds       int    `json:"reset_cooldown_seconds"`
+	ResetIPMaxRequests         int    `json:"reset_ip_max_requests"`
+	ResetAccountMaxRequests    int    `json:"reset_account_max_requests"`
+	ResetRateWindowMinutes     int    `json:"reset_rate_window_minutes"`
+	InvitationTTLDays          int    `json:"invitation_ttl_days"`
+	ActivationTTLDays          int    `json:"activation_ttl_days"`
+	SessionTTLHours            int    `json:"session_ttl_hours"`
+	IntrospectionCacheSeconds  int    `json:"introspection_cache_seconds"`
+	RevokeOtherSessionsOnReset bool   `json:"revoke_other_sessions_on_reset"`
+}
+
+// AuthPolicyResolver resolves the effective auth policy for an organization
+// from the platform config engine. Implementations must return an error (or
+// an invalid policy) when the platform is unavailable so the usecase can fall
+// back to local configuration.
+type AuthPolicyResolver interface {
+	ResolveAuthPolicy(ctx context.Context, organizationID string) (*AuthPolicy, error)
 }
 
 // PasswordResetEmail is the transient payload sent to the email provider.
