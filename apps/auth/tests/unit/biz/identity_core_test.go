@@ -16,6 +16,7 @@ func TestBuildSessionClaimsIncludesCompleteClaims(t *testing.T) {
 		Roles:          []string{"teacher", "owner"},
 		Schools:        []string{"school-1", "school-2"},
 		Classes:        []string{"class-1"},
+		TokenVersion:   3,
 	}
 	claims := biz.BuildSessionClaims(user, "teacher", "sid-1")
 	want := map[string]string{
@@ -31,6 +32,7 @@ func TestBuildSessionClaimsIncludesCompleteClaims(t *testing.T) {
 		"schools":            "school-1,school-2",
 		"accessible_schools": "school-1,school-2",
 		"classes":            "class-1",
+		"token_version":      "3",
 		"sid":                "sid-1",
 	}
 	for key, value := range want {

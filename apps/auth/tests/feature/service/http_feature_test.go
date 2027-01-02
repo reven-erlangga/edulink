@@ -504,7 +504,7 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 	repo := data.NewMemoryUserRepository(users)
 	hydraClient := data.NewHydraClient(cfg.Hydra)
 	plunkClient := data.NewPlunkClient(cfg.Plunk)
-	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL,
+	options := []biz.UsecaseOption{
 		biz.WithPasswordReset(repo, plunkClient, biz.PasswordResetPolicy{
 			ResetURL:          cfg.PasswordReset.URL,
 			TokenTTL:          cfg.PasswordReset.TokenTTL.Duration,
@@ -524,7 +524,16 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 			MinPasswordLength: cfg.PasswordReset.MinPasswordLength,
 			IntrospectionTTL:  cfg.Security.IntrospectionCacheTTL.Duration,
 		}),
-	)
+	}
+	if cfg.Audit.LogPath != "" {
+		sink, err := data.NewFileAuditSink(cfg.Audit.LogPath)
+		if err != nil {
+			t.Fatalf("init file audit sink: %v", err)
+		}
+		t.Cleanup(func() { _ = sink.Close() })
+		options = append(options, biz.WithAuditSink(sink))
+	}
+	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL, options...)
 	logger := log.NewStdLogger(io.Discard)
 	svc := service.NewHTTPService(uc, logger)
 	svc.SetInternalSecret(cfg.Internal.Secret)

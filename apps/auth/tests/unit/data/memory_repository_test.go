@@ -99,3 +99,68 @@ func TestMemoryFindByIdentifierNormalizes(t *testing.T) {
 		t.Fatalf("unknown tenant = %+v err=%v", u, err)
 	}
 }
+
+func TestMemoryTokenVersionBumpsOnScopeChangesAndResets(t *testing.T) {
+	repo, now := testResetRepo()
+	ctx := context.Background()
+	user, err := repo.FindByID(ctx, "u-1")
+	if err != nil {
+		t.Fatalf("FindByID: %v", err)
+	}
+	if user.TokenVersion != 0 {
+		t.Fatalf("initial token version = %d, want 0", user.TokenVersion)
+	}
+	if err := repo.UpdateRoles(ctx, "u-1", []string{"teacher", "staff"}, []string{"school-1"}, []string{"class-1"}, now); err != nil {
+		t.Fatalf("UpdateRoles: %v", err)
+	}
+	user, _ = repo.FindByID(ctx, "u-1")
+	if user.TokenVersion != 1 {
+		t.Fatalf("after UpdateRoles token version = %d, want 1", user.TokenVersion)
+	}
+	if err := repo.UpdateRoles(ctx, "u-1", []string{"teacher", "staff"}, []string{"school-1"}, []string{"class-1"}, now); err != nil {
+		t.Fatalf("UpdateRoles no-op: %v", err)
+	}
+	user, _ = repo.FindByID(ctx, "u-1")
+	if user.TokenVersion != 1 {
+		t.Fatalf("no-op UpdateRoles token version = %d, want 1", user.TokenVersion)
+	}
+	// UpdateUser with unchanged scope keeps the version.
+	user.FullName = "Renamed"
+	if err := repo.UpdateUser(ctx, user); err != nil {
+		t.Fatalf("UpdateUser profile: %v", err)
+	}
+	user, _ = repo.FindByID(ctx, "u-1")
+	if user.TokenVersion != 1 {
+		t.Fatalf("profile-only UpdateUser version = %d, want 1", user.TokenVersion)
+	}
+	// UpdateUser with changed roles bumps the version.
+	user.Roles = []string{"admin"}
+	if err := repo.UpdateUser(ctx, user); err != nil {
+		t.Fatalf("UpdateUser roles: %v", err)
+	}
+	user, _ = repo.FindByID(ctx, "u-1")
+	if user.TokenVersion != 2 {
+		t.Fatalf("scope-changing UpdateUser version = %d, want 2", user.TokenVersion)
+	}
+	if err := repo.SetActive(ctx, "u-1", false, now); err != nil {
+		t.Fatalf("SetActive: %v", err)
+	}
+	if err := repo.SetActive(ctx, "u-1", true, now); err != nil {
+		t.Fatalf("SetActive reactivate: %v", err)
+	}
+	user, _ = repo.FindByID(ctx, "u-1")
+	if user.TokenVersion != 4 {
+		t.Fatalf("after SetActive x2 version = %d, want 4", user.TokenVersion)
+	}
+	ok, err := repo.IssueResetToken(ctx, "u-1", "hash", now, now.Add(time.Hour), 0)
+	if err != nil || !ok {
+		t.Fatalf("IssueResetToken = %v %v", ok, err)
+	}
+	if _, err := repo.ConsumeResetToken(ctx, "hash", now, "new-hash"); err != nil {
+		t.Fatalf("ConsumeResetToken: %v", err)
+	}
+	user, _ = repo.FindByID(ctx, "u-1")
+	if user.TokenVersion != 5 {
+		t.Fatalf("after ConsumeResetToken version = %d, want 5", user.TokenVersion)
+	}
+}

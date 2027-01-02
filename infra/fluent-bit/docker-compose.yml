@@ -1,0 +1,31 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  fluent-bit:
+    image: fluent/fluent-bit:4.2.1
+    container_name: edulink-fluent-bit
+    profiles: ["observability"]
+    restart: "no"
+    logging: *default-logging
+    volumes:
+      - ./fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - auth-audit-logs:/var/log/edulink:ro
+    environment:
+      FLUENT_BIT_OO_USER: "${ZO_ROOT_USER_EMAIL:-root@edulink.local}"
+      FLUENT_BIT_OO_PASSWORD: "${ZO_ROOT_USER_PASSWORD:-Dev-only-change-me-root1!}"
+    depends_on:
+      openobserve:
+        condition: service_started
+    mem_reservation: 32M
+    deploy:
+      resources:
+        limits:       { cpus: "0.25", memory: 128M }
+        reservations: { cpus: "0.02", memory: 32M }
+
+volumes:
+  auth-audit-logs:
+    name: edulink-auth-audit-logs
