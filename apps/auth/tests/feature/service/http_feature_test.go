@@ -1203,3 +1203,81 @@ func TestFeatureEmptyRefreshAndLogoutValidation(t *testing.T) {
 		t.Fatalf("invalid refresh = %d %v", status, body)
 	}
 }
+
+func doRequestWithHeaders(t *testing.T, method, endpoint string, body string, headers map[string]string) (int, http.Header, map[string]any) {
+	t.Helper()
+	req, err := http.NewRequest(method, endpoint, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, endpoint, err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	var out map[string]any
+	_ = json.Unmarshal(raw, &out)
+	return resp.StatusCode, resp.Header, out
+}
+
+func TestFeatureAuthBrowserHardeningOriginMethodAndNoStore(t *testing.T) {
+	stack := startFeatureStackWithUsers(t, data.DemoUsers(), func(cfg *conf.Config) {
+		cfg.Security.AllowedOrigins = []string{"https://app.edulink.id", "https://*.edulink.id"}
+	})
+	loginBody := `{"tenant":"demo","identifier":"teacher@demo.sch.id","password":"demo-password","role":"teacher"}`
+
+	// Cross-origin Origin and Referer are rejected before reaching the login usecase.
+	status, headers, resp := doRequestWithHeaders(t, http.MethodPost, stack.baseURL+"/api/v1/auth/login", loginBody, map[string]string{
+		"Origin": "https://evil.example",
+	})
+	if status != http.StatusForbidden || resp["reason"] != "ORIGIN_INVALID" {
+		t.Fatalf("evil origin login = %d %v", status, resp)
+	}
+	if !strings.Contains(headers.Get("Cache-Control"), "no-store") || headers.Get("Pragma") != "no-cache" {
+		t.Fatalf("rejected login missing no-store headers: %v", headers)
+	}
+	status, _, resp = doRequestWithHeaders(t, http.MethodPost, stack.baseURL+"/api/v1/auth/login", loginBody, map[string]string{
+		"Referer": "https://evil.example/phish",
+	})
+	if status != http.StatusForbidden || resp["reason"] != "ORIGIN_INVALID" {
+		t.Fatalf("evil referer login = %d %v", status, resp)
+	}
+
+	// Allowed Origin works and the response itself is no-store.
+	status, headers, resp = doRequestWithHeaders(t, http.MethodPost, stack.baseURL+"/api/v1/auth/login", loginBody, map[string]string{
+		"Origin": "https://app.edulink.id",
+	})
+	if status != http.StatusOK || resp["access_token"] == "" {
+		t.Fatalf("allowed origin login = %d %v", status, resp)
+	}
+	if !strings.Contains(headers.Get("Cache-Control"), "no-store") || headers.Get("Vary") != "Cookie" {
+		t.Fatalf("login response missing no-store headers: %v", headers)
+	}
+
+	// State-changing auth routes reject GET with 405 and no-store.
+	status, headers, resp = doRequestWithHeaders(t, http.MethodGet, stack.baseURL+"/api/v1/auth/logout", "", map[string]string{
+		"Origin": "https://app.edulink.id",
+	})
+	if status != http.StatusMethodNotAllowed || resp["reason"] != "METHOD_NOT_ALLOWED" {
+		t.Fatalf("GET logout = %d %v", status, resp)
+	}
+	if !strings.Contains(headers.Get("Cache-Control"), "no-store") {
+		t.Fatalf("GET logout missing no-store: %v", headers)
+	}
+
+	// Read-only auth GET endpoints remain available and no-store.
+	status, headers, resp = doRequestWithHeaders(t, http.MethodGet, stack.baseURL+"/api/v1/auth/password-policy", "", nil)
+	if status != http.StatusOK || resp["min_length"] == nil {
+		t.Fatalf("password policy = %d %v", status, resp)
+	}
+	if !strings.Contains(headers.Get("Cache-Control"), "no-store") {
+		t.Fatalf("password policy missing no-store: %v", headers)
+	}
+}

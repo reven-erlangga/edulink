@@ -71,6 +71,19 @@ security:
   introspection_cache_ttl: 30s
   introspection_cache_max_entries: 2048
   activation_ttl: 168h
+  # Browser Origin/Referer allowlist for state-changing auth API requests.
+  # Wildcard hosts (e.g. https://*.edulink.id) are supported. Production
+  # requires HTTPS non-loopback entries.
+  allowed_origins:
+    - "http://localhost:4321"
+    - "http://localhost:4323"
+    - "http://localhost:4324"
+    - "http://*.localhost:4321"
+    - "http://*.localhost:4323"
+    - "http://*.localhost:4324"
+    - "http://127.0.0.1:4321"
+    - "http://127.0.0.1:4323"
+    - "http://127.0.0.1:4324"
 
 invitations:
   url: "http://localhost:4321/auth/invite"
