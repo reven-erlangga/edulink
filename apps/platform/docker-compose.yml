@@ -30,6 +30,14 @@ services:
       PLATFORM_JWT_ISSUER: "${PLATFORM_JWT_ISSUER:-edulink}"
       PLATFORM_JWT_AUDIENCE: "${PLATFORM_JWT_AUDIENCE:-}"
       PLATFORM_AUTH_INTROSPECTION_URL: "${PLATFORM_AUTH_INTROSPECTION_URL:-http://auth:8102/api/v1/auth/introspect}"
+      # Temporal activation workflow + transactional email (Mailpit via Plunk stack).
+      PLATFORM_TEMPORAL_ADDRESS: "${PLATFORM_TEMPORAL_ADDRESS:-temporal:7233}"
+      PLATFORM_TEMPORAL_NAMESPACE: "${PLATFORM_TEMPORAL_NAMESPACE:-default}"
+      PLATFORM_SMTP_HOST: "${PLATFORM_SMTP_HOST:-plunk-mailpit}"
+      PLATFORM_SMTP_PORT: "${PLATFORM_SMTP_PORT:-1025}"
+      PLATFORM_MAIL_FROM: "${PLATFORM_MAIL_FROM:-no-reply@edulink.local}"
+      PLATFORM_ACTIVATION_BASE_URL: "${PLATFORM_ACTIVATION_BASE_URL:-http://localhost:4321}"
+      PLATFORM_INTERNAL_SECRET: "${PLATFORM_INTERNAL_SECRET:-dev-only-platform-internal-secret-change-me}"
       DOPBASE_SERVER: http://dopbase.local:8840
       DOPBASE_ENV: platform/development
       DOPBASE_TOKEN: "${DOPBASE_PLATFORM_TOKEN:-${DOPBASE_AUTH_TOKEN:-}}"

@@ -20,3 +20,22 @@ auth:
   introspection_client_id: ""
   introspection_client_secret: ""
   introspection_timeout: 3s
+
+temporal:
+  # Empty disables the activation workflow (codes still issue normally).
+  # Docker Compose sets temporal:7233 via PLATFORM_TEMPORAL_ADDRESS.
+  address: ""
+  namespace: "default"
+
+mail:
+  # Mailpit SMTP in dev (compose sets PLATFORM_SMTP_HOST=plunk-mailpit).
+  host: ""
+  port: 1025
+  username: ""
+  password: ""
+  encryption: ""
+  from: "no-reply@edulink.local"
+
+activation:
+  base_url: "http://localhost:4321"
+  subdomain: ""

@@ -51,12 +51,27 @@ import (
 	usersservice "github.com/edulink/platform/internal/feature/users/service"
 	"github.com/edulink/platform/internal/server"
 	"github.com/edulink/platform/internal/shared/authctx"
+	"github.com/edulink/platform/internal/shared/mailer"
+	"github.com/edulink/platform/internal/shared/temporalclient"
 )
 
 var (
 	name    = "edulink-platform"
 	version = "1.0.0"
 )
+
+// userEmailGetter adapts the users usecase to activation's email resolver.
+type userEmailGetter struct {
+	users *usersbiz.Usecase
+}
+
+func (g userEmailGetter) EmailByID(ctx context.Context, id string) (string, error) {
+	user, err := g.users.Get(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return user.Email, nil
+}
 
 func main() {
 	configPath := os.Getenv("PLATFORM_CONFIG_PATH")
@@ -156,6 +171,40 @@ func main() {
 	guardiansUC := guardiansbiz.NewUsecase(guardiansRepo, studentsUC, parentsUC)
 	teachersUC := teachersbiz.NewUsecase(teachersRepo, usersUC)
 	activationUC := activationbiz.NewUsecase(activationRepo, studentsUC, parentsUC)
+	activationUC.SetUserGetter(userEmailGetter{users: usersUC})
+
+	// Temporal activation workflow (optional): when TEMPORAL_ADDRESS is set,
+	// issue starts a durable workflow that emails the activation link, waits
+	// for completion in the app, then emails a confirmation.
+	var mailSender *mailer.Sender
+	if cfg.Mail.Host != "" {
+		mailSender = mailer.New(mailer.Config{
+			Host:       cfg.Mail.Host,
+			Port:       cfg.Mail.Port,
+			Username:   cfg.Mail.Username,
+			Password:   cfg.Mail.Password,
+			Encryption: cfg.Mail.Encryption,
+			From:       cfg.Mail.From,
+		})
+	}
+	var workflowStarter activationservice.WorkflowStarter
+	if cfg.Temporal.Address != "" {
+		temporalClient, err := temporalclient.New(cfg.Temporal.Address, cfg.Temporal.Namespace)
+		if err != nil {
+			log.Warnf("temporal activation workflow disabled (dial %s): %v", cfg.Temporal.Address, err)
+		} else {
+			defer temporalClient.Close()
+			temporalClient.RegisterActivities(activationservice.NewActivities(activationUC, mailSender, logger))
+			if err := temporalClient.Start(); err != nil {
+				log.Warnf("temporal activation worker disabled: %v", err)
+			} else {
+				workflowStarter = temporalClient
+				log.Infof("temporal activation workflow enabled address=%s namespace=%s", cfg.Temporal.Address, cfg.Temporal.Namespace)
+			}
+		}
+	} else {
+		log.Warn("temporal activation workflow disabled (PLATFORM_TEMPORAL_ADDRESS empty)")
+	}
 	studentImportsUC := studentimportsbiz.NewUsecase(studentsRepo, usersUC)
 	operationsUC := operationsbiz.NewUsecase(operationsRepo, usersUC, studentsUC)
 
@@ -169,7 +218,12 @@ func main() {
 	profileSvc := profileservice.New(profileUC, logger)
 	guardiansSvc := guardiansservice.New(guardiansUC, logger)
 	teachersSvc := teachersservice.New(teachersUC, logger)
-	activationSvc := activationservice.New(activationUC, logger)
+	activationSvc := activationservice.NewWithOptions(activationUC, logger, activationservice.Options{
+		Workflow:          workflowStarter,
+		Mailer:            mailSender,
+		ActivationBaseURL: cfg.Activation.BaseURL,
+		DefaultSubdomain:  cfg.Activation.Subdomain,
+	})
 	studentImportsSvc := studentimportsservice.New(studentImportsUC, logger)
 	operationsSvc := operationsservice.New(operationsUC, logger)
 

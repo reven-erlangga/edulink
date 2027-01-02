@@ -31,9 +31,36 @@ func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 
 // Config is the root platform service configuration.
 type Config struct {
-	Server   ServerConfig   `yaml:"server"`
-	Database DatabaseConfig `yaml:"database"`
-	Auth     AuthConfig     `yaml:"auth"`
+	Server     ServerConfig     `yaml:"server"`
+	Database   DatabaseConfig   `yaml:"database"`
+	Auth       AuthConfig       `yaml:"auth"`
+	Temporal   TemporalConfig   `yaml:"temporal"`
+	Mail       MailConfig       `yaml:"mail"`
+	Activation ActivationConfig `yaml:"activation"`
+}
+
+// TemporalConfig controls the durable activation workflow worker/client.
+// An empty Address disables Temporal (activation codes still work without
+// email automation).
+type TemporalConfig struct {
+	Address   string `yaml:"address"`
+	Namespace string `yaml:"namespace"`
+}
+
+// MailConfig controls SMTP transactional email (Mailpit in dev).
+type MailConfig struct {
+	Host       string `yaml:"host"`
+	Port       int    `yaml:"port"`
+	Username   string `yaml:"username"`
+	Password   string `yaml:"password"`
+	Encryption string `yaml:"encryption"`
+	From       string `yaml:"from"`
+}
+
+// ActivationConfig controls public activation link generation.
+type ActivationConfig struct {
+	BaseURL   string `yaml:"base_url"`
+	Subdomain string `yaml:"subdomain"`
 }
 
 // ServerConfig controls Kratos HTTP and gRPC transports.
@@ -59,6 +86,10 @@ type AuthConfig struct {
 	IntrospectionClientID     string   `yaml:"introspection_client_id"`
 	IntrospectionClientSecret string   `yaml:"introspection_client_secret"`
 	IntrospectionTimeout      Duration `yaml:"introspection_timeout"`
+	// InternalSecret authenticates service-to-service calls that have no user
+	// JWT (activation completion signal from the tenant backend) via the
+	// X-Internal-Secret header on the signal endpoint only.
+	InternalSecret string `yaml:"internal_secret"`
 }
 
 // Load reads YAML from path and applies environment overrides.
@@ -96,6 +127,16 @@ func Default() *Config {
 			JWTSecret: "dev-only-platform-jwt-secret-change-me",
 			JWTIssuer: "edulink",
 			JWTLeeway: Duration{0},
+		},
+		Temporal: TemporalConfig{
+			Namespace: "default",
+		},
+		Mail: MailConfig{
+			Port: 1025,
+			From: "no-reply@edulink.local",
+		},
+		Activation: ActivationConfig{
+			BaseURL: "http://localhost:4321",
 		},
 	}
 }
@@ -146,6 +187,42 @@ func applyEnv(cfg *Config) {
 			cfg.Auth.IntrospectionTimeout = Duration{d}
 		}
 	}
+	if v := os.Getenv("PLATFORM_INTERNAL_SECRET"); v != "" {
+		cfg.Auth.InternalSecret = v
+	}
+	if v := os.Getenv("PLATFORM_TEMPORAL_ADDRESS"); v != "" {
+		cfg.Temporal.Address = v
+	}
+	if v := os.Getenv("PLATFORM_TEMPORAL_NAMESPACE"); v != "" {
+		cfg.Temporal.Namespace = v
+	}
+	if v := os.Getenv("PLATFORM_SMTP_HOST"); v != "" {
+		cfg.Mail.Host = v
+	}
+	if v := os.Getenv("PLATFORM_SMTP_PORT"); v != "" {
+		var port int
+		if _, err := fmt.Sscanf(v, "%d", &port); err == nil && port > 0 {
+			cfg.Mail.Port = port
+		}
+	}
+	if v := os.Getenv("PLATFORM_SMTP_USERNAME"); v != "" {
+		cfg.Mail.Username = v
+	}
+	if v := os.Getenv("PLATFORM_SMTP_PASSWORD"); v != "" {
+		cfg.Mail.Password = v
+	}
+	if v := os.Getenv("PLATFORM_SMTP_ENCRYPTION"); v != "" {
+		cfg.Mail.Encryption = v
+	}
+	if v := os.Getenv("PLATFORM_MAIL_FROM"); v != "" {
+		cfg.Mail.From = v
+	}
+	if v := os.Getenv("PLATFORM_ACTIVATION_BASE_URL"); v != "" {
+		cfg.Activation.BaseURL = v
+	}
+	if v := os.Getenv("PLATFORM_ACTIVATION_SUBDOMAIN"); v != "" {
+		cfg.Activation.Subdomain = v
+	}
 }
 
 // Validate checks required fields before wiring the app.
@@ -178,6 +255,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Auth.IntrospectionTimeout.Duration < 0 {
 		return fmt.Errorf("auth.introspection_timeout must not be negative")
+	}
+	if c.Mail.Port < 0 || c.Mail.Port > 65535 {
+		return fmt.Errorf("mail.port must be 0-65535")
 	}
 	return nil
 }

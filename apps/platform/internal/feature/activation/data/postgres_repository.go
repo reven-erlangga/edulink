@@ -24,13 +24,14 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 }
 
 const activationColumns = `id::text, code, role, COALESCE(student_id::text,''), COALESCE(guardian_id::text,''),
-	status, expires_at, COALESCE(created_by::text,''), created_at, used_at`
+	status, recipient_email, recipient_name, subdomain, expires_at, COALESCE(created_by::text,''), created_at, used_at`
 
 func (r *PostgresRepository) Create(ctx context.Context, code *biz.ActivationCode) error {
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO codes (id, code, role, student_id, guardian_id, status, expires_at, created_by, created_at, used_at)
-		 VALUES ($1::uuid, $2, $3, NULLIF($4,'')::uuid, NULLIF($5,'')::uuid, $6, $7, NULLIF($8,'')::uuid, $9, $10)`,
+		`INSERT INTO codes (id, code, role, student_id, guardian_id, status, recipient_email, recipient_name, subdomain, expires_at, created_by, created_at, used_at)
+		 VALUES ($1::uuid, $2, $3, NULLIF($4,'')::uuid, NULLIF($5,'')::uuid, $6, $7, $8, $9, $10, NULLIF($11,'')::uuid, $12, $13)`,
 		code.ID, code.Code, code.Role, code.StudentID, code.GuardianID, code.Status,
+		code.RecipientEmail, code.RecipientName, code.Subdomain,
 		code.ExpiresAt, code.CreatedBy, code.CreatedAt, code.UsedAt,
 	)
 	if err != nil {
@@ -106,7 +107,8 @@ func scanActivation(row rowScanner) (*biz.ActivationCode, error) {
 	var expires, used pgtype.Timestamptz
 	if err := row.Scan(
 		&code.ID, &code.Code, &code.Role, &code.StudentID, &code.GuardianID,
-		&code.Status, &expires, &code.CreatedBy, &code.CreatedAt, &used,
+		&code.Status, &code.RecipientEmail, &code.RecipientName, &code.Subdomain,
+		&expires, &code.CreatedBy, &code.CreatedAt, &used,
 	); err != nil {
 		return nil, err
 	}

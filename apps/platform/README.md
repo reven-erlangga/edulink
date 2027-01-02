@@ -113,7 +113,7 @@ and enums use protobuf enum names (for example `TICKET_STATUS_OPEN`,
 | Profile | `GET/PATCH/PUT /me`, aliases under `/profile/me` | `ProfileService` (`GetMe`, `UpdateProfile`) |
 | Teachers | `POST/GET /teachers`, `GET /teachers/by-user/{user_id}`, `GET/PUT/DELETE /teachers/{id}` | HTTP/JSON only |
 | Guardian links | `POST/GET /students/{student_id}/guardians`, `DELETE /students/{student_id}/guardians/{guardian_id}`, `GET /guardians/{guardian_id}/students`, `GET /my-children` | HTTP/JSON only |
-| Activation codes | `POST/GET /activation-codes`, `POST /activation-codes/activate`, `DELETE /activation-codes/{id}` | HTTP/JSON only |
+| Activation codes | `POST/GET /activation-codes`, `POST /activation-codes/activate`, `DELETE /activation-codes/{id}` | HTTP/JSON only; durable activation workflow on Temporal task queue `platform-activation` (see below) |
 | Student imports | `GET /student-imports/template`, `POST /student-imports/preview`, `POST /student-imports/confirm`, `GET /student-imports/export` | HTTP/JSON only |
 | PPDB | `POST/GET /ppdb/applications`, `GET /ppdb/applications/{id}`, `PATCH /ppdb/applications/{id}/status`, `POST /ppdb/applications/{id}/convert` | HTTP/JSON only |
 | Staff attendance | `POST/GET /staff-attendances` | HTTP/JSON only |
@@ -207,6 +207,39 @@ protoc -I api/proto \
 | `PLATFORM_JWT_ISSUER` | `edulink` | JWT `iss` check |
 | `PLATFORM_JWT_AUDIENCE` | empty | optional JWT `aud` check |
 | `PLATFORM_JWT_LEEWAY` | `0s` | clock-skew allowance |
+| `PLATFORM_TEMPORAL_ADDRESS` | empty (disabled) | e.g. `temporal:7233`; enables the activation workflow worker |
+| `PLATFORM_TEMPORAL_NAMESPACE` | `default` | Temporal namespace |
+| `PLATFORM_SMTP_HOST` / `PLATFORM_SMTP_PORT` | empty / `1025` | transactional email SMTP (Mailpit in dev) |
+| `PLATFORM_MAIL_FROM` | `no-reply@edulink.local` | sender address |
+| `PLATFORM_ACTIVATION_BASE_URL` | `http://localhost:4321` | public base used for copyable activation links |
+
+### Activation workflow (Temporal)
+
+Issuing a code (`POST /activation-codes`, optionally with
+`recipient_email`/`recipient_name`/`subdomain`) starts the durable
+`ActivationWorkflow` (`internal/feature/activation/workflow`) on task queue
+`platform-activation`:
+
+1. `SendActivationEmail` activity emails the activation link; the issue/list
+   responses also carry `activation_url` so the admin can copy the link.
+2. The workflow waits for the `completed` signal (sent by
+   `POST /activation-codes/activate` once the student/parent finishes in the
+   app), a `revoked` signal, or the code expiry timer.
+3. On completion it runs `SendConfirmationEmail`; on expiry it runs
+   `ExpireActivationCode` and marks the code `expired`.
+
+When `PLATFORM_TEMPORAL_ADDRESS` is empty the workflow is disabled and codes
+still issue/activate without email automation. The worker runs inside the
+platform process; Temporal itself comes from `infra/temporal`
+(`temporal:7233`, UI `:8083`).
+
+Completion bridge: the tenant backend finishes student/parent activation in
+the tenant DB (account + role + consent), then POSTs
+`/activation-codes/signal-completed` with the `X-Internal-Secret` header
+(`PLATFORM_INTERNAL_SECRET`, shared with the backend's
+`EDULINK_PLATFORM_INTERNAL_SECRET`). The platform marks its code used and
+signals the workflow, which sends the confirmation email. The bridge is
+best-effort: activation success never depends on it.
 
 ### DopBase
 
@@ -281,7 +314,7 @@ go test -count=1 ./tests/feature/...
 
 # E2E tests (real Postgres; migration applied automatically)
 PLATFORM_E2E_DATABASE_URL="postgres://platform:platform@127.0.0.1:5438/edulink_platform?sslmode=disable" \
-  go test -tags e2e -count=1 -v ./tests/e2e
+  go test -tags integration -count=1 -v ./tests/integration
 ```
 
 From the repository root:

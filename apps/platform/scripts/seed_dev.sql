@@ -4,8 +4,19 @@ VALUES
     ('00000000-0000-0000-0000-000000000201', 'admin@edulink.id', 'Platform Admin', NULL, TRUE),
     ('00000000-0000-0000-0000-000000000202', 'staff@edulink.id', 'Staff Demo', '081200000002', TRUE),
     ('00000000-0000-0000-0000-000000000203', 'student@edulink.id', 'Student Demo', NULL, TRUE),
-    ('00000000-0000-0000-0000-000000000204', 'parent@edulink.id', 'Parent Demo', '081200000004', TRUE)
+    ('00000000-0000-0000-0000-000000000204', 'parent@edulink.id', 'Parent Demo', '081200000004', TRUE),
+    -- Demo identity fixtures aligned with apps/auth seed (auth user ids 101-111)
+    ('00000000-0000-0000-0000-000000000101', 'owner@demo.sch.id', 'Demo owner', NULL, TRUE),
+    ('00000000-0000-0000-0000-000000000109', 'teacher@demo.sch.id', 'Demo teacher', NULL, TRUE),
+    ('00000000-0000-0000-0000-000000000110', 'student@demo.sch.id', 'Demo student', NULL, TRUE),
+    ('00000000-0000-0000-0000-000000000111', 'parent@demo.sch.id', 'Demo parent', NULL, TRUE)
 ON CONFLICT DO NOTHING;
+
+-- Keep platform role projection aligned with apps/auth demo identities.
+UPDATE users SET roles = ARRAY['owner']::text[] WHERE id = '00000000-0000-0000-0000-000000000101';
+UPDATE users SET roles = ARRAY['teacher']::text[] WHERE id = '00000000-0000-0000-0000-000000000109';
+UPDATE users SET roles = ARRAY['student']::text[] WHERE id = '00000000-0000-0000-0000-000000000110';
+UPDATE users SET roles = ARRAY['parent']::text[] WHERE id = '00000000-0000-0000-0000-000000000111';
 
 INSERT INTO staff (id, user_id, nip, position, department, employment_status, joined_at, is_active)
 VALUES

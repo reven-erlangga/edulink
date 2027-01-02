@@ -26,6 +26,7 @@ import (
 	activationbiz "github.com/edulink/platform/internal/feature/activation/biz"
 	activationdata "github.com/edulink/platform/internal/feature/activation/data"
 	activationservice "github.com/edulink/platform/internal/feature/activation/service"
+	activationworkflow "github.com/edulink/platform/internal/feature/activation/workflow"
 	guardiansbiz "github.com/edulink/platform/internal/feature/guardians/biz"
 	guardiansdata "github.com/edulink/platform/internal/feature/guardians/data"
 	guardiansservice "github.com/edulink/platform/internal/feature/guardians/service"
@@ -72,12 +73,42 @@ type stack struct {
 	healthURL string
 	grpcConn  *grpc.ClientConn
 	client    *http.Client
+	workflow  *recordingWorkflowStarter
+}
+
+// recordingWorkflowStarter fakes the Temporal client boundary for HTTP tests.
+type recordingWorkflowStarter struct {
+	starts      []activationworkflow.Input
+	completions []struct {
+		codeID     string
+		completion activationworkflow.Completion
+	}
+	revoked []string
+}
+
+func (f *recordingWorkflowStarter) StartActivation(_ context.Context, in activationworkflow.Input) error {
+	f.starts = append(f.starts, in)
+	return nil
+}
+
+func (f *recordingWorkflowStarter) SignalCompleted(_ context.Context, codeID string, completion activationworkflow.Completion) error {
+	f.completions = append(f.completions, struct {
+		codeID     string
+		completion activationworkflow.Completion
+	}{codeID: codeID, completion: completion})
+	return nil
+}
+
+func (f *recordingWorkflowStarter) SignalRevoked(_ context.Context, codeID string) error {
+	f.revoked = append(f.revoked, codeID)
+	return nil
 }
 
 func newStack(t *testing.T) *stack {
 	t.Helper()
 	cfg := conf.Default()
 	cfg.Server.Timeout = conf.Duration{Duration: 10 * time.Second}
+	cfg.Auth.InternalSecret = "test-internal-secret"
 
 	verifier, err := authctx.NewVerifier(authctx.Config{
 		Secret: testutil.Secret,
@@ -125,7 +156,11 @@ func newStack(t *testing.T) *stack {
 	profileSvc := profileservice.New(profileUC, logger)
 	guardiansSvc := guardiansservice.New(guardiansUC, logger)
 	teachersSvc := teachersservice.New(teachersUC, logger)
-	activationSvc := activationservice.New(activationUC, logger)
+	workflowFake := &recordingWorkflowStarter{}
+	activationSvc := activationservice.NewWithOptions(activationUC, logger, activationservice.Options{
+		Workflow:          workflowFake,
+		ActivationBaseURL: "http://localhost:4321",
+	})
 	studentImportsSvc := studentimportsservice.New(studentImportsUC, logger)
 	operationsSvc := operationsservice.New(operationsUC, logger)
 
@@ -191,6 +226,7 @@ func newStack(t *testing.T) *stack {
 		healthURL: "http://" + httpLn.Addr().String() + "/healthz",
 		grpcConn:  conn,
 		client:    &http.Client{Timeout: 10 * time.Second},
+		workflow:  workflowFake,
 	}
 
 	t.Cleanup(func() {

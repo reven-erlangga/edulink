@@ -28,11 +28,19 @@ type GuardianGetter interface {
 	Get(ctx context.Context, id string) (*parentsbiz.Parent, error)
 }
 
+// UserGetter resolves the email of an already-linked user account.
+type UserGetter interface {
+	EmailByID(ctx context.Context, id string) (string, error)
+}
+
 // IssueInput creates an activation code.
 type IssueInput struct {
 	Role           string
 	StudentID      string
 	GuardianID     string
+	RecipientEmail string
+	RecipientName  string
+	Subdomain      string
 	ExpiresInHours int
 	CreatedBy      string
 }
@@ -42,6 +50,7 @@ type Usecase struct {
 	repo      Repository
 	students  StudentGetter
 	guardians GuardianGetter
+	users     UserGetter // optional: resolves recipient email from the linked user
 	now       func() time.Time
 	genCode   func() (string, error)
 }
@@ -51,30 +60,70 @@ func NewUsecase(repo Repository, students StudentGetter, guardians GuardianGette
 	return &Usecase{repo: repo, students: students, guardians: guardians, now: time.Now, genCode: generateCode}
 }
 
+// SetUserGetter optionally enables resolving the recipient email from the
+// user account already linked to the student/parent profile.
+func (uc *Usecase) SetUserGetter(users UserGetter) {
+	uc.users = users
+}
+
 // Issue creates a single-use activation code.
 func (uc *Usecase) Issue(ctx context.Context, in IssueInput) (*ActivationCode, error) {
 	role, ok := validate.OneOf(in.Role, "student", "parent")
 	if !ok {
 		return nil, apperr.Validation("role harus student atau parent")
 	}
+	var student *studentsbiz.Student
 	studentID := strings.TrimSpace(in.StudentID)
 	if studentID != "" {
 		if !validate.IsUUID(studentID) {
 			return nil, apperr.Validation("student_id tidak valid")
 		}
-		if _, err := uc.students.Get(ctx, studentID); err != nil {
+		s, err := uc.students.Get(ctx, studentID)
+		if err != nil {
 			return nil, err
 		}
+		student = s
 	}
+	var guardian *parentsbiz.Parent
 	guardianID := strings.TrimSpace(in.GuardianID)
 	if guardianID != "" {
 		if !validate.IsUUID(guardianID) {
 			return nil, apperr.Validation("guardian_id tidak valid")
 		}
-		if _, err := uc.guardians.Get(ctx, guardianID); err != nil {
+		g, err := uc.guardians.Get(ctx, guardianID)
+		if err != nil {
 			return nil, err
 		}
+		guardian = g
 	}
+	recipientEmail := ""
+	if v := strings.TrimSpace(in.RecipientEmail); v != "" {
+		email, ok := validate.Email(v)
+		if !ok {
+			return nil, apperr.Validation("recipient_email tidak valid")
+		}
+		recipientEmail = email
+	}
+	if recipientEmail == "" && uc.users != nil {
+		linkedUserID := ""
+		if student != nil {
+			linkedUserID = student.UserID
+		} else if guardian != nil {
+			linkedUserID = guardian.UserID
+		}
+		if linkedUserID != "" {
+			if email, err := uc.users.EmailByID(ctx, linkedUserID); err == nil {
+				if normalized, ok := validate.Email(email); ok {
+					recipientEmail = normalized
+				}
+			}
+		}
+	}
+	recipientName := strings.TrimSpace(in.RecipientName)
+	if len([]rune(recipientName)) > 100 {
+		return nil, apperr.Validation("recipient_name terlalu panjang")
+	}
+	subdomain := strings.ToLower(strings.TrimSpace(in.Subdomain))
 	expiresHours := in.ExpiresInHours
 	if expiresHours == 0 {
 		expiresHours = 168
@@ -91,15 +140,18 @@ func (uc *Usecase) Issue(ctx context.Context, in IssueInput) (*ActivationCode, e
 			return nil, apperr.Internal("")
 		}
 		code := &ActivationCode{
-			ID:         uuid.NewString(),
-			Code:       raw,
-			Role:       role,
-			StudentID:  studentID,
-			GuardianID: guardianID,
-			Status:     StatusActive,
-			ExpiresAt:  &expiresAt,
-			CreatedBy:  strings.TrimSpace(in.CreatedBy),
-			CreatedAt:  now,
+			ID:             uuid.NewString(),
+			Code:           raw,
+			Role:           role,
+			StudentID:      studentID,
+			GuardianID:     guardianID,
+			Status:         StatusActive,
+			RecipientEmail: recipientEmail,
+			RecipientName:  recipientName,
+			Subdomain:      subdomain,
+			ExpiresAt:      &expiresAt,
+			CreatedBy:      strings.TrimSpace(in.CreatedBy),
+			CreatedAt:      now,
 		}
 		err = uc.repo.Create(ctx, code)
 		if err == nil {
@@ -157,6 +209,40 @@ func (uc *Usecase) Activate(ctx context.Context, rawCode string) (*ActivationCod
 		return nil, err
 	}
 	return code, nil
+}
+
+// GetByCode returns the code row for a raw code value.
+func (uc *Usecase) GetByCode(ctx context.Context, rawCode string) (*ActivationCode, error) {
+	codeValue := strings.ToUpper(strings.TrimSpace(rawCode))
+	if codeValue == "" {
+		return nil, apperr.Validation("code wajib diisi")
+	}
+	code, err := uc.repo.GetByCode(ctx, codeValue)
+	if err != nil {
+		if errors.Is(err, repoerr.ErrNotFound) {
+			return nil, apperr.NotFound("kode aktivasi tidak ditemukan")
+		}
+		return nil, err
+	}
+	return code, nil
+}
+
+// Expire marks an active activation code as expired. It is idempotent:
+// already used/revoked codes are left untouched. Used by the Temporal
+// activation workflow when the waiting period lapses.
+func (uc *Usecase) Expire(ctx context.Context, id string) error {
+	if !validate.IsUUID(id) {
+		return apperr.Validation("id kode aktivasi tidak valid")
+	}
+	code, err := uc.repo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if code.Status != StatusActive {
+		return nil
+	}
+	code.Status = StatusExpired
+	return uc.repo.Update(ctx, code)
 }
 
 // Revoke marks an activation code as revoked.
