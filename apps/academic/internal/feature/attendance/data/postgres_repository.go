@@ -138,6 +138,109 @@ func (r *PostgresRepository) ClassTeacherAssigned(ctx context.Context, orgID, cl
 	return exists, nil
 }
 
+func (r *PostgresRepository) TeacherClassIDs(ctx context.Context, orgID, userID string) ([]string, error) {
+	rows, err := r.pool.Query(ctx, `SELECT DISTINCT class_id::text FROM (
+		SELECT id AS class_id FROM cls WHERE org_id=$1::uuid AND homeroom_teacher_id=$2::uuid
+		UNION SELECT class_id FROM teach WHERE org_id=$1::uuid AND teacher_id=$2::uuid
+		UNION SELECT class_id FROM slot WHERE org_id=$1::uuid AND teacher_id=$2::uuid
+	) ORDER BY 1`, orgID, userID)
+	if err != nil {
+		return nil, pgxerr.Map(err)
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (r *PostgresRepository) ClassTeacherUserIDs(ctx context.Context, orgID, classID string) ([]string, error) {
+	rows, err := r.pool.Query(ctx, `SELECT DISTINCT user_id::text FROM (
+		SELECT homeroom_teacher_id AS user_id FROM cls WHERE id=$2::uuid AND org_id=$1::uuid AND homeroom_teacher_id IS NOT NULL
+		UNION SELECT teacher_id FROM teach WHERE org_id=$1::uuid AND class_id=$2::uuid AND teacher_id IS NOT NULL
+		UNION SELECT teacher_id FROM slot WHERE org_id=$1::uuid AND class_id=$2::uuid AND teacher_id IS NOT NULL
+	) ORDER BY 1`, orgID, classID)
+	if err != nil {
+		return nil, pgxerr.Map(err)
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+const excuseCols = `id::text, org_id::text, school_id::text, session_id::text, class_id::text, student_id::text,
+	status, note, state, COALESCE(submitted_by::text,''), COALESCE(decided_by::text,''), decided_at, created_at, updated_at`
+
+func scanExcuse(row interface{ Scan(...any) error }) (*biz.Excuse, error) {
+	e := &biz.Excuse{}
+	if err := row.Scan(&e.ID, &e.OrgID, &e.SchoolID, &e.SessionID, &e.ClassID, &e.StudentID,
+		&e.Status, &e.Note, &e.State, &e.SubmittedBy, &e.DecidedBy, &e.DecidedAt, &e.CreatedAt, &e.UpdatedAt); err != nil {
+		return nil, pgxerr.Map(err)
+	}
+	return e, nil
+}
+
+func (r *PostgresRepository) CreateExcuse(ctx context.Context, e *biz.Excuse) error {
+	_, err := r.pool.Exec(ctx, `INSERT INTO exc (id, org_id, school_id, session_id, class_id, student_id,
+		status, note, state, submitted_by, decided_by, decided_at, created_at, updated_at)
+		VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7,$8,$9,NULLIF($10,'')::uuid,NULLIF($11,'')::uuid,$12,$13,$14)`,
+		e.ID, e.OrgID, e.SchoolID, e.SessionID, e.ClassID, e.StudentID, e.Status, e.Note, e.State,
+		e.SubmittedBy, e.DecidedBy, e.DecidedAt, e.CreatedAt, e.UpdatedAt)
+	return pgxerr.Map(err)
+}
+
+func (r *PostgresRepository) UpdateExcuse(ctx context.Context, e *biz.Excuse) error {
+	tag, err := r.pool.Exec(ctx, `UPDATE exc SET status=$3, note=$4, state=$5, submitted_by=NULLIF($6,'')::uuid,
+		decided_by=NULLIF($7,'')::uuid, decided_at=$8, updated_at=$9 WHERE id=$1::uuid AND org_id=$2::uuid`,
+		e.ID, e.OrgID, e.Status, e.Note, e.State, e.SubmittedBy, e.DecidedBy, e.DecidedAt, e.UpdatedAt)
+	if err != nil {
+		return pgxerr.Map(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return repoerr.ErrNotFound
+	}
+	return nil
+}
+
+func (r *PostgresRepository) GetExcuse(ctx context.Context, orgID, id string) (*biz.Excuse, error) {
+	return scanExcuse(r.pool.QueryRow(ctx, `SELECT `+excuseCols+` FROM exc WHERE id=$1::uuid AND org_id=$2::uuid`, id, orgID))
+}
+
+func (r *PostgresRepository) FindPendingExcuse(ctx context.Context, orgID, sessionID, studentID string) (*biz.Excuse, error) {
+	return scanExcuse(r.pool.QueryRow(ctx, `SELECT `+excuseCols+` FROM exc
+		WHERE org_id=$1::uuid AND session_id=$2::uuid AND student_id=$3::uuid AND state='pending'`, orgID, sessionID, studentID))
+}
+
+func (r *PostgresRepository) ListExcuses(ctx context.Context, orgID, classID, state string) ([]*biz.Excuse, error) {
+	rows, err := r.pool.Query(ctx, `SELECT `+excuseCols+` FROM exc WHERE org_id=$1::uuid
+		AND ($2='' OR class_id=$2::uuid) AND ($3='' OR state=$3) ORDER BY created_at, id`, orgID, classID, state)
+	if err != nil {
+		return nil, pgxerr.Map(err)
+	}
+	defer rows.Close()
+	out := []*biz.Excuse{}
+	for rows.Next() {
+		e, err := scanExcuse(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 func (r *PostgresRepository) UpdateClassGeofence(ctx context.Context, orgID, classID, roomName string, lat, lng *float64, radius *int) error {
 	tag, err := r.pool.Exec(ctx, `UPDATE cls SET room_name=NULLIF($3,''), latitude=$4, longitude=$5,
 		geofence_radius_m=$6, updated_at=now() WHERE id=$1::uuid AND org_id=$2::uuid`,
@@ -633,31 +736,31 @@ func (r *PostgresRepository) RecapRows(ctx context.Context, orgID string, year, 
 	if schoolIDs != nil {
 		schoolParam = schoolIDs
 	}
-	rows, err := r.pool.Query(ctx, `SELECT COALESCE(e.nis,''), COALESCE(e.full_name,'Siswa'), r.status, COUNT(*)
+	rows, err := r.pool.Query(ctx, `SELECT COALESCE(e.nis,''), COALESCE(e.full_name,'Siswa'), r.status, COUNT(*), r.student_id::text, s.class_id::text
 		FROM att r
 		JOIN ses s ON s.id=r.session_id AND s.org_id=r.org_id
 		JOIN roll e ON e.org_id=s.org_id AND e.class_id=s.class_id AND e.student_id=r.student_id
 		WHERE r.org_id=$1::uuid AND EXTRACT(YEAR FROM s.session_date)=$2 AND EXTRACT(MONTH FROM s.session_date)=$3
 		  AND ($4='' OR s.class_id::text=$4)
 		  AND ($5::text[] IS NULL OR s.school_id::text = ANY($5::text[]))
-		GROUP BY e.nis, e.full_name, r.status ORDER BY e.nis`, orgID, year, month, classID, schoolParam)
+		GROUP BY e.nis, e.full_name, r.status, r.student_id, s.class_id ORDER BY e.nis`, orgID, year, month, classID, schoolParam)
 	if err != nil {
 		return nil, pgxerr.Map(err)
 	}
 	defer rows.Close()
-	type key struct{ nis, name string }
+	type key struct{ nis, name, studentID, classID string }
 	agg := map[key]*biz.RecapRow{}
 	order := make([]key, 0)
 	for rows.Next() {
-		var nis, name, status string
+		var nis, name, status, studentID, classID string
 		var count int
-		if err := rows.Scan(&nis, &name, &status, &count); err != nil {
+		if err := rows.Scan(&nis, &name, &status, &count, &studentID, &classID); err != nil {
 			return nil, err
 		}
-		k := key{nis, name}
+		k := key{nis, name, studentID, classID}
 		row := agg[k]
 		if row == nil {
-			row = &biz.RecapRow{NIS: nis, Name: name}
+			row = &biz.RecapRow{StudentID: studentID, ClassID: classID, NIS: nis, Name: name}
 			agg[k] = row
 			order = append(order, k)
 		}

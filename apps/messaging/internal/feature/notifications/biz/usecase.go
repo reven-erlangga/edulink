@@ -86,7 +86,7 @@ func (u *Usecase) Create(ctx context.Context, in CreateInput) (*Notification, er
 	if err != nil {
 		return nil, err
 	}
-	if !id.HasAnyRole("owner", "admin", "principal", "teacher") {
+	if !id.HasAnyRole("owner", "admin", "principal", "teacher", "system") {
 		return nil, apperr.PermissionDenied("peran Anda tidak dapat membuat notifikasi")
 	}
 	userID := strings.TrimSpace(in.UserID)

@@ -214,6 +214,140 @@ func (r *MemoryRepository) ClassTeacherAssigned(_ context.Context, orgID, classI
 	return false, nil
 }
 
+func (r *MemoryRepository) TeacherClassIDs(_ context.Context, orgID, userID string) ([]string, error) {
+	r.store.Mu.RLock()
+	defer r.store.Mu.RUnlock()
+	seen := map[string]bool{}
+	out := []string{}
+	add := func(id string) {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, cls := range r.store.Classes {
+		if cls.OrgID == orgID && cls.HomeroomTeacherID == userID {
+			add(cls.ID)
+		}
+	}
+	for _, teach := range r.store.ClassSubjects {
+		if teach.OrgID == orgID && teach.TeacherID == userID {
+			add(teach.ClassID)
+		}
+	}
+	for _, slot := range r.store.Slots {
+		if slot.OrgID == orgID && slot.TeacherID == userID {
+			add(slot.ClassID)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (r *MemoryRepository) ClassTeacherUserIDs(_ context.Context, orgID, classID string) ([]string, error) {
+	r.store.Mu.RLock()
+	defer r.store.Mu.RUnlock()
+	seen := map[string]bool{}
+	out := []string{}
+	add := func(id string) {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	if cls, ok := r.store.Classes[classID]; ok && cls.OrgID == orgID {
+		add(cls.HomeroomTeacherID)
+	}
+	for _, teach := range r.store.ClassSubjects {
+		if teach.OrgID == orgID && teach.ClassID == classID {
+			add(teach.TeacherID)
+		}
+	}
+	for _, slot := range r.store.Slots {
+		if slot.OrgID == orgID && slot.ClassID == classID {
+			add(slot.TeacherID)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (r *MemoryRepository) CreateExcuse(_ context.Context, excuse *biz.Excuse) error {
+	r.store.Mu.Lock()
+	defer r.store.Mu.Unlock()
+	cp := *excuse
+	cp.DecidedAt = cloneTimePtr(excuse.DecidedAt)
+	r.store.Excuses[excuse.ID] = &cp
+	return nil
+}
+
+func (r *MemoryRepository) UpdateExcuse(_ context.Context, excuse *biz.Excuse) error {
+	r.store.Mu.Lock()
+	defer r.store.Mu.Unlock()
+	if _, ok := r.store.Excuses[excuse.ID]; !ok {
+		return repoerr.ErrNotFound
+	}
+	cp := *excuse
+	cp.DecidedAt = cloneTimePtr(excuse.DecidedAt)
+	r.store.Excuses[excuse.ID] = &cp
+	return nil
+}
+
+func cloneExcuse(e *biz.Excuse) *biz.Excuse {
+	if e == nil {
+		return nil
+	}
+	cp := *e
+	cp.DecidedAt = cloneTimePtr(e.DecidedAt)
+	return &cp
+}
+
+func (r *MemoryRepository) GetExcuse(_ context.Context, orgID, id string) (*biz.Excuse, error) {
+	r.store.Mu.RLock()
+	defer r.store.Mu.RUnlock()
+	e, ok := r.store.Excuses[id]
+	if !ok || e.OrgID != orgID {
+		return nil, repoerr.ErrNotFound
+	}
+	return cloneExcuse(e), nil
+}
+
+func (r *MemoryRepository) FindPendingExcuse(_ context.Context, orgID, sessionID, studentID string) (*biz.Excuse, error) {
+	r.store.Mu.RLock()
+	defer r.store.Mu.RUnlock()
+	for _, e := range r.store.Excuses {
+		if e.OrgID == orgID && e.SessionID == sessionID && e.StudentID == studentID && e.State == "pending" {
+			return cloneExcuse(e), nil
+		}
+	}
+	return nil, repoerr.ErrNotFound
+}
+
+func (r *MemoryRepository) ListExcuses(_ context.Context, orgID, classID, state string) ([]*biz.Excuse, error) {
+	r.store.Mu.RLock()
+	defer r.store.Mu.RUnlock()
+	out := []*biz.Excuse{}
+	for _, e := range r.store.Excuses {
+		if e.OrgID != orgID {
+			continue
+		}
+		if classID != "" && e.ClassID != classID {
+			continue
+		}
+		if state != "" && e.State != state {
+			continue
+		}
+		out = append(out, cloneExcuse(e))
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
 func (r *MemoryRepository) UpdateClassGeofence(_ context.Context, orgID, classID, roomName string, lat, lng *float64, radius *int) error {
 	r.store.Mu.Lock()
 	defer r.store.Mu.Unlock()
@@ -716,7 +850,7 @@ func (r *MemoryRepository) RecapRows(_ context.Context, orgID string, year, mont
 			key := s.ClassID + ":" + rec.StudentID
 			row := byStudent[key]
 			if row == nil {
-				row = &biz.RecapRow{NIS: nis, Name: name}
+				row = &biz.RecapRow{StudentID: rec.StudentID, ClassID: s.ClassID, NIS: nis, Name: name}
 				byStudent[key] = row
 			}
 			switch rec.Status {

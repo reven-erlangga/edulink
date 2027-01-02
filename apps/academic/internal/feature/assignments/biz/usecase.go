@@ -36,6 +36,7 @@ type Usecase struct {
 	platform   integration.PlatformClient
 	thresholds integration.Thresholds
 	storage    integration.Storage
+	notifier   integration.Notifier
 	now        func() time.Time
 }
 
@@ -48,8 +49,99 @@ func NewUsecase(repo Repository, cfg conf.AcademicConfig, settings Settings, pla
 		platform:   platform,
 		thresholds: thresholds,
 		storage:    storage,
+		notifier:   integration.NoopNotifier,
 		now:        time.Now,
 	}
+}
+
+// WithNotifier sets the messaging event sink (nil keeps the noop sink).
+func (uc *Usecase) WithNotifier(notifier integration.Notifier) *Usecase {
+	if notifier != nil {
+		uc.notifier = notifier
+	}
+	return uc
+}
+
+// requireTeacherClass restricts teacher writes to classes they teach or lead
+// as homeroom teacher; admin roles keep school-wide access.
+func (uc *Usecase) requireTeacherClass(ctx context.Context, sc scope.Scope, orgID, classID string) error {
+	if isAdminRole(sc) || !hasRole(sc, "teacher") {
+		return nil
+	}
+	assigned, err := uc.repo.ClassTeacherAssigned(ctx, orgID, classID, sc.UserID)
+	if err != nil {
+		return err
+	}
+	if !assigned {
+		return apperr.PermissionDenied("bukan guru kelas ini")
+	}
+	return nil
+}
+
+// visibleClassIDs narrows student/parent reads to enrolled (or child) classes.
+// Staff roles keep school-wide visibility; the boolean reports restricted.
+func (uc *Usecase) visibleClassIDs(ctx context.Context, sc scope.Scope, orgID string) (map[string]bool, bool, error) {
+	if staffish(sc) || uc.platform == nil {
+		return nil, false, nil
+	}
+	studentIDs := []string{}
+	if hasRole(sc, "student") {
+		st, err := uc.platform.GetStudentByUser(ctx, sc.UserID)
+		if err != nil || st == nil {
+			return map[string]bool{}, true, nil
+		}
+		studentIDs = []string{st.ID}
+	} else if hasRole(sc, "parent") {
+		children, err := uc.platform.ListChildren(ctx, sc.UserID)
+		if err != nil {
+			return map[string]bool{}, true, nil
+		}
+		studentIDs = children
+	} else {
+		return nil, false, nil
+	}
+	out := map[string]bool{}
+	for _, sid := range studentIDs {
+		classes, err := uc.repo.StudentClassIDs(ctx, orgID, sid)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, cid := range classes {
+			out[cid] = true
+		}
+	}
+	return out, true, nil
+}
+
+func (uc *Usecase) notifyAssignmentCreated(ctx context.Context, a *Assignment) {
+	roster, err := uc.repo.ClassRosterStudents(ctx, a.OrgID, a.ClassID)
+	if err != nil {
+		return
+	}
+	userIDs := make([]string, 0, len(roster))
+	for _, row := range roster {
+		userIDs = append(userIDs, row.UserID)
+		userIDs = append(userIDs, integration.GuardianUserIDs(ctx, uc.platform, row.StudentID)...)
+	}
+	// shortcut: best-effort fan-out, no retry/outbox yet — messaging down
+	// must not fail assignment creation. Upgrade when delivery SLAs matter.
+	integration.NotifyUsers(ctx, uc.notifier, integration.Event{
+		Type: integration.EventAssignmentCreated, SchoolID: a.SchoolID,
+		Title: "Tugas baru", Body: a.Title, Link: "/assignments/" + a.ID,
+	}, userIDs)
+}
+
+func (uc *Usecase) notifyAssignmentGraded(ctx context.Context, sub *Submission) {
+	userIDs := integration.GuardianUserIDs(ctx, uc.platform, sub.StudentID)
+	if uc.platform != nil {
+		if st, err := uc.platform.GetStudent(ctx, sub.StudentID); err == nil && st != nil && st.UserID != "" {
+			userIDs = append([]string{st.UserID}, userIDs...)
+		}
+	}
+	integration.NotifyUsers(ctx, uc.notifier, integration.Event{
+		Type: integration.EventAssignmentGraded, SchoolID: sub.SchoolID,
+		Title: "Nilai tugas tersedia", Body: "Tugas Anda sudah dinilai guru.", Link: "/assignments/" + sub.AssignmentID,
+	}, userIDs)
 }
 
 // WithClock overrides the usecase clock for tests.
@@ -197,11 +289,19 @@ func (uc *Usecase) ListAssignments(ctx context.Context, in ListAssignmentsInput)
 	if err != nil {
 		return nil, err
 	}
+	visible, restricted, err := uc.visibleClassIDs(ctx, sc, orgID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*Assignment, 0, len(rows))
 	for _, a := range rows {
-		if sc.CanAccessSchool(a.SchoolID) {
-			out = append(out, a)
+		if !sc.CanAccessSchool(a.SchoolID) {
+			continue
 		}
+		if restricted && !visible[a.ClassID] {
+			continue
+		}
+		out = append(out, a)
 	}
 	return out, nil
 }
@@ -248,6 +348,9 @@ func (uc *Usecase) CreateAssignment(ctx context.Context, in CreateAssignmentInpu
 	if !sc.CanAccessSchool(class.SchoolID) {
 		return nil, apperr.NotFound("class not found/out of scope")
 	}
+	if err := uc.requireTeacherClass(ctx, sc, orgID, class.ID); err != nil {
+		return nil, err
+	}
 	schoolID := strings.TrimSpace(in.SchoolID)
 	if schoolID != "" {
 		if !validate.IsUUID(schoolID) {
@@ -279,6 +382,7 @@ func (uc *Usecase) CreateAssignment(ctx context.Context, in CreateAssignmentInpu
 	if err := uc.repo.CreateAssignment(ctx, assignment); err != nil {
 		return nil, mapRepoErr(err)
 	}
+	uc.notifyAssignmentCreated(ctx, assignment)
 	return assignment, nil
 }
 
@@ -372,6 +476,9 @@ func (uc *Usecase) ListAssignmentSubmissions(ctx context.Context, assignmentID s
 	}
 	if !sc.CanAccessSchool(assignment.SchoolID) {
 		return nil, apperr.NotFound("assignment not found/out of scope")
+	}
+	if err := uc.requireTeacherClass(ctx, sc, orgID, assignment.ClassID); err != nil {
+		return nil, err
 	}
 	var allowedIDs []string
 	if !staffish(sc) {
@@ -566,6 +673,16 @@ func (uc *Usecase) GradeSubmission(ctx context.Context, in GradeSubmissionInput)
 	if !sc.CanAccessSchool(sub.SchoolID) {
 		return nil, apperr.NotFound("submission not found/out of scope")
 	}
+	assignment, err := uc.repo.GetAssignment(ctx, orgID, sub.AssignmentID)
+	if err != nil {
+		if errors.Is(err, repoerr.ErrNotFound) {
+			return nil, apperr.NotFound("submission not found/out of scope")
+		}
+		return nil, err
+	}
+	if err := uc.requireTeacherClass(ctx, sc, orgID, assignment.ClassID); err != nil {
+		return nil, err
+	}
 	capScore := sub.AssignmentMaxScore
 	if capScore <= 0 {
 		capScore = 100
@@ -579,6 +696,7 @@ func (uc *Usecase) GradeSubmission(ctx context.Context, in GradeSubmissionInput)
 	if err != nil {
 		return nil, mapRepoErr(err)
 	}
+	uc.notifyAssignmentGraded(ctx, updated)
 	return updated, nil
 }
 
@@ -595,10 +713,17 @@ func (uc *Usecase) ListMaterials(ctx context.Context, classID string) ([]*Materi
 	if err != nil {
 		return nil, err
 	}
+	visible, restricted, err := uc.visibleClassIDs(ctx, sc, orgID)
+	if err != nil {
+		return nil, err
+	}
 	filtered := make([]*Material, 0, len(rows))
 	ids := make([]string, 0, len(rows))
 	for _, m := range rows {
 		if !sc.CanAccessSchool(m.SchoolID) {
+			continue
+		}
+		if restricted && !visible[m.ClassID] {
 			continue
 		}
 		filtered = append(filtered, m)
@@ -709,6 +834,9 @@ func (uc *Usecase) CreateMaterial(ctx context.Context, in CreateMaterialInput) (
 	if !sc.CanAccessSchool(class.SchoolID) {
 		return nil, apperr.NotFound("class not found/out of scope")
 	}
+	if err := uc.requireTeacherClass(ctx, sc, orgID, class.ID); err != nil {
+		return nil, err
+	}
 	if in.VideoID != "" {
 		video, err := uc.repo.GetVideo(ctx, orgID, in.VideoID)
 		if err != nil {
@@ -751,12 +879,22 @@ func (uc *Usecase) CreateMaterial(ctx context.Context, in CreateMaterialInput) (
 
 // DeleteMaterial deletes a material, its attachments, and storage objects.
 func (uc *Usecase) DeleteMaterial(ctx context.Context, materialID string) (bool, error) {
-	_, orgID, err := caller(ctx, rbac.AssessmentWrite)
+	sc, orgID, err := caller(ctx, rbac.AssessmentWrite)
 	if err != nil {
 		return false, err
 	}
 	if !validate.IsUUID(materialID) {
 		return false, apperr.BadRequest("material_id tidak valid")
+	}
+	material, err := uc.repo.GetMaterial(ctx, orgID, materialID)
+	if err != nil {
+		return false, mapRepoErr(err)
+	}
+	if !sc.CanAccessSchool(material.SchoolID) {
+		return false, apperr.NotFound("material not found/out of scope")
+	}
+	if err := uc.requireTeacherClass(ctx, sc, orgID, material.ClassID); err != nil {
+		return false, err
 	}
 	keys, err := uc.repo.DeleteMaterial(ctx, orgID, materialID)
 	if err != nil {
@@ -829,9 +967,16 @@ func (uc *Usecase) ListLearningVideos(ctx context.Context, in ListVideosInput) (
 	if err != nil {
 		return nil, err
 	}
+	visible, restricted, err := uc.visibleClassIDs(ctx, sc, orgID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*LearningVideoView, 0, len(rows))
 	for _, v := range rows {
 		if !sc.CanAccessSchool(v.SchoolID) {
+			continue
+		}
+		if restricted && !visible[v.ClassID] {
 			continue
 		}
 		out = append(out, uc.SerializeVideo(v))
@@ -858,6 +1003,13 @@ func (uc *Usecase) GetLearningVideo(ctx context.Context, id string) (*LearningVi
 	if !sc.CanAccessSchool(video.SchoolID) {
 		return nil, apperr.NotFound("Video tidak ditemukan")
 	}
+	visible, restricted, err := uc.visibleClassIDs(ctx, sc, orgID)
+	if err != nil {
+		return nil, err
+	}
+	if restricted && !visible[video.ClassID] {
+		return nil, apperr.NotFound("Video tidak ditemukan")
+	}
 	return uc.SerializeVideo(video), nil
 }
 
@@ -879,6 +1031,9 @@ func (uc *Usecase) UpdateLearningVideo(ctx context.Context, in UpdateVideoInput)
 	}
 	if !sc.CanAccessSchool(video.SchoolID) {
 		return nil, apperr.NotFound("Video tidak ditemukan")
+	}
+	if err := uc.requireTeacherClass(ctx, sc, orgID, video.ClassID); err != nil {
+		return nil, err
 	}
 	title := video.Title
 	if in.Title != nil {
@@ -918,6 +1073,9 @@ func (uc *Usecase) DeleteLearningVideo(ctx context.Context, id string) (bool, er
 	}
 	if !sc.CanAccessSchool(video.SchoolID) {
 		return false, nil
+	}
+	if err := uc.requireTeacherClass(ctx, sc, orgID, video.ClassID); err != nil {
+		return false, err
 	}
 	deleted, err := uc.repo.DeleteVideo(ctx, orgID, id)
 	if err != nil {

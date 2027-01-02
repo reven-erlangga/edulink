@@ -66,16 +66,19 @@ type AuthConfig struct {
 
 // IntegrationConfig controls platform, storage, and URL integration.
 type IntegrationConfig struct {
-	PlatformBaseURL   string   `yaml:"platform_base_url"`
-	PlatformTimeout   Duration `yaml:"platform_timeout"`
-	DefaultSchoolID   string   `yaml:"default_school_id"`
-	DefaultSchoolName string   `yaml:"default_school_name"`
-	Timezone          string   `yaml:"timezone"`
-	Subdomain         string   `yaml:"subdomain"`
-	PublicBaseURL     string   `yaml:"public_base_url"`
-	FrontendURL       string   `yaml:"frontend_url"`
-	StorageDriver     string   `yaml:"storage_driver"` // memory | fs
-	StorageDir        string   `yaml:"storage_dir"`
+	PlatformBaseURL         string   `yaml:"platform_base_url"`
+	PlatformTimeout         Duration `yaml:"platform_timeout"`
+	DefaultSchoolID         string   `yaml:"default_school_id"`
+	DefaultSchoolName       string   `yaml:"default_school_name"`
+	Timezone                string   `yaml:"timezone"`
+	Subdomain               string   `yaml:"subdomain"`
+	PublicBaseURL           string   `yaml:"public_base_url"`
+	FrontendURL             string   `yaml:"frontend_url"`
+	StorageDriver           string   `yaml:"storage_driver"` // memory | fs
+	StorageDir              string   `yaml:"storage_dir"`
+	MessagingBaseURL        string   `yaml:"messaging_base_url"`
+	MessagingTimeout        Duration `yaml:"messaging_timeout"`
+	MessagingInternalSecret string   `yaml:"messaging_internal_secret"`
 }
 
 // AcademicConfig carries all business thresholds and defaults; usecases must
@@ -165,6 +168,7 @@ func Default() *Config {
 			PublicBaseURL:     "http://localhost:8105",
 			FrontendURL:       "http://localhost:4321",
 			StorageDriver:     "memory",
+			MessagingTimeout:  Duration{3 * time.Second},
 		},
 		Academic: AcademicConfig{
 			ClassCapacityMin:                  1,
@@ -285,6 +289,17 @@ func applyEnv(cfg *Config) {
 	}
 	if v := os.Getenv("ACADEMIC_STORAGE_DIR"); v != "" {
 		cfg.Integration.StorageDir = v
+	}
+	if v := os.Getenv("ACADEMIC_MESSAGING_URL"); v != "" {
+		cfg.Integration.MessagingBaseURL = v
+	}
+	if v := os.Getenv("ACADEMIC_MESSAGING_TIMEOUT"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Integration.MessagingTimeout = Duration{d}
+		}
+	}
+	if v := os.Getenv("ACADEMIC_MESSAGING_INTERNAL_SECRET"); v != "" {
+		cfg.Integration.MessagingInternalSecret = v
 	}
 	if v := os.Getenv("ACADEMIC_DEFAULT_PASSING_GRADE"); v != "" {
 		if f, err := strconv.ParseFloat(v, 64); err == nil {

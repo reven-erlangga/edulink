@@ -41,12 +41,120 @@ type Usecase struct {
 	settings Settings
 	platform integration.PlatformClient
 	storage  integration.Storage
+	notifier integration.Notifier
 	now      func() time.Time
 }
 
 // NewUsecase builds the attendance usecase.
 func NewUsecase(repo Repository, cfg conf.AcademicConfig, settings Settings, platform integration.PlatformClient, storage integration.Storage) *Usecase {
-	return &Usecase{repo: repo, cfg: cfg, settings: settings, platform: platform, storage: storage, now: time.Now}
+	return &Usecase{repo: repo, cfg: cfg, settings: settings, platform: platform, storage: storage, notifier: integration.NoopNotifier, now: time.Now}
+}
+
+// WithNotifier sets the messaging event sink (nil keeps the noop sink).
+func (uc *Usecase) WithNotifier(notifier integration.Notifier) *Usecase {
+	if notifier != nil {
+		uc.notifier = notifier
+	}
+	return uc
+}
+
+// notifyLateOrAbsent best-effort notifies the student and linked guardian
+// users on a new terlambat/alpa record.
+func (uc *Usecase) notifyLateOrAbsent(ctx context.Context, session *Session, studentID, status string) {
+	if session == nil || (status != "terlambat" && status != "alpa") {
+		return
+	}
+	userIDs := integration.GuardianUserIDs(ctx, uc.platform, studentID)
+	if roster, err := uc.repo.FindRosterStudent(ctx, session.OrgID, session.ClassID, studentID); err == nil && roster != nil {
+		userIDs = append([]string{roster.UserID}, userIDs...)
+	}
+	eventType, title := integration.EventAttendanceLate, "Terlambat hadir"
+	if status == "alpa" {
+		eventType, title = integration.EventAttendanceAbsent, "Tidak hadir (alpa)"
+	}
+	integration.NotifyUsers(ctx, uc.notifier, integration.Event{
+		Type: eventType, SchoolID: session.SchoolID,
+		Title: title, Body: "Presensi " + status + " pada " + session.SessionDate,
+		Link: "/attendance/detail/" + session.ID,
+	}, userIDs)
+}
+
+// classVisibleTo reports whether a student/parent caller belongs to the class
+// (self / linked child on the roster read-model). Other roles return true and
+// rely on their existing permission + school checks.
+func (uc *Usecase) classVisibleTo(ctx context.Context, sc scope.Scope, orgID, classID string) (bool, error) {
+	var studentIDs []string
+	if hasRole(sc, "student") {
+		if uc.platform == nil {
+			return false, nil
+		}
+		st, err := uc.platform.GetStudentByUser(ctx, sc.UserID)
+		if err != nil || st == nil || st.ID == "" {
+			return false, nil
+		}
+		studentIDs = []string{st.ID}
+	} else if hasRole(sc, "parent") {
+		if uc.platform == nil {
+			return false, nil
+		}
+		children, err := uc.platform.ListChildren(ctx, sc.UserID)
+		if err != nil {
+			return false, nil
+		}
+		studentIDs = children
+	} else {
+		return true, nil
+	}
+	for _, sid := range studentIDs {
+		if _, err := uc.repo.FindRosterStudent(ctx, orgID, classID, sid); err == nil {
+			return true, nil
+		} else if !errors.Is(err, repoerr.ErrNotFound) {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// teacherClassSet returns the caller's assigned class ids for teacher list
+// narrowing, or nil when the caller keeps school-wide visibility.
+func (uc *Usecase) teacherClassSet(ctx context.Context, sc scope.Scope, orgID string) (map[string]bool, error) {
+	if rbac.HasOrgLevelRole(sc.Roles) || hasRole(sc, "principal") || !hasRole(sc, "teacher") {
+		return nil, nil
+	}
+	ids, err := uc.repo.TeacherClassIDs(ctx, orgID, sc.UserID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}
+
+// checkClassReadScope narrows single-class reads: teachers only for classes
+// they teach/lead, student/parent only for roster classes. Other roles keep
+// their permission + school checks.
+func (uc *Usecase) checkClassReadScope(ctx context.Context, sc scope.Scope, orgID, classID string) error {
+	if hasRole(sc, "teacher") && !rbac.HasOrgLevelRole(sc.Roles) && !hasRole(sc, "principal") {
+		set, err := uc.teacherClassSet(ctx, sc, orgID)
+		if err != nil {
+			return err
+		}
+		if set != nil && !set[classID] {
+			return apperr.PermissionDenied("Bukan guru kelas ini")
+		}
+	}
+	if hasRole(sc, "student") || hasRole(sc, "parent") {
+		visible, err := uc.classVisibleTo(ctx, sc, orgID, classID)
+		if err != nil {
+			return err
+		}
+		if !visible {
+			return apperr.NotFound("kelas tidak ditemukan / di luar scope")
+		}
+	}
+	return nil
 }
 
 // WithClock overrides the clock (tests).
@@ -507,13 +615,15 @@ func (uc *Usecase) ReplaceRoster(ctx context.Context, classID string, inputs []R
 
 // GetRoster returns the class roster.
 func (uc *Usecase) GetRoster(ctx context.Context, classID string) ([]*RosterStudent, error) {
-	_, orgID, err := caller(ctx, rbac.AttendanceRead)
+	sc, orgID, err := caller(ctx, rbac.AttendanceRead)
 	if err != nil {
 		return nil, err
 	}
-	sc, _ := scope.FromContext(ctx)
 	class, err := uc.loadClass(ctx, sc, orgID, classID)
 	if err != nil {
+		return nil, err
+	}
+	if err := uc.checkClassReadScope(ctx, sc, orgID, class.ID); err != nil {
 		return nil, err
 	}
 	return uc.repo.ListRoster(ctx, orgID, class.ID)
@@ -542,6 +652,9 @@ func (uc *Usecase) SetClassGeofence(ctx context.Context, classID, roomName strin
 	if err != nil {
 		return nil, err
 	}
+	if err := uc.checkClassReadScope(ctx, sc, orgID, class.ID); err != nil {
+		return nil, err
+	}
 	if err := validateGeofenceInput(lat, lng, radius); err != nil {
 		return nil, err
 	}
@@ -562,7 +675,11 @@ func (uc *Usecase) ListSessions(ctx context.Context, classID string) ([]*Session
 		return nil, err
 	}
 	if strings.TrimSpace(classID) != "" {
-		if _, err := uc.loadClass(ctx, sc, orgID, classID); err != nil {
+		class, err := uc.loadClass(ctx, sc, orgID, classID)
+		if err != nil {
+			return nil, err
+		}
+		if err := uc.checkClassReadScope(ctx, sc, orgID, class.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -570,11 +687,32 @@ func (uc *Usecase) ListSessions(ctx context.Context, classID string) ([]*Session
 	if err != nil {
 		return nil, err
 	}
+	teacherSet, err := uc.teacherClassSet(ctx, sc, orgID)
+	if err != nil {
+		return nil, err
+	}
+	visibleCache := map[string]bool{}
 	now := uc.now().UTC()
 	out := make([]*Session, 0, len(rows))
 	for _, row := range rows {
 		if !sc.CanAccessSchool(row.SchoolID) {
 			continue
+		}
+		if teacherSet != nil && !teacherSet[row.ClassID] {
+			continue
+		}
+		if hasRole(sc, "student") || hasRole(sc, "parent") {
+			visible, ok := visibleCache[row.ClassID]
+			if !ok {
+				visible, err = uc.classVisibleTo(ctx, sc, orgID, row.ClassID)
+				if err != nil {
+					return nil, err
+				}
+				visibleCache[row.ClassID] = visible
+			}
+			if !visible {
+				continue
+			}
 		}
 		uc.hydrateSession(row, now)
 		out = append(out, row)
@@ -588,7 +726,14 @@ func (uc *Usecase) GetSession(ctx context.Context, sessionID string) (*Session, 
 	if err != nil {
 		return nil, err
 	}
-	return uc.loadSessionScoped(ctx, sc, orgID, sessionID)
+	session, err := uc.loadSessionScoped(ctx, sc, orgID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := uc.checkClassReadScope(ctx, sc, orgID, session.ClassID); err != nil {
+		return nil, err
+	}
+	return session, nil
 }
 
 // CreateSession get-or-creates a session, binding timetable slot bounds.
@@ -1030,6 +1175,9 @@ func (uc *Usecase) SubmitAttendance(ctx context.Context, sessionID string, items
 		if err := uc.repo.UpsertRecord(ctx, rec); err != nil {
 			return mapRepoErr(err, "record tidak ditemukan")
 		}
+		if before == nil || before.Status != it.Status {
+			uc.notifyLateOrAbsent(ctx, session, it.StudentID, it.Status)
+		}
 		beforeState := map[string]any(nil)
 		if before != nil {
 			beforeState = map[string]any{
@@ -1124,6 +1272,9 @@ func (uc *Usecase) RecordAttendance(ctx context.Context, sessionID, studentID, s
 	if err := uc.repo.UpsertRecord(ctx, rec); err != nil {
 		return mapRepoErr(err, "record tidak ditemukan")
 	}
+	if before == nil || before.Status != status {
+		uc.notifyLateOrAbsent(ctx, session, studentID, status)
+	}
 	afterState := map[string]any{"status": status, "note": strings.TrimSpace(note), "arrivedAt": formatTimePtr(arrival)}
 	changes := map[string]any{"after": afterState}
 	action := "created"
@@ -1143,6 +1294,152 @@ func (uc *Usecase) RecordAttendance(ctx context.Context, sessionID, studentID, s
 		}
 	}
 	return nil
+}
+
+// SubmitExcuse files an izin/sakit request for one session. A pending request
+// from the same student/session is updated in place instead of duplicated.
+func (uc *Usecase) SubmitExcuse(ctx context.Context, sessionID, studentID, status, note string) (*Excuse, error) {
+	sc, orgID, err := caller(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	if status != "izin" && status != "sakit" {
+		return nil, apperr.BadRequest("status excuse harus izin atau sakit")
+	}
+	note, ok := validate.OptionalText(note, 500)
+	if !ok || note == "" {
+		return nil, apperr.BadRequest("keterangan excuse wajib diisi (maks 500 karakter)")
+	}
+	studentID = strings.TrimSpace(studentID)
+	if hasRole(sc, "student") {
+		st, _, err := uc.requirePlatformStudentByUser(ctx, sc.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if studentID != "" && studentID != st.ID {
+			return nil, apperr.NotFound("siswa tidak ditemukan/out-of-scope")
+		}
+		studentID = st.ID
+	} else if hasRole(sc, "parent") {
+		if studentID == "" || !validate.IsUUID(studentID) {
+			return nil, apperr.BadRequest("student_id wajib diisi")
+		}
+		if err := uc.allowStudentAccess(ctx, sc, studentID); err != nil {
+			return nil, err
+		}
+	} else {
+		return nil, apperr.PermissionDenied("hanya siswa/orang tua yang dapat mengajukan excuse")
+	}
+	session, err := uc.loadSessionScoped(ctx, sc, orgID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := uc.repo.FindRosterStudent(ctx, orgID, session.ClassID, studentID); err != nil {
+		if errors.Is(err, repoerr.ErrNotFound) {
+			return nil, apperr.PermissionDenied("tidak terdaftar di kelas ini")
+		}
+		return nil, err
+	}
+	now := uc.now().UTC()
+	existing, err := uc.repo.FindPendingExcuse(ctx, orgID, session.ID, studentID)
+	if err != nil && !errors.Is(err, repoerr.ErrNotFound) {
+		return nil, err
+	}
+	var excuse *Excuse
+	if existing != nil {
+		existing.Status, existing.Note, existing.SubmittedBy, existing.UpdatedAt = status, note, sc.UserID, now
+		if err := uc.repo.UpdateExcuse(ctx, existing); err != nil {
+			return nil, err
+		}
+		excuse = existing
+	} else {
+		excuse = &Excuse{
+			ID: uuidNew(), OrgID: orgID, SchoolID: session.SchoolID, SessionID: session.ID,
+			ClassID: session.ClassID, StudentID: studentID, Status: status, Note: note,
+			State: "pending", SubmittedBy: sc.UserID, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := uc.repo.CreateExcuse(ctx, excuse); err != nil {
+			return nil, err
+		}
+	}
+	uc.notifyExcuseSubmitted(ctx, excuse)
+	return excuse, nil
+}
+
+func (uc *Usecase) notifyExcuseSubmitted(ctx context.Context, excuse *Excuse) {
+	teacherIDs, err := uc.repo.ClassTeacherUserIDs(ctx, excuse.OrgID, excuse.ClassID)
+	if err != nil {
+		return
+	}
+	for _, uid := range teacherIDs {
+		// shortcut: best-effort fan-out, no retry/outbox yet (see README).
+		_ = uc.notifier.Notify(ctx, integration.Event{
+			Type: integration.EventAttendanceExcuseSubmit, UserID: uid, SchoolID: excuse.SchoolID,
+			Title: "Pengajuan izin/sakit siswa", Body: excuse.Note,
+			Link: "/attendance?classId=" + excuse.ClassID,
+		})
+	}
+}
+
+// ListExcuses lists excuses for a class (teacher/admin view).
+func (uc *Usecase) ListExcuses(ctx context.Context, classID, state string) ([]*Excuse, error) {
+	sc, orgID, err := caller(ctx, rbac.AttendanceRead)
+	if err != nil {
+		return nil, err
+	}
+	if hasRole(sc, "student") || hasRole(sc, "parent") {
+		return nil, apperr.PermissionDenied("daftar excuse hanya untuk guru/admin")
+	}
+	class, err := uc.loadClass(ctx, sc, orgID, classID)
+	if err != nil {
+		return nil, err
+	}
+	if err := uc.checkClassReadScope(ctx, sc, orgID, class.ID); err != nil {
+		return nil, err
+	}
+	return uc.repo.ListExcuses(ctx, orgID, class.ID, strings.ToLower(strings.TrimSpace(state)))
+}
+
+// DecideExcuse approves/rejects a pending excuse. Approval upserts the
+// attendance record with the requested izin/sakit status.
+func (uc *Usecase) DecideExcuse(ctx context.Context, excuseID, decision string) (*Excuse, error) {
+	sc, orgID, err := caller(ctx, rbac.AttendanceWrite)
+	if err != nil {
+		return nil, err
+	}
+	if decision != "approved" && decision != "rejected" {
+		return nil, apperr.BadRequest("decision harus approved atau rejected")
+	}
+	if !validate.IsUUID(excuseID) {
+		return nil, apperr.BadRequest("excuse_id tidak valid")
+	}
+	excuse, err := uc.repo.GetExcuse(ctx, orgID, excuseID)
+	if err != nil {
+		if errors.Is(err, repoerr.ErrNotFound) {
+			return nil, apperr.NotFound("excuse tidak ditemukan")
+		}
+		return nil, err
+	}
+	if !sc.CanAccessSchool(excuse.SchoolID) {
+		return nil, apperr.NotFound("excuse tidak ditemukan")
+	}
+	if err := uc.checkClassReadScope(ctx, sc, orgID, excuse.ClassID); err != nil {
+		return nil, err
+	}
+	if excuse.State != "pending" {
+		return nil, apperr.Conflict("excuse sudah diputuskan")
+	}
+	if decision == "approved" {
+		if err := uc.RecordAttendance(ctx, excuse.SessionID, excuse.StudentID, excuse.Status, excuse.Note, "", "pengajuan izin/sakit disetujui"); err != nil {
+			return nil, err
+		}
+	}
+	now := uc.now().UTC()
+	excuse.State, excuse.DecidedBy, excuse.DecidedAt, excuse.UpdatedAt = decision, sc.UserID, &now, now
+	if err := uc.repo.UpdateExcuse(ctx, excuse); err != nil {
+		return nil, err
+	}
+	return excuse, nil
 }
 
 // GetLive returns live check-in + record state for the teacher monitor.
@@ -1211,7 +1508,11 @@ func (uc *Usecase) GetRecap(ctx context.Context, classID string, year, month int
 		return nil, err
 	}
 	if strings.TrimSpace(classID) != "" {
-		if _, err := uc.loadClass(ctx, sc, orgID, classID); err != nil {
+		class, err := uc.loadClass(ctx, sc, orgID, classID)
+		if err != nil {
+			return nil, err
+		}
+		if err := uc.checkClassReadScope(ctx, sc, orgID, class.ID); err != nil {
 			return nil, err
 		}
 	} else {
@@ -1235,6 +1536,36 @@ func (uc *Usecase) GetRecap(ctx context.Context, classID string, year, month int
 	if err != nil {
 		return nil, err
 	}
+	teacherSet, err := uc.teacherClassSet(ctx, sc, orgID)
+	if err != nil {
+		return nil, err
+	}
+	var allowedStudents map[string]bool
+	if hasRole(sc, "student") || hasRole(sc, "parent") {
+		allowedStudents = map[string]bool{}
+		if hasRole(sc, "student") && uc.platform != nil {
+			if st, err := uc.platform.GetStudentByUser(ctx, sc.UserID); err == nil && st != nil {
+				allowedStudents[st.ID] = true
+			}
+		} else if uc.platform != nil {
+			if children, err := uc.platform.ListChildren(ctx, sc.UserID); err == nil {
+				for _, cid := range children {
+					allowedStudents[cid] = true
+				}
+			}
+		}
+	}
+	filtered := make([]*RecapRow, 0, len(rows))
+	for _, row := range rows {
+		if teacherSet != nil && !teacherSet[row.ClassID] {
+			continue
+		}
+		if allowedStudents != nil && !allowedStudents[row.StudentID] {
+			continue
+		}
+		filtered = append(filtered, row)
+	}
+	rows = filtered
 	if rows == nil {
 		rows = []*RecapRow{}
 	}
@@ -1497,6 +1828,9 @@ func (uc *Usecase) SyncAttendance(ctx context.Context, schoolID, sessionID, idem
 		}
 		if err := uc.repo.UpsertRecord(ctx, rec); err != nil {
 			return nil, mapRepoErr(err, "record tidak ditemukan")
+		}
+		if before == nil || before.Status != item.Status {
+			uc.notifyLateOrAbsent(ctx, session, item.StudentID, item.Status)
 		}
 	}
 	conflictsRaw, _ := json.Marshal(conflicts)
@@ -1875,6 +2209,7 @@ func (uc *Usecase) Checkin(ctx context.Context, sessionID, method, token string,
 	if err := uc.repo.UpsertRecord(ctx, rec); err != nil {
 		return nil, err
 	}
+	uc.notifyLateOrAbsent(ctx, session, student.ID, status)
 	msg := "Hadir — tercatat"
 	if status == "terlambat" {
 		msg = "Terlambat — tercatat"

@@ -58,6 +58,38 @@ func (r *PostgresRepository) StudentClassIDs(ctx context.Context, orgID, student
 	return out, rows.Err()
 }
 
+func (r *PostgresRepository) ClassTeacherAssigned(ctx context.Context, orgID, classID, userID string) (bool, error) {
+	var exists bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM cls c WHERE c.id=$2::uuid AND c.org_id=$1::uuid AND (
+			c.homeroom_teacher_id=$3::uuid
+			OR EXISTS (SELECT 1 FROM teach t WHERE t.org_id=$1::uuid AND t.class_id=c.id AND t.teacher_id=$3::uuid)
+			OR EXISTS (SELECT 1 FROM slot s WHERE s.org_id=$1::uuid AND s.class_id=c.id AND s.teacher_id=$3::uuid)
+		))`, orgID, classID, userID).Scan(&exists)
+	if err != nil {
+		return false, pgxerr.Map(err)
+	}
+	return exists, nil
+}
+
+func (r *PostgresRepository) ClassRosterStudents(ctx context.Context, orgID, classID string) ([]*biz.RosterStudentRef, error) {
+	rows, err := r.pool.Query(ctx, `SELECT student_id::text, COALESCE(user_id::text,'') FROM roll
+		WHERE org_id=$1::uuid AND class_id=$2::uuid ORDER BY student_id`, orgID, classID)
+	if err != nil {
+		return nil, pgxerr.Map(err)
+	}
+	defer rows.Close()
+	out := make([]*biz.RosterStudentRef, 0)
+	for rows.Next() {
+		ref := &biz.RosterStudentRef{}
+		if err := rows.Scan(&ref.StudentID, &ref.UserID); err != nil {
+			return nil, err
+		}
+		out = append(out, ref)
+	}
+	return out, rows.Err()
+}
+
 const taskCols = `id::text, org_id::text, school_id::text, class_id::text, COALESCE(subject_id::text,''),
 	COALESCE(teacher_id::text,''), title, description,
 	COALESCE(to_char(due_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),''),

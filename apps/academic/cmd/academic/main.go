@@ -73,6 +73,7 @@ func main() {
 	}
 	platform := integration.NewHTTPPlatformClient(cfg.Integration.PlatformBaseURL, cfg.Integration.PlatformTimeout.Duration)
 	thresholds := integration.NewResolver(cfg.Academic, platform)
+	notifier := integration.NewHTTPNotifier(cfg.Integration.MessagingBaseURL, cfg.Integration.MessagingTimeout.Duration, cfg.Integration.MessagingInternalSecret)
 
 	var (
 		academicsRepo   academicsbiz.Repository
@@ -123,7 +124,7 @@ func main() {
 		PublicBaseURL: cfg.Integration.PublicBaseURL,
 		FrontendURL:   cfg.Integration.FrontendURL,
 		Subdomain:     cfg.Integration.Subdomain,
-	}, platform, thresholds, storage)
+	}, platform, thresholds, storage).WithNotifier(notifier)
 
 	academicsSvc := academicsservice.New(academicsUC, logger)
 	assessmentsSvc := assessmentsservice.New(assessmentsUC, logger)
@@ -131,7 +132,7 @@ func main() {
 	attendanceUC := attendancebiz.NewUsecase(attendanceRepo, cfg.Academic, attendancebiz.Settings{
 		PublicBaseURL: cfg.Integration.PublicBaseURL,
 		Timezone:      cfg.Integration.Timezone,
-	}, platform, storage)
+	}, platform, storage).WithNotifier(notifier)
 	attendanceSvc := attendanceservice.New(attendanceUC, logger)
 
 	registerHTTP := func(r *khttp.Router) {

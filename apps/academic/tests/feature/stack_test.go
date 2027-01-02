@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -51,6 +52,30 @@ type stack struct {
 	store     *memdb.Store
 	storage   integration.Storage
 	platform  *testutil.FakePlatform
+	notifier  *recordingNotifier
+}
+
+type recordingNotifier struct {
+	mu     sync.Mutex
+	events []integration.Event
+}
+
+func (r *recordingNotifier) Notify(_ context.Context, event integration.Event) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, event)
+	return nil
+}
+
+func (r *recordingNotifier) has(eventType, userID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range r.events {
+		if e.Type == eventType && e.UserID == userID {
+			return true
+		}
+	}
+	return false
 }
 
 func newStack(t *testing.T) *stack {
@@ -85,15 +110,16 @@ func newStack(t *testing.T) *stack {
 		DefaultSchoolName: cfg.Integration.DefaultSchoolName,
 		PublicBaseURL:     cfg.Integration.PublicBaseURL,
 	}, platform, thresholds, storage)
+	notifier := &recordingNotifier{}
 	asgUC := assignmentsbiz.NewUsecase(asgRepo, cfg.Academic, assignmentsbiz.Settings{
 		PublicBaseURL: cfg.Integration.PublicBaseURL,
 		FrontendURL:   cfg.Integration.FrontendURL,
 		Subdomain:     cfg.Integration.Subdomain,
-	}, platform, thresholds, storage)
+	}, platform, thresholds, storage).WithNotifier(notifier)
 	attUC := attendancebiz.NewUsecase(attRepo, cfg.Academic, attendancebiz.Settings{
 		PublicBaseURL: cfg.Integration.PublicBaseURL,
 		Timezone:      cfg.Integration.Timezone,
-	}, platform, storage)
+	}, platform, storage).WithNotifier(notifier)
 
 	logger := log.NewStdLogger(io.Discard)
 	acadSvc := academicsservice.New(acadUC, logger)
@@ -162,6 +188,7 @@ func newStack(t *testing.T) *stack {
 		store:     store,
 		storage:   storage,
 		platform:  platform,
+		notifier:  notifier,
 	}
 
 	t.Cleanup(func() {

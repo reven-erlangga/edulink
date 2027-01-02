@@ -60,6 +60,9 @@ func (s *Service) RegisterHTTP(r *khttp.Router) {
 	r.DELETE("/attendance/attachments/{attachment_id}", s.httpDeleteAttachment)
 	r.GET("/attendance/students/{student_id}", s.httpStudentAttendance)
 	r.GET("/attendance/students/{student_id}/sessions/{session_id}", s.httpStudentAttendanceDetail)
+	r.POST("/attendance/sessions/{session_id}/excuse", s.httpSubmitExcuse)
+	r.GET("/attendance/classes/{class_id}/excuses", s.httpListExcuses)
+	r.POST("/attendance/excuses/{excuse_id}/decide", s.httpDecideExcuse)
 }
 
 func decodeJSON(r *http.Request, out any) error {
@@ -449,6 +452,48 @@ func (s *Service) httpStudentAttendance(ctx khttp.Context) error {
 		return s.fail(ctx, err)
 	}
 	return writeJSON(ctx, http.StatusOK, itemsResponse[*biz.StudentAttendanceSession]{Items: rows})
+}
+
+type excuseRequest struct {
+	StudentID string `json:"student_id"`
+	Status    string `json:"status"`
+	Note      string `json:"note"`
+}
+
+func (s *Service) httpSubmitExcuse(ctx khttp.Context) error {
+	var req excuseRequest
+	if err := decodeJSON(ctx.Request(), &req); err != nil {
+		return s.fail(ctx, err)
+	}
+	out, err := s.uc.SubmitExcuse(ctx.Request().Context(), ctx.Vars().Get("session_id"), req.StudentID, req.Status, req.Note)
+	if err != nil {
+		return s.fail(ctx, err)
+	}
+	return writeJSON(ctx, http.StatusCreated, out)
+}
+
+func (s *Service) httpListExcuses(ctx khttp.Context) error {
+	rows, err := s.uc.ListExcuses(ctx.Request().Context(), ctx.Vars().Get("class_id"), ctx.Query().Get("state"))
+	if err != nil {
+		return s.fail(ctx, err)
+	}
+	return writeJSON(ctx, http.StatusOK, itemsResponse[*biz.Excuse]{Items: rows})
+}
+
+type decideExcuseRequest struct {
+	Decision string `json:"decision"`
+}
+
+func (s *Service) httpDecideExcuse(ctx khttp.Context) error {
+	var req decideExcuseRequest
+	if err := decodeJSON(ctx.Request(), &req); err != nil {
+		return s.fail(ctx, err)
+	}
+	out, err := s.uc.DecideExcuse(ctx.Request().Context(), ctx.Vars().Get("excuse_id"), req.Decision)
+	if err != nil {
+		return s.fail(ctx, err)
+	}
+	return writeJSON(ctx, http.StatusOK, out)
 }
 
 func (s *Service) httpStudentAttendanceDetail(ctx khttp.Context) error {

@@ -132,6 +132,24 @@ type RosterStudent struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// Excuse is a student/parent absence request (izin/sakit) awaiting teacher decision.
+type Excuse struct {
+	ID          string     `json:"id"`
+	OrgID       string     `json:"org_id"`
+	SchoolID    string     `json:"school_id"`
+	SessionID   string     `json:"session_id"`
+	ClassID     string     `json:"class_id"`
+	StudentID   string     `json:"student_id"`
+	Status      string     `json:"status"`
+	Note        string     `json:"note"`
+	State       string     `json:"state"`
+	SubmittedBy string     `json:"submitted_by,omitempty"`
+	DecidedBy   string     `json:"decided_by,omitempty"`
+	DecidedAt   *time.Time `json:"decided_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
 // ClassGeo is the attendance class geofence override stored on cls.
 type ClassGeo struct {
 	ClassID   string   `json:"class_id"`
@@ -248,6 +266,8 @@ type Live struct {
 
 // RecapRow is a monthly attendance recap row per student.
 type RecapRow struct {
+	StudentID string `json:"-"`
+	ClassID   string `json:"-"`
 	NIS       string `json:"nis"`
 	Name      string `json:"name"`
 	Hadir     int    `json:"hadir"`

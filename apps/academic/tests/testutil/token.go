@@ -165,4 +165,17 @@ func (f *FakePlatform) ListChildren(_ context.Context, parentUserID string) ([]s
 	return append([]string(nil), f.Children[parentUserID]...), nil
 }
 
+// ListGuardianUserIDs reverses the Children links (parent user -> students).
+func (f *FakePlatform) ListGuardianUserIDs(_ context.Context, studentID string) ([]string, error) {
+	out := []string{}
+	for parentID, children := range f.Children {
+		for _, child := range children {
+			if child == studentID {
+				out = append(out, parentID)
+			}
+		}
+	}
+	return out, nil
+}
+
 var _ integration.PlatformClient = (*FakePlatform)(nil)

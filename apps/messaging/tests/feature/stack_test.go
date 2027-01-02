@@ -37,6 +37,7 @@ func newStack(t *testing.T) *stack {
 	cfg := conf.Default()
 	cfg.Auth.JWTSecret = testutil.Secret
 	cfg.Auth.JWTIssuer = "edulink"
+	cfg.Auth.InternalSecret = "test-internal-secret"
 	notifRepo := notificationsdata.NewMemoryRepository()
 	annRepo := announcementsdata.NewMemoryRepository()
 	notifUC := notificationsbiz.NewUsecase(notifRepo, notificationsbiz.Policy{MaxTitleLen: 200, MaxBodyLen: 5000, FetchLimit: 50})
@@ -102,6 +103,40 @@ func (s *stack) do(method, path, token string, body any) (int, map[string]any) {
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		s.t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	out := map[string]any{}
+	_ = json.Unmarshal(raw, &out)
+	return resp.StatusCode, out
+}
+
+func (s *stack) doWithHeaders(method, path, token string, body any, headers map[string]string) (int, map[string]any) {
+	s.t.Helper()
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, s.base+path, reader)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {

@@ -35,6 +35,20 @@ func TestHTTPPlatformClient(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"student": map[string]any{
 				"id": testutil.StudentID, "user_id": testutil.StudentUserID,
 			}})
+		case "/api/v1/my-children":
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
+				{"student_id": testutil.StudentID, "nis": "12345"},
+				{"student_id": "", "nis": "skip"},
+			}})
+		case "/api/v1/students/" + testutil.StudentID + "/guardians":
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
+				{"guardian_id": "55555555-5555-4555-8555-555555555551", "student_id": testutil.StudentID},
+				{"guardian_id": "55555555-5555-4555-8555-555555555552", "student_id": testutil.StudentID},
+			}})
+		case "/api/v1/parents/55555555-5555-4555-8555-555555555551":
+			_ = json.NewEncoder(w).Encode(map[string]any{"parent": map[string]any{"userId": testutil.ParentID}})
+		case "/api/v1/parents/55555555-5555-4555-8555-555555555552":
+			http.NotFound(w, r)
 		case "/api/v1/settings/assessment.default_passing_grade":
 			_ = json.NewEncoder(w).Encode(map[string]any{"setting": map[string]any{"value": 78}})
 		default:
@@ -70,8 +84,68 @@ func TestHTTPPlatformClient(t *testing.T) {
 	if _, err := client.GetStudent(ctx, "missing"); err != integration.ErrNotFound {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
-	if _, err := client.ListChildren(ctx, testutil.ParentID); err != integration.ErrUnavailable {
-		t.Fatalf("expected ErrUnavailable, got %v", err)
+	children, err := client.ListChildren(ctx, testutil.ParentID)
+	if err != nil || len(children) != 1 || children[0] != testutil.StudentID {
+		t.Fatalf("children=%v err=%v", children, err)
+	}
+	if gotAuth != "Bearer token-abc" {
+		t.Fatalf("my-children auth=%q", gotAuth)
+	}
+	guardians, err := client.ListGuardianUserIDs(ctx, testutil.StudentID)
+	if err != nil || len(guardians) != 1 || guardians[0] != testutil.ParentID {
+		t.Fatalf("guardians=%v err=%v", guardians, err)
+	}
+}
+
+func TestHTTPNotifier(t *testing.T) {
+	var gotAuth, gotSecret, gotOrg, gotSchool string
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotSecret = r.Header.Get("X-Internal-Secret")
+		gotOrg = r.Header.Get("X-Org-Id")
+		gotSchool = r.Header.Get("X-School-Id")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		if r.URL.Path != "/api/v1/notifications" {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	ctx := authctx.WithIdentity(context.Background(), authctx.Identity{
+		UserID: testutil.TeacherID, OrganizationID: testutil.OrgID, RawToken: "token-abc",
+	})
+	notifier := integration.NewHTTPNotifier(srv.URL, time.Second, "internal-secret")
+	err := notifier.Notify(ctx, integration.Event{
+		Type: integration.EventAssignmentCreated, UserID: testutil.StudentUserID,
+		SchoolID: testutil.SchoolID, Title: "Tugas baru", Body: "PR", Link: "/assignments/x",
+	})
+	if err != nil {
+		t.Fatalf("notify: %v", err)
+	}
+	if gotAuth != "Bearer token-abc" || gotSecret != "internal-secret" || gotOrg != testutil.OrgID || gotSchool != testutil.SchoolID {
+		t.Fatalf("headers auth=%q secret=%q org=%q school=%q", gotAuth, gotSecret, gotOrg, gotSchool)
+	}
+	if gotBody["category"] != integration.EventAssignmentCreated || gotBody["user_id"] != testutil.StudentUserID || gotBody["link"] != "/assignments/x" {
+		t.Fatalf("body=%v", gotBody)
+	}
+	// Empty recipient is a no-op; empty base URL yields the noop sink.
+	if err := notifier.Notify(ctx, integration.Event{Type: integration.EventAssignmentCreated}); err != nil {
+		t.Fatalf("empty recipient: %v", err)
+	}
+	if err := integration.NewHTTPNotifier("", time.Second, "s").Notify(ctx, integration.Event{UserID: testutil.StudentUserID}); err != nil {
+		t.Fatalf("noop: %v", err)
+	}
+	// Non-2xx surfaces an error (callers treat delivery as best-effort).
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer bad.Close()
+	if err := integration.NewHTTPNotifier(bad.URL, time.Second, "").Notify(ctx, integration.Event{UserID: testutil.StudentUserID, Title: "t", Body: "b"}); err == nil {
+		t.Fatal("expected error on 403")
 	}
 }
 

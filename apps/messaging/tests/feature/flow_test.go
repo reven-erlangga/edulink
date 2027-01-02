@@ -57,6 +57,38 @@ func TestHealthAndAuthErrors(t *testing.T) {
 	requireError(t, status, body, 400, "VALIDATION_FAILED")
 }
 
+// TestInternalSecretCreateNotification proves service-to-service creation
+// (academic events) works for student-originated flows, while wrong/missing
+// org still falls back to JWT auth and is rejected.
+func TestInternalSecretCreateNotification(t *testing.T) {
+	s := newStack(t)
+	defer s.stop()
+	payload := map[string]any{
+		"user_id": testutil.StudentID, "title": "Tugas baru", "body": "PR Aljabar",
+		"category": "assignment.created", "link": "/assignments/x", "school_id": testutil.SchoolID,
+	}
+	status, body := s.doWithHeaders("POST", "/api/v1/notifications", testutil.StudentToken(), payload, map[string]string{
+		"X-Internal-Secret": "wrong", "X-Org-Id": testutil.OrgID, "X-School-Id": testutil.SchoolID,
+	})
+	requireError(t, status, body, 403, "PERMISSION_DENIED")
+	status, body = s.doWithHeaders("POST", "/api/v1/notifications", "", payload, map[string]string{
+		"X-Internal-Secret": "test-internal-secret",
+	})
+	requireError(t, status, body, 401, "UNAUTHORIZED")
+	status, body = s.doWithHeaders("POST", "/api/v1/notifications", testutil.StudentToken(), payload, map[string]string{
+		"X-Internal-Secret": "test-internal-secret", "X-Org-Id": testutil.OrgID, "X-School-Id": testutil.SchoolID,
+	})
+	requireStatus(t, status, 201, body)
+	if body["category"] != "assignment.created" || body["title"] != "Tugas baru" {
+		t.Fatalf("created = %v", body)
+	}
+	status, list := s.do("GET", "/api/v1/notifications", testutil.StudentToken(), nil)
+	requireStatus(t, status, 200, list)
+	if items := list["items"].([]any); len(items) != 1 {
+		t.Fatalf("student notifications = %v", list)
+	}
+}
+
 func TestAnnouncementsHierarchyAndVisibilityHTTP(t *testing.T) {
 	s := newStack(t)
 	defer s.stop()

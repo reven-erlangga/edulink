@@ -21,7 +21,7 @@ guardian lookups.
 | `academics` | `curr`, `year`, `term`, `subj`, `cls`, `teach`, `slot` | curriculum catalog, academic-year period wizard (60–400 days), semesters, subjects, classes, class-subject upsert, timetable slots with overlap conflict detection |
 | `assessments` | `exam`, `grade`, `card` | assessments (`daily`/`midterm`/`final`/`remedial`), batch grade upsert (max 500 rows), remedial limit per subject, report cards with weighted final score and completeness gate, publish, PDF, student analytics, school export |
 | `assignments` | `task`, `work`, `mat`, `file`, `vid` | assignments, student submissions (late detection), grading, class materials with attachment validation/cleanup, learning-video metadata and playback URLs (HLS/MP4/embed) |
-| `attendance` | `ses`, `att`, `chk`, `afile`, `ahist`, `sync`, `roll` | schedule-aware sessions (slot/lesson bounds, phase), bulk/single submit with edit reasons + history, dynamic HMAC QR tokens (`v1|session|bucket|sig`), server-side geofence (class override, platform school geofence fallback), late detection, live monitoring, monthly recap, offline last-write-wins sync with conflicts, evidence attachments via storage, student/parent views, check-in without enrollment via class roster read-model |
+| `attendance` | `ses`, `att`, `chk`, `afile`, `ahist`, `sync`, `roll`, `exc` | schedule-aware sessions (slot/lesson bounds, phase), bulk/single submit with edit reasons + history, dynamic HMAC QR tokens (`v1|session|bucket|sig`), server-side geofence (class override, platform school geofence fallback), late detection, live monitoring, monthly recap, offline last-write-wins sync with conflicts, evidence attachments via storage, student/parent views, check-in without enrollment via class roster read-model, izin/sakit excuses (`exc`) submitted by student/parent and decided by the class teacher |
 
 All timestamps are UTC in storage; local date/time fields follow the configured
 timezone. All user-facing messages are in Indonesian.
@@ -40,9 +40,46 @@ timezone. All user-facing messages are in Indonesian.
 - Enrollment (explicitly excluded; attendance uses the `roll` class roster read-model)
 - CBT/proctoring (owned by `apps/cbt`)
 - Student, guardian, teacher, and user master data (owned by platform)
-- Notification/push delivery
+- Notification/push delivery (academic only emits events to `apps/messaging`)
 - Binary media transcoding and long-term media storage
 - Billing and payments
+
+## RBAC, scope & academic events (foundation audit)
+
+Permissions come from `internal/shared/rbac` (mirrors the backend matrix);
+school scope comes from JWT claims (`CanAccessSchool`). Audited behavior:
+
+| Area | Admin (`owner`/`admin`/`principal`) | Teacher | Student | Parent |
+|---|---|---|---|---|
+| Academics (`academics`) | manage + read, school/org scope | `class.manage`/`subject.manage` per matrix + school scope | read own school (years/classes/subjects/curricula) | read own school |
+| Assignments writes | school-wide | **only classes they teach, lead as homeroom, or hold a slot in** (`ClassTeacherAssigned`) | — | — |
+| Assignment reads/submit | school-wide | taught classes (writes/submission lists) | own enrollments (`me` via platform student link; class membership is grade-derived — no enrollment table here, shortcut noted in repo) | linked children only (platform `GET /api/v1/my-children`) |
+| Attendance writes | school-wide (`attendance.override` may also view live) | assigned classes only, slot teacher for slot sessions | check-in self + roster only | — |
+| Attendance reads | school scope | assigned classes (sessions/roster/recap filtered) | roster classes, own records only | linked children on roster, own-child records only |
+| Excuses (`izin`/`sakit`) | decide any class in scope | decide assigned classes | submit own | submit for linked child |
+
+Cross-school callers get not-found/empty results; cross-student/cross-teacher
+writes get `403 PERMISSION_DENIED` (covered by unit + feature + integration
+tests in `tests/unit/biz/scope_events_test.go`, `tests/feature/scope_events_test.go`).
+
+Events are forwarded best-effort to messaging `POST /api/v1/notifications`
+(category = event type; failures never fail the originating write — no
+retry/outbox yet):
+
+| Event | Trigger | Recipient | Link |
+|---|---|---|---|
+| `assignment.created` | teacher/admin creates assignment | roster student users + linked guardian users of each roster student | `/assignments/{id}` |
+| `assignment.graded` | teacher/admin grades submission | submission student user + linked guardian users | `/assignments/{id}` |
+| `attendance.late` / `attendance.alpa` | record becomes `terlambat`/`alpa` (submit, single record, offline sync, late check-in) | student user from roster + linked guardian users | `/attendance/detail/{session_id}` |
+| `attendance.excuse.submitted` | student/parent files an excuse | homeroom + teaching-load + slot teachers of the class | `/attendance?classId={id}` |
+
+With `ACADEMIC_MESSAGING_INTERNAL_SECRET` set (shared with messaging
+`MESSAGING_INTERNAL_SECRET`), the notifier also sends `X-Internal-Secret` +
+`X-Org-Id`/`X-School-Id` so student/parent-originated events pass messaging's
+service auth path; otherwise it forwards the caller token like CBT does.
+Guardian recipients resolve student→guardian links via platform
+`GET /students/{id}/guardians` + `GET /parents/{id}` (`ListGuardianUserIDs`),
+deduped with the student user before fan-out.
 
 ## Layout
 
@@ -66,6 +103,7 @@ apps/academic/
 │                                          # scope, validate
 ├── migrations/0001_init.sql               # 15 one-syllable tables, cascades, indexes, checks
 ├── migrations/0002_attendance.sql         # attendance tables + roster + class geofence cols
+├── migrations/0003_excuse.sql             # izin/sakit excuse requests
 ├── scripts/seed_dev.sql                   # dev-only fixtures
 ├── tests/
 │   ├── testutil/                          # JWT signing, contexts, configurable fake platform
@@ -101,7 +139,7 @@ and enums use protobuf enum names. Unknown JSON fields are rejected.
 | Academics | `/academic/context`, `POST/GET /curricula`, `POST/GET /academic-years`, `POST /academic-years/period`, `PUT /academic-years/{id}/period`, `POST /academic-years/{id}/activate`, `POST/GET /semesters`, `POST/GET /subjects`, `PUT /subjects/{id}`, `POST/GET /classes`, `GET/PUT/DELETE /classes/{id}`, `POST /classes/copy`, `POST /classes/{class_id}/subjects`, `PUT/DELETE /classes/{class_id}/subjects/{subject_id}`, `POST/GET /timetable-slots`, `DELETE /timetable-slots/{id}` | `edulink.academic.v1.AcademicsService` |
 | Assessments | `POST/GET /assessments`, `POST /assessments/{assessment_id}/remedial`, `POST/GET /assessments/{assessment_id}/grades`, `PUT /assessments/{assessment_id}/grades/{student_id}`, `GET /report-cards`, `POST /report-cards/generate`, `POST /report-cards/{report_card_id}/publish`, `POST /report-cards/{report_card_id}/pdf`, `GET /students/{student_id}/analytics`, `GET /schools/{school_id}/export` | `edulink.academic.v1.AssessmentsService` |
 | Assignments | `POST/GET /assignments`, `GET /students/{student_id}/assignments`, `GET /assignments/{assignment_id}/submissions`, `GET /my-submissions`, `POST /assignments/{assignment_id}/submit`, `PUT /submissions/{submission_id}/grade`, `POST/GET /materials`, `DELETE /materials/{material_id}`, `POST/GET /learning-videos`, `GET/PUT/DELETE /learning-videos/{id}` | `edulink.academic.v1.AssignmentsService` |
-| Attendance | `PUT/GET /attendance/classes/{class_id}/roster`, `PUT /attendance/classes/{class_id}/geofence`, `GET/POST /attendance/sessions`, `GET /attendance/sessions/{id}`, `POST /attendance/sessions/{id}/start-checkin`, `GET /attendance/sessions/{id}/qr-token`, `GET /attendance/sessions/{id}/records`, `POST /attendance/sessions/{id}/records`, `POST /attendance/sessions/{id}/submit`, `GET /attendance/sessions/{id}/live`, `POST /attendance/sessions/{id}/checkin`, `GET /attendance/sessions/{id}/checkin-info`, `GET /attendance/recap`, `POST /attendance/sync`, `GET /attendance/records/{id}/history`, `POST /attendance/uploads`, `POST /attendance/records/{id}/attachments`, `DELETE /attendance/attachments/{id}`, `GET /attendance/students/{student_id}`, `GET /attendance/students/{student_id}/sessions/{session_id}` | HTTP/JSON |
+| Attendance | `PUT/GET /attendance/classes/{class_id}/roster`, `PUT /attendance/classes/{class_id}/geofence`, `GET/POST /attendance/sessions`, `GET /attendance/sessions/{id}`, `POST /attendance/sessions/{id}/start-checkin`, `GET /attendance/sessions/{id}/qr-token`, `GET /attendance/sessions/{id}/records`, `POST /attendance/sessions/{id}/records`, `POST /attendance/sessions/{id}/submit`, `GET /attendance/sessions/{id}/live`, `POST /attendance/sessions/{id}/checkin`, `GET /attendance/sessions/{id}/checkin-info`, `GET /attendance/recap`, `POST /attendance/sync`, `GET /attendance/records/{id}/history`, `POST /attendance/uploads`, `POST /attendance/records/{id}/attachments`, `DELETE /attendance/attachments/{id}`, `GET /attendance/students/{student_id}`, `GET /attendance/students/{student_id}/sessions/{session_id}`, `POST /attendance/sessions/{id}/excuse`, `GET /attendance/classes/{id}/excuses`, `POST /attendance/excuses/{id}/decide` | HTTP/JSON |
 
 Attendance endpoints return JSON (not protojson) with snake_case fields. QR
 check-in uses the dynamic token returned by the teacher endpoint; check-in
@@ -147,6 +185,9 @@ protoc -I api/proto \
 | `ACADEMIC_JWT_LEEWAY` | `0s` | clock-skew allowance |
 | `ACADEMIC_PLATFORM_URL` | empty | platform service base URL; empty disables calls |
 | `ACADEMIC_PLATFORM_TIMEOUT` | `3s` | platform HTTP timeout |
+| `ACADEMIC_MESSAGING_URL` | empty | messaging base URL for academic events; empty disables (noop) |
+| `ACADEMIC_MESSAGING_TIMEOUT` | `3s` | messaging HTTP timeout |
+| `ACADEMIC_MESSAGING_INTERNAL_SECRET` | empty | shared with messaging `MESSAGING_INTERNAL_SECRET` (DopBase); enables student/parent-originated events |
 | `ACADEMIC_DEFAULT_SCHOOL_ID` | demo UUID | fallback school identity |
 | `ACADEMIC_DEFAULT_SCHOOL_NAME` | `Sekolah Demo` | fallback school name |
 | `ACADEMIC_TIMEZONE` | `Asia/Jakarta` | local date/time timezone |
@@ -182,6 +223,11 @@ class override is empty.
   URL is empty or the platform is unreachable, calls return unavailable and
   academic features use config fallbacks (student name `"Siswa"`, no teacher
   role enforcement, configured thresholds).
+- **Messaging (`ACADEMIC_MESSAGING_URL`)** — `internal/integration/notifier.go`
+  forwards academic events (see RBAC/events section) to messaging
+  `POST /api/v1/notifications`, best-effort. With
+  `ACADEMIC_MESSAGING_INTERNAL_SECRET` set it also sends the internal-secret
+  headers messaging accepts for service-to-service creation.
 - **Storage** — `internal/integration/storage.go` supports `memory` and `fs`
   drivers for material attachments and report-card PDFs. Material attachment
   keys must match `materials/<32-hex>.<ext>` and exist in storage; deleting a
@@ -222,19 +268,21 @@ PostgreSQL database `edulink_academic` with one-syllable tables:
 | `ahist` | attendance change history (`changes`/`meta` JSONB incl. edit reason) |
 | `sync` | offline attendance sync logs (unique idempotency key, counts) |
 | `roll` | class roster read-model (student/name/NIS/user) for attendance |
+| `exc` | izin/sakit excuse requests (pending/approved/rejected) |
 
 Foreign keys cascade on class/subject/assignment deletion so removing a class
 removes its teaching, timetable, assessment, grade, assignment, material, and
 video rows. Apply the schema:
 
 ```bash
-# Compose mounts migrations/0001_init.sql + 0002_attendance.sql into academic-postgres on a fresh volume
+# Compose mounts migrations/0001_init.sql + 0002_attendance.sql + 0003_excuse.sql into academic-postgres on a fresh volume
 COMPOSE_PROFILES=academic docker compose up -d academic-postgres academic
 
 # Or apply manually to an existing database
 psql "postgres://academic:academic@127.0.0.1:5439/edulink_academic?sslmode=disable" \
   -f apps/academic/migrations/0001_init.sql \
-  -f apps/academic/migrations/0002_attendance.sql
+  -f apps/academic/migrations/0002_attendance.sql \
+  -f apps/academic/migrations/0003_excuse.sql
 ```
 
 ## Running
