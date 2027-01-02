@@ -33,6 +33,8 @@ services:
       HYDRA_CLIENT_EDULINK_CLIENT_SECRET: "${HYDRA_CLIENT_SECRET:-dev-only-hydra-client-secret}"
       HYDRA_CLIENT_EDULINK_TEACHER_SECRET: "${HYDRA_TEACHER_CLIENT_SECRET:-dev-only-hydra-teacher-secret}"
       HYDRA_CLIENT_EDULINK_EDUCATION_SECRET: "${HYDRA_EDUCATION_CLIENT_SECRET:-dev-only-hydra-education-secret}"
+      # apps/auth REST (forgot/reset password BFF); internal compose DNS.
+      AUTH_SERVICE_URL: "${AUTH_SERVICE_URL:-http://auth:8102}"
     depends_on:
       dopbase:
         condition: service_healthy

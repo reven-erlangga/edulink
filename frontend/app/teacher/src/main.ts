@@ -22,7 +22,10 @@ initTelemetry();
 setApiConfig(CONFIG);
 
 async function boot(): Promise<void> {
-  if (window.location.pathname !== '/auth/callback' && !(await ensureSession(CONFIG))) {
+  // Forgot-password adalah halaman publik dua state (request link & reset token).
+  const publicPath =
+    window.location.pathname === '/auth/callback' || window.location.pathname === '/forgot-password';
+  if (!publicPath && !(await ensureSession(CONFIG))) {
     startLogin(CONFIG);
     return;
   }
