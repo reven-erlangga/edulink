@@ -6,6 +6,7 @@
 import type { APIContext } from 'astro';
 import { createHash, randomBytes } from 'node:crypto';
 import { AT_COOKIE, RT_COOKIE, SD_COOKIE, gql } from './gql/server';
+import { AUTH_SERVICE_URL } from './auth-service';
 import { surfaceFromHost, tenantSlugForHost } from './tenant';
 
 const env = (name: string) =>
@@ -169,6 +170,50 @@ export async function refreshViaHydra(
     rt: tokens.refresh_token ?? refreshToken,
     expiresIn: tokens.expires_in ?? 900,
   };
+}
+
+/**
+ * Refresh via auth service (pemilik client Hydra penerbit token login form).
+ * Token dari login form (/auth/login) diterbitkan Hydra untuk client auth
+ * service, BUKAN surface client — refresh langsung sebagai surface client
+ * ditolak Hydra ("issued to another client") dan percobaan itu tidak
+ * mengonsumsi token, jadi fallback ini aman dicoba setelahnya.
+ */
+export async function refreshViaAuthService(
+  refreshToken: string,
+): Promise<{ at: string; rt: string; expiresIn: number } | null> {
+  try {
+    const res = await fetch(`${AUTH_SERVICE_URL}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as TokenResponse;
+    if (!data.access_token) return null;
+    return {
+      at: data.access_token,
+      rt: data.refresh_token ?? refreshToken,
+      expiresIn: data.expires_in ?? 900,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Refresh sesi Hydra untuk middleware: coba client surface dulu (token dari
+ * alur OAuth callback), lalu auth service (token dari login form). Keduanya
+ * gagal → null (reuse terdeteksi di kedua jalur, sesi dibersihkan pemanggil).
+ */
+export async function refreshHydraSession(
+  refreshToken: string,
+  surface: Surface,
+): Promise<{ at: string; rt: string; expiresIn: number } | null> {
+  return (
+    (await refreshViaHydra(refreshToken, surface)) ??
+    (await refreshViaAuthService(refreshToken))
+  );
 }
 
 /** Callback OAuth per surface: tukar code (PKCE) → set cookie sesi → redirect home surface. */

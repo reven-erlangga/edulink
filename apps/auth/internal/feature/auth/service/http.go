@@ -320,8 +320,12 @@ type passwordPolicyResponse struct {
 }
 
 // PasswordPolicy exposes the effective password policy for frontend hints.
+// When org_id/organization_id is provided the organization policy from the
+// platform config engine is resolved; otherwise the public local fallback is
+// returned so unauthenticated pre-login pages keep working.
 func (s *HTTPService) PasswordPolicy(ctx khttp.Context) error {
-	policy := s.uc.PasswordPolicy()
+	orgID := firstNonEmptyString(ctx.Query().Get("org_id"), ctx.Query().Get("organization_id"))
+	policy := s.uc.PasswordPolicyForOrg(ctx.Request().Context(), orgID)
 	return ctx.JSON(stdhttp.StatusOK, passwordPolicyResponse{
 		MinLength:        policy.MinLength,
 		MaxLength:        policy.MaxLength,

@@ -21,6 +21,11 @@ import (
 // without a user JWT.
 const SignalCompletedPath = "/api/v1/activation-codes/signal-completed"
 
+// AuthPolicyPath is the service-to-service auth policy endpoint consumed by
+// the auth service. Like SignalCompletedPath it may authenticate with
+// X-Internal-Secret because the caller acts without a user JWT.
+const AuthPolicyPath = "/api/v1/internal/auth-policy"
+
 // AuthFilter enforces a valid Bearer JWT and injects the identity into the
 // request context for protected HTTP routes.
 func AuthFilter(verifier *authctx.Verifier, logger log.Logger, internalSecret ...string) khttp.FilterFunc {
@@ -34,7 +39,7 @@ func AuthFilter(verifier *authctx.Verifier, logger log.Logger, internalSecret ..
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if secret != "" && r.URL.Path == SignalCompletedPath &&
+			if secret != "" && (r.URL.Path == SignalCompletedPath || r.URL.Path == AuthPolicyPath) &&
 				r.Header.Get("X-Internal-Secret") == secret {
 				next.ServeHTTP(w, r)
 				return

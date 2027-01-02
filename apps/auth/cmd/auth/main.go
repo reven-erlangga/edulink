@@ -110,12 +110,19 @@ func main() {
 			IntrospectionTTL:      cfg.Security.IntrospectionCacheTTL.Duration,
 			IntrospectionCacheMax: cfg.Security.IntrospectionCacheMax,
 		}),
+		biz.WithRefreshGraceWindow(cfg.Security.RefreshGrace.Duration),
 	}
 	if auditSink != nil {
 		options = append(options, biz.WithAuditSink(auditSink))
 	}
 	if cfg.LegacyJWT.Secret != "" {
 		options = append(options, biz.WithLegacyJWT(cfg.LegacyJWT.Secret, cfg.LegacyJWT.Issuer))
+	}
+	if cfg.Platform.URL != "" {
+		// Organization auth policies come from the platform config engine;
+		// any resolution failure falls back to the local values above.
+		options = append(options, biz.WithPolicyResolver(data.NewPlatformPolicyClient(
+			cfg.Platform.URL, cfg.Platform.InternalSecret, cfg.Platform.Timeout.Duration)))
 	}
 	registry := metrics.NewRegistry()
 	options = append(options, biz.WithMetrics(registry))

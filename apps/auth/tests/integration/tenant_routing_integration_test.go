@@ -19,7 +19,7 @@ import (
 func TestIntegrationTenantRoutingHostAuthority(t *testing.T) {
 	h := newIntegrationHydra(t)
 	baseURL := startIntegrationAuthServerWithRepo(t, h,
-		data.NewMemoryUserRepository(data.DemoUsers()),
+		data.NewMemoryUserRepository(data.DemoUsers()), nil,
 		biz.WithEnvironment("production"))
 
 	postLogin := func(host string, headers map[string]string, body map[string]any) int {

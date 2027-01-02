@@ -42,6 +42,7 @@ type fakeHydra struct {
 	tokens           map[string]*fakeToken
 	deleted          []string
 	deletedSIDs      []string
+	refreshCalls     int
 }
 
 type fakeLoginState struct {
@@ -270,6 +271,7 @@ func (f *fakeHydra) handleToken(w http.ResponseWriter, r *http.Request) {
 		code.used = true
 		writeJSON(w, f.issueTokens(code.login.subject, code.login.claims))
 	case "refresh_token":
+		f.refreshCalls++
 		record, ok := f.tokens[r.Form.Get("refresh_token")]
 		if !ok || !record.active || record.kind != "refresh" {
 			writeOAuthError(w, "invalid_grant")
@@ -355,6 +357,12 @@ func (f *fakeHydra) handleDeleteLoginSessions(w http.ResponseWriter, r *http.Req
 	}
 	f.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (f *fakeHydra) refreshCallCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.refreshCalls
 }
 
 func (f *fakeHydra) activeToken(token string) bool {
@@ -576,6 +584,7 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 			MinPasswordLength: cfg.PasswordReset.MinPasswordLength,
 			IntrospectionTTL:  cfg.Security.IntrospectionCacheTTL.Duration,
 		}),
+		biz.WithRefreshGraceWindow(cfg.Security.RefreshGrace.Duration),
 	}
 	if cfg.Audit.LogPath != "" {
 		sink, err := data.NewFileAuditSink(cfg.Audit.LogPath)
@@ -584,6 +593,10 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 		}
 		t.Cleanup(func() { _ = sink.Close() })
 		options = append(options, biz.WithAuditSink(sink))
+	}
+	if cfg.Platform.URL != "" {
+		options = append(options, biz.WithPolicyResolver(data.NewPlatformPolicyClient(
+			cfg.Platform.URL, cfg.Platform.InternalSecret, cfg.Platform.Timeout.Duration)))
 	}
 	registry := metrics.NewRegistry()
 	options = append(options, biz.WithMetrics(registry))

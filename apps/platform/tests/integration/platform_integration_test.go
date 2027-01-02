@@ -162,6 +162,7 @@ func newIntegrationStack(t *testing.T) *integrationStack {
 
 	cfg := conf.Default()
 	cfg.Server.Timeout = conf.Duration{Duration: 10 * time.Second}
+	cfg.Auth.InternalSecret = "test-internal-secret"
 
 	verifier, err := authctx.NewVerifier(authctx.Config{
 		Secret: testutil.Secret,

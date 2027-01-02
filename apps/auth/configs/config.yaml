@@ -61,6 +61,13 @@ plunk:
   from_name: "EduLink"
   timeout: 5s
 
+platform:
+  # Optional: resolve per-organization auth policies from the platform
+  # config engine. Empty url keeps the local values below authoritative.
+  url: ""
+  internal_secret: ""
+  timeout: 5s
+
 security:
   # Login throttling and lockout (backend parity).
   login_max_attempts: 5
@@ -71,6 +78,10 @@ security:
   introspection_cache_ttl: 30s
   introspection_cache_max_entries: 2048
   activation_ttl: 168h
+  # Post-rotation grace: parallel refreshes with a just-rotated token still
+  # receive the replacement pair instead of triggering Hydra reuse
+  # detection. Negative disables. Env: AUTH_REFRESH_GRACE.
+  refresh_grace: 10s
   # Browser Origin/Referer allowlist for state-changing auth API requests.
   # Wildcard hosts (e.g. https://*.edulink.id) are supported. Production
   # requires HTTPS non-loopback entries.
