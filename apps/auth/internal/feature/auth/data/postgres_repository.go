@@ -328,6 +328,43 @@ func (r *PostgresUserRepository) IssueResetToken(ctx context.Context, userID, to
 	return true, nil
 }
 
+// PeekResetToken returns the token owner without consuming the token, so the
+// usecase can resolve organization policy and validate the new password
+// before the atomic consume.
+func (r *PostgresUserRepository) PeekResetToken(ctx context.Context, tokenHash string, now time.Time) (*biz.User, error) {
+	var u biz.User
+	err := r.pool.QueryRow(ctx, `
+		SELECT u.id::text, u.organization_id::text, u.tenant, u.email, u.full_name,
+		       COALESCE(u.phone,''), COALESCE(u.photo_url,''), u.password_hash,
+		       u.roles, u.schools, u.classes, u.is_active, u.token_version, u.failed_attempts,
+		       u.locked_until, u.last_login_at, u.created_at, u.updated_at
+		FROM auth_password_reset_tokens t
+		JOIN auth_users u ON u.id = t.user_id
+		WHERE t.token_hash = $1 AND t.consumed_at IS NULL AND t.expires_at > $2 AND u.is_active
+		LIMIT 1`, tokenHash, now).Scan(
+		&u.ID, &u.OrganizationID, &u.Tenant, &u.Email, &u.FullName,
+		&u.Phone, &u.PhotoURL, &u.PasswordHash,
+		&u.Roles, &u.Schools, &u.Classes, &u.IsActive, &u.TokenVersion, &u.FailedAttempts,
+		&u.LockedUntil, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, biz.ErrResetTokenInvalid
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query password reset token owner: %w", err)
+	}
+	if u.Roles == nil {
+		u.Roles = []string{}
+	}
+	if u.Schools == nil {
+		u.Schools = []string{}
+	}
+	if u.Classes == nil {
+		u.Classes = []string{}
+	}
+	return &u, nil
+}
+
 // ConsumeResetToken atomically validates a single-use token, updates the
 // password hash, and consumes all outstanding tokens for the user.
 func (r *PostgresUserRepository) ConsumeResetToken(ctx context.Context, tokenHash string, now time.Time, passwordHash string) (*biz.User, error) {

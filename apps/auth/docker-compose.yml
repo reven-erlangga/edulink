@@ -54,6 +54,10 @@ services:
       AUTH_INVITATION_URL: "${AUTH_INVITATION_URL:-http://localhost:4321/auth/invite}"
       AUTH_INVITATION_TTL: "${AUTH_INVITATION_TTL:-168h}"
       AUTH_INTERNAL_SECRET: "${AUTH_INTERNAL_SECRET:-dev-only-auth-internal-secret-change-me}"
+      # Platform config engine auth-policy resolver (empty = local fallback).
+      AUTH_PLATFORM_URL: "${AUTH_PLATFORM_URL:-http://platform:8104}"
+      AUTH_PLATFORM_INTERNAL_SECRET: "${AUTH_PLATFORM_INTERNAL_SECRET:-dev-only-platform-internal-secret-change-me}"
+      AUTH_PLATFORM_TIMEOUT: "${AUTH_PLATFORM_TIMEOUT:-5s}"
       # Optional dual-mode verification of legacy HS256 tokens during migration.
       AUTH_LEGACY_JWT_SECRET: "${AUTH_LEGACY_JWT_SECRET:-}"
       AUTH_LEGACY_JWT_ISSUER: "${AUTH_LEGACY_JWT_ISSUER:-edulink}"

@@ -115,6 +115,12 @@ func main() {
 	if cfg.LegacyJWT.Secret != "" {
 		options = append(options, biz.WithLegacyJWT(cfg.LegacyJWT.Secret, cfg.LegacyJWT.Issuer))
 	}
+	if cfg.Platform.URL != "" {
+		// Organization auth policies come from the platform config engine;
+		// any resolution failure falls back to the local values above.
+		options = append(options, biz.WithPolicyResolver(data.NewPlatformPolicyClient(
+			cfg.Platform.URL, cfg.Platform.InternalSecret, cfg.Platform.Timeout.Duration)))
+	}
 	uc := biz.NewUsecase(users, hydra, cfg.Hydra.PublicURL, options...)
 	svc := service.NewHTTPService(uc, logger)
 	svc.SetInternalSecret(cfg.Internal.Secret)

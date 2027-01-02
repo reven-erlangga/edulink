@@ -551,6 +551,10 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 		t.Cleanup(func() { _ = sink.Close() })
 		options = append(options, biz.WithAuditSink(sink))
 	}
+	if cfg.Platform.URL != "" {
+		options = append(options, biz.WithPolicyResolver(data.NewPlatformPolicyClient(
+			cfg.Platform.URL, cfg.Platform.InternalSecret, cfg.Platform.Timeout.Duration)))
+	}
 	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL, options...)
 	logger := log.NewStdLogger(io.Discard)
 	svc := service.NewHTTPService(uc, logger)

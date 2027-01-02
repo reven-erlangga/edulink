@@ -163,7 +163,7 @@ func startIntegrationAuthServer(t *testing.T, h *integrationHydra) string {
 	return startIntegrationAuthServerWithRepo(t, h, data.NewMemoryUserRepository(data.DemoUsers()))
 }
 
-func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo integrationAuthRepository) string {
+func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo integrationAuthRepository, configure ...func(*conf.Config)) string {
 	t.Helper()
 	cfg := conf.Default()
 	cfg.Hydra.PublicURL = h.publicURL
@@ -191,9 +191,12 @@ func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo 
 	cfg.Plunk.FromEmail = envOr("AUTH_E2E_PLUNK_FROM_EMAIL", "noreply@edulink.local")
 	cfg.Plunk.FromName = envOr("AUTH_E2E_PLUNK_FROM_NAME", "EduLink")
 	cfg.Plunk.Timeout = conf.Duration{Duration: 10 * time.Second}
+	for _, apply := range configure {
+		apply(cfg)
+	}
 
 	hydraClient := data.NewHydraClient(cfg.Hydra)
-	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL,
+	options := []biz.UsecaseOption{
 		biz.WithPasswordReset(repo, data.NewPlunkClient(cfg.Plunk), biz.PasswordResetPolicy{
 			ResetURL:           cfg.PasswordReset.URL,
 			ResetURLTemplate:   cfg.PasswordReset.URLTemplate,
@@ -212,7 +215,12 @@ func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo 
 			RequireDigit:     cfg.PasswordPolicy.RequireDigit,
 			RequireSymbol:    cfg.PasswordPolicy.RequireSymbol,
 		}),
-	)
+	}
+	if cfg.Platform.URL != "" {
+		options = append(options, biz.WithPolicyResolver(data.NewPlatformPolicyClient(
+			cfg.Platform.URL, cfg.Platform.InternalSecret, cfg.Platform.Timeout.Duration)))
+	}
+	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL, options...)
 	logger := log.NewStdLogger(io.Discard)
 	svc := service.NewHTTPService(uc, logger)
 	svc.SetInternalSecret(cfg.Internal.Secret)

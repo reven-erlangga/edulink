@@ -43,6 +43,10 @@ type UserRepository interface {
 // user tokens.
 type PasswordResetRepository interface {
 	IssueResetToken(ctx context.Context, userID, tokenHash string, now, expiresAt time.Time, cooldown time.Duration) (bool, error)
+	// PeekResetToken returns the token owner without consuming the token, so
+	// callers can resolve organization policy and validate the new password
+	// before the atomic single-use ConsumeResetToken.
+	PeekResetToken(ctx context.Context, tokenHash string, now time.Time) (*User, error)
 	ConsumeResetToken(ctx context.Context, tokenHash string, now time.Time, passwordHash string) (*User, error)
 }
 

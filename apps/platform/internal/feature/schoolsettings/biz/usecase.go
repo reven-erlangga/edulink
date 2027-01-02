@@ -734,6 +734,13 @@ func (uc *Usecase) SetConfigSetting(ctx context.Context, in ConfigInput) (*Confi
 	if err != nil {
 		return nil, apperr.BadRequest(err.Error())
 	}
+	schoolID := ""
+	if school != nil {
+		schoolID = school.ID
+	}
+	if err := uc.validatePasswordLengthRelation(ctx, orgID, schoolID, scope, key, normalized); err != nil {
+		return nil, err
+	}
 	now := uc.now().UTC()
 	override := &ConfigOverride{
 		ID: uuid.NewString(), Key: key, Scope: scope, OrgID: orgID,

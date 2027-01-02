@@ -190,6 +190,7 @@ type Usecase struct {
 	passwordPolicySet   bool
 	policy              SecurityPolicy
 	policySet           bool
+	policyResolver      AuthPolicyResolver
 	now                 func() time.Time
 	newToken            func() (string, error)
 	legacySecret        string
@@ -334,7 +335,17 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 	}
 	now := uc.now().UTC()
 	ipKey := ipRateKey(in.IP, identifier)
-	if uc.limiter != nil && uc.limiter.exceeded(ipKey, now) {
+
+	// Resolve the organization policy from the account record when it exists;
+	// unknown identifiers keep the local fallback limits so the response
+	// stays enumeration-safe.
+	user, lookupErr := uc.users.FindByIdentifier(ctx, tenant, identifier)
+	orgID := ""
+	if user != nil {
+		orgID = user.OrganizationID
+	}
+	policy := uc.effectivePolicy(ctx, orgID)
+	if uc.limiter != nil && uc.limiter.exceededWith(ipKey, now, policy.ipMaxAttempts, policy.ipWindow) {
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "login.failed", Tenant: tenant, IP: in.IP, UserAgent: in.UserAgent,
 			Meta: map[string]any{"reason": "rate_limited", "identifier_kind": "email"},
@@ -342,11 +353,10 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 		return nil, apperr.RateLimited()
 	}
 
-	user, err := uc.users.FindByIdentifier(ctx, tenant, identifier)
-	if err != nil {
+	if lookupErr != nil {
 		var appErr *apperr.Error
-		if errors.As(err, &appErr) {
-			return nil, err
+		if errors.As(lookupErr, &appErr) {
+			return nil, lookupErr
 		}
 		// Do not leak whether the account exists.
 		if uc.limiter != nil {
@@ -387,7 +397,7 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 	ok, err := password.Compare(in.Password, user.PasswordHash)
 	if err != nil || !ok {
 		if uc.users != nil {
-			_, _, _ = uc.users.RecordFailedLogin(ctx, user.ID, now, uc.policy.LoginMaxAttempts, uc.policy.LoginLockDuration)
+			_, _, _ = uc.users.RecordFailedLogin(ctx, user.ID, now, policy.loginMaxAttempts, policy.loginLockDuration)
 		}
 		if uc.limiter != nil {
 			uc.limiter.record(ipKey, now)
@@ -463,7 +473,7 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 			UserAgent:      in.UserAgent,
 			CreatedAt:      now,
 			LastSeenAt:     now,
-			ExpiresAt:      now.Add(uc.policy.SessionTTL),
+			ExpiresAt:      now.Add(policy.sessionTTL),
 		}
 		if err := uc.sessions.CreateSession(ctx, session); err != nil {
 			return nil, fmt.Errorf("create auth session: %w", err)
@@ -657,14 +667,31 @@ func (uc *Usecase) ForgotPassword(ctx context.Context, in ForgotPasswordInput) e
 	now := uc.now().UTC()
 	ipKey := "reset:ip:" + firstNonEmpty(in.IP, "unknown")
 	accountKey := "reset:account:" + tenant + ":" + email
-	if uc.resetIPLimiter != nil && uc.resetIPLimiter.exceeded(ipKey, now) {
+
+	// Look up the account first so its organization policy can be resolved.
+	// Unknown and non-email identifiers fall back to the local limits, and
+	// every failure below keeps the same enumeration-safe response.
+	var user *User
+	if plausibleEmail(email) {
+		found, err := uc.users.FindByIdentifier(ctx, tenant, email)
+		if err != nil {
+			return err
+		}
+		user = found
+	}
+	orgID := ""
+	if user != nil {
+		orgID = user.OrganizationID
+	}
+	policy := uc.effectivePolicy(ctx, orgID)
+	if uc.resetIPLimiter != nil && uc.resetIPLimiter.exceededWith(ipKey, now, policy.resetIPMaxRequests, policy.resetRateWindow) {
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "password.reset.rate_limited", Tenant: tenant, IP: in.IP, UserAgent: in.UserAgent,
 			Meta: map[string]any{"scope": "ip"},
 		})
 		return apperr.ResetRateLimited()
 	}
-	if uc.resetAccountLimiter != nil && uc.resetAccountLimiter.exceeded(accountKey, now) {
+	if uc.resetAccountLimiter != nil && uc.resetAccountLimiter.exceededWith(accountKey, now, policy.resetAccountMaxReq, policy.resetRateWindow) {
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "password.reset.rate_limited", Tenant: tenant, IP: in.IP, UserAgent: in.UserAgent,
 			Meta: map[string]any{"scope": "account"},
@@ -680,19 +707,7 @@ func (uc *Usecase) ForgotPassword(ctx context.Context, in ForgotPasswordInput) e
 
 	// Non-email identifiers (NIS/phone) cannot match the identity store; keep
 	// the response identical by silently doing nothing.
-	if !plausibleEmail(email) {
-		return nil
-	}
-
-	user, err := uc.users.FindByIdentifier(ctx, tenant, email)
-	if err != nil {
-		var appErr *apperr.Error
-		if errors.As(err, &appErr) {
-			return err
-		}
-		return err
-	}
-	if user == nil || !user.IsActive {
+	if !plausibleEmail(email) || user == nil || !user.IsActive {
 		return nil
 	}
 
@@ -700,11 +715,8 @@ func (uc *Usecase) ForgotPassword(ctx context.Context, in ForgotPasswordInput) e
 	if err != nil {
 		return fmt.Errorf("generate password reset token: %w", err)
 	}
-	ttl := uc.resetPolicy.TokenTTL
-	if ttl <= 0 {
-		ttl = 30 * time.Minute
-	}
-	issued, err := uc.resets.IssueResetToken(ctx, user.ID, hashResetToken(token), now, now.Add(ttl), uc.resetPolicy.Cooldown)
+	ttl := policy.resetTTL
+	issued, err := uc.resets.IssueResetToken(ctx, user.ID, hashResetToken(token), now, now.Add(ttl), policy.resetCooldown)
 	if err != nil {
 		return err
 	}
@@ -738,8 +750,13 @@ func (uc *Usecase) ForgotPassword(ctx context.Context, in ForgotPasswordInput) e
 }
 
 // ResetPassword validates a single-use reset token, replaces the password hash,
-// consumes every outstanding token for the user, revokes all tracked sessions,
-// and revokes Hydra sessions/tokens.
+// and consumes every outstanding token for the user. The token is peeked first
+// (without consuming it) so the organization password policy and the reuse
+// rules can be checked before the atomic consume; a weak or reused password
+// therefore never burns the token. Tracked/Hydra sessions are revoked
+// immediately only when the effective policy asks for it
+// (security.revoke_other_sessions_on_reset); the introspection cache is
+// always purged so stale claims cannot survive the token_version bump.
 func (uc *Usecase) ResetPassword(ctx context.Context, in ResetPasswordInput) error {
 	token := strings.TrimSpace(in.Token)
 	if token == "" {
@@ -748,7 +765,26 @@ func (uc *Usecase) ResetPassword(ctx context.Context, in ResetPasswordInput) err
 	if uc.resets == nil {
 		return apperr.PasswordResetUnavailable("layanan reset password belum dikonfigurasi")
 	}
-	if err := uc.validatePassword(in.Password); err != nil {
+	now := uc.now().UTC()
+	tokenHash := hashResetToken(token)
+	peeked, err := uc.resets.PeekResetToken(ctx, tokenHash, now)
+	if err != nil {
+		if errors.Is(err, ErrResetTokenInvalid) {
+			// Preserve the historical error precedence: a password that
+			// fails even the local policy reports VALIDATION_FAILED, while
+			// an otherwise-valid password reports the invalid token.
+			if localErr := ValidatePasswordPolicy(in.Password, uc.effectivePasswordPolicy()); localErr != nil {
+				return localErr
+			}
+			return apperr.ResetTokenInvalid()
+		}
+		return err
+	}
+	if peeked == nil {
+		return apperr.ResetTokenInvalid()
+	}
+	policy := uc.effectivePolicy(ctx, peeked.OrganizationID)
+	if err := validatePasswordValue(in.Password, policy.passwordPolicy, peeked.PasswordHash, peeked.Email); err != nil {
 		return err
 	}
 
@@ -756,8 +792,7 @@ func (uc *Usecase) ResetPassword(ctx context.Context, in ResetPasswordInput) err
 	if err != nil {
 		return fmt.Errorf("hash new password: %w", err)
 	}
-	now := uc.now().UTC()
-	user, err := uc.resets.ConsumeResetToken(ctx, hashResetToken(token), now, hash)
+	user, err := uc.resets.ConsumeResetToken(ctx, tokenHash, now, hash)
 	if err != nil {
 		if errors.Is(err, ErrResetTokenInvalid) {
 			return apperr.ResetTokenInvalid()
@@ -765,21 +800,24 @@ func (uc *Usecase) ResetPassword(ctx context.Context, in ResetPasswordInput) err
 		return err
 	}
 	if user != nil && user.ID != "" {
-		if uc.sessions != nil {
-			_, _ = uc.sessions.RevokeAllSessions(ctx, user.ID, "", now)
-		}
-		if uc.hydra != nil {
-			// Best-effort: password is already changed, so session cleanup must
-			// not turn a successful reset into an error.
-			_ = uc.hydra.DeleteLoginSessions(ctx, user.ID)
-			if deleter, ok := uc.hydra.(ConsentSessionDeleter); ok {
-				_ = deleter.DeleteConsentSessions(ctx, user.ID)
+		if policy.revokeOnReset {
+			if uc.sessions != nil {
+				_, _ = uc.sessions.RevokeAllSessions(ctx, user.ID, "", now)
+			}
+			if uc.hydra != nil {
+				// Best-effort: password is already changed, so session cleanup must
+				// not turn a successful reset into an error.
+				_ = uc.hydra.DeleteLoginSessions(ctx, user.ID)
+				if deleter, ok := uc.hydra.(ConsentSessionDeleter); ok {
+					_ = deleter.DeleteConsentSessions(ctx, user.ID)
+				}
 			}
 		}
 		uc.purgeCacheUser(user.ID, "")
 		uc.writeAudit(ctx, AuditEvent{
 			Action: "password.reset.completed", ActorUserID: user.ID, TargetUserID: user.ID,
 			OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP,
+			Meta: map[string]any{"revoke_other_sessions": policy.revokeOnReset},
 		})
 	}
 	return nil
@@ -805,7 +843,7 @@ func (uc *Usecase) Introspect(ctx context.Context, token string) (NormalizedClai
 			return NormalizedClaims{}, err
 		}
 		if claims.Active {
-			uc.cache.set(token, claims, now)
+			uc.cacheClaims(ctx, token, claims, now)
 		}
 		return claims, nil
 	}
@@ -830,8 +868,16 @@ func (uc *Usecase) Introspect(ctx context.Context, token string) (NormalizedClai
 	if !claims.Active {
 		return inactiveClaims(), nil
 	}
-	uc.cache.set(token, claims, now)
+	uc.cacheClaims(ctx, token, claims, now)
 	return claims, nil
+}
+
+// cacheClaims stores introspection claims using the organization's effective
+// introspection TTL (platform policy or local fallback).
+func (uc *Usecase) cacheClaims(ctx context.Context, token string, claims NormalizedClaims, now time.Time) {
+	orgID := firstNonEmpty(claims.OrgID, claims.Org, claims.OrganizationID)
+	policy := uc.effectivePolicy(ctx, orgID)
+	uc.cache.setWithTTL(token, claims, now, policy.introspectionTTL)
 }
 
 func (uc *Usecase) enrichClaims(ctx context.Context, claims *NormalizedClaims, now time.Time) error {
@@ -1028,9 +1074,6 @@ func (uc *Usecase) ChangePassword(ctx context.Context, token string, in ChangePa
 	if strings.TrimSpace(in.OldPassword) == "" || strings.TrimSpace(in.NewPassword) == "" {
 		return apperr.Validation("password lama dan password baru wajib diisi")
 	}
-	if err := uc.validatePassword(in.NewPassword); err != nil {
-		return err
-	}
 	user, err := uc.users.FindByID(ctx, in.UserID)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
@@ -1049,6 +1092,11 @@ func (uc *Usecase) ChangePassword(ctx context.Context, token string, in ChangePa
 			Meta: map[string]any{"reason": "bad_credentials"},
 		})
 		return apperr.New(401, "BAD_CREDENTIALS", "password lama salah")
+	}
+	orgID := firstNonEmpty(user.OrganizationID, principal.OrganizationID)
+	policy := uc.effectivePolicy(ctx, orgID)
+	if err := validatePasswordValue(in.NewPassword, policy.passwordPolicy, user.PasswordHash, user.Email, principal.Email); err != nil {
+		return err
 	}
 	hash, err := password.Hash(in.NewPassword, password.DefaultParams)
 	if err != nil {
@@ -1243,7 +1291,7 @@ func (uc *Usecase) CreateInvitation(ctx context.Context, token string, in Create
 		TokenHash:      hashResetToken(rawToken),
 		Token:          rawToken,
 		Status:         "pending",
-		ExpiresAt:      now.Add(uc.policy.InvitationTTL),
+		ExpiresAt:      now.Add(uc.effectivePolicy(ctx, principal.OrganizationID).invitationTTL),
 		InvitedBy:      principal.UserID,
 		CreatedAt:      now,
 	}
@@ -1318,7 +1366,7 @@ func (uc *Usecase) ResendInvitation(ctx context.Context, token, invitationID str
 		return nil, fmt.Errorf("generate invitation token: %w", err)
 	}
 	now := uc.now().UTC()
-	expires := now.Add(uc.policy.InvitationTTL)
+	expires := now.Add(uc.effectivePolicy(ctx, inv.OrganizationID).invitationTTL)
 	if err := uc.invitations.UpdateInvitationToken(ctx, inv.ID, hashResetToken(rawToken), expires, now); err != nil {
 		return nil, err
 	}
@@ -1377,9 +1425,6 @@ func (uc *Usecase) AcceptInvitation(ctx context.Context, in AcceptInvitationInpu
 	if rawToken == "" {
 		return nil, nil, apperr.Validation("token undangan wajib diisi")
 	}
-	if err := uc.validatePassword(in.Password); err != nil {
-		return nil, nil, err
-	}
 	if uc.invitations == nil || uc.users == nil {
 		return nil, nil, apperr.NotFound("undangan tidak ditemukan")
 	}
@@ -1404,6 +1449,9 @@ func (uc *Usecase) AcceptInvitation(ctx context.Context, in AcceptInvitationInpu
 	email := NormalizeEmail(firstNonEmpty(in.Email, inv.Email))
 	if !plausibleEmail(email) {
 		return nil, nil, apperr.Validation("format email tidak valid")
+	}
+	if err := uc.validatePasswordForOrg(ctx, inv.OrganizationID, in.Password, "", email, inv.Email); err != nil {
+		return nil, nil, err
 	}
 	fullName := strings.TrimSpace(firstNonEmpty(in.FullName, inv.FullName))
 	if fullName == "" {
@@ -1477,7 +1525,7 @@ func (uc *Usecase) IssueActivationCode(ctx context.Context, token string, in Iss
 	now := uc.now().UTC()
 	ttl := in.ExpiresIn
 	if ttl <= 0 {
-		ttl = uc.policy.ActivationTTL
+		ttl = uc.effectivePolicy(ctx, principal.OrganizationID).activationTTL
 	}
 	expires := now.Add(ttl)
 	code := &ActivationCode{
@@ -1518,9 +1566,6 @@ func (uc *Usecase) AcceptActivation(ctx context.Context, in AcceptActivationInpu
 	if codeValue == "" {
 		return nil, nil, apperr.Validation("kode aktivasi wajib diisi")
 	}
-	if err := uc.validatePassword(in.Password); err != nil {
-		return nil, nil, err
-	}
 	if uc.activations == nil {
 		return nil, nil, apperr.InvalidActivation("kode aktivasi tidak valid")
 	}
@@ -1551,6 +1596,9 @@ func (uc *Usecase) AcceptActivation(ctx context.Context, in AcceptActivationInpu
 	}
 	if !plausibleEmail(email) {
 		return nil, nil, apperr.Validation("format email tidak valid")
+	}
+	if err := uc.validatePasswordForOrg(ctx, code.OrganizationID, in.Password, "", email, code.Email); err != nil {
+		return nil, nil, err
 	}
 	fullName := strings.TrimSpace(firstNonEmpty(in.FullName, code.FullName))
 	if fullName == "" {
@@ -1716,10 +1764,7 @@ func (uc *Usecase) RequestPasswordReset(ctx context.Context, token, userID strin
 		return "", fmt.Errorf("generate password reset token: %w", err)
 	}
 	now := uc.now().UTC()
-	ttl := uc.resetPolicy.TokenTTL
-	if ttl <= 0 {
-		ttl = 30 * time.Minute
-	}
+	ttl := uc.effectivePolicy(ctx, user.OrganizationID).resetTTL
 	issued, err := uc.resets.IssueResetToken(ctx, user.ID, hashResetToken(rawToken), now, now.Add(ttl), 0)
 	if err != nil {
 		return "", err
@@ -1821,6 +1866,7 @@ func (uc *Usecase) ImportUsers(ctx context.Context, token string, rows []ImportU
 	}
 	out := &ImportUsersOutput{Rows: make([]ImportRowResult, 0, len(rows))}
 	now := uc.now().UTC()
+	policy := uc.effectivePolicy(ctx, principal.OrganizationID)
 	for _, row := range rows {
 		result := ImportRowResult{Email: NormalizeEmail(row.Email)}
 		email := NormalizeEmail(row.Email)
@@ -1893,7 +1939,7 @@ func (uc *Usecase) ImportUsers(ctx context.Context, token string, rows []ImportU
 				continue
 			}
 			rawPassword = generated
-		} else if err := uc.validatePassword(rawPassword); err != nil {
+		} else if err := validatePasswordValue(rawPassword, policy.passwordPolicy, "", email); err != nil {
 			result.Status = "error"
 			result.Error = err.Error()
 			var appErr *apperr.Error
@@ -2137,7 +2183,7 @@ func (uc *Usecase) sendInvitationEmail(ctx context.Context, inv *Invitation, raw
 	}
 	expiresMinutes := int(time.Until(inv.ExpiresAt).Minutes())
 	if expiresMinutes < 1 {
-		expiresMinutes = int(uc.policy.InvitationTTL / time.Minute)
+		expiresMinutes = int(uc.effectivePolicy(ctx, inv.OrganizationID).invitationTTL / time.Minute)
 	}
 	_ = uc.invitationMailer.SendInvitation(ctx, InvitationEmail{
 		ToEmail:        inv.Email,
@@ -2746,12 +2792,30 @@ func newIPLimiter(max int, window time.Duration) *ipLimiter {
 }
 
 func (l *ipLimiter) exceeded(key string, now time.Time) bool {
-	if l == nil || key == "" || l.max <= 0 {
+	if l == nil {
+		return false
+	}
+	return l.exceededWith(key, now, l.max, l.window)
+}
+
+// exceededWith evaluates the bucket with per-call limits so organizations
+// resolved from the platform config engine never mutate shared limiter state.
+func (l *ipLimiter) exceededWith(key string, now time.Time, max int, window time.Duration) bool {
+	if l == nil || key == "" {
+		return false
+	}
+	if max <= 0 {
+		max = l.max
+	}
+	if window <= 0 {
+		window = l.window
+	}
+	if max <= 0 {
 		return false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	cutoff := now.Add(-l.window)
+	cutoff := now.Add(-window)
 	items := l.failures[key]
 	filtered := items[:0]
 	for _, at := range items {
@@ -2764,7 +2828,7 @@ func (l *ipLimiter) exceeded(key string, now time.Time) bool {
 	} else {
 		l.failures[key] = filtered
 	}
-	return len(filtered) >= l.max
+	return len(filtered) >= max
 }
 
 func (l *ipLimiter) record(key string, now time.Time) {
@@ -2821,7 +2885,7 @@ func cacheKey(token string) string {
 }
 
 func (c *introspectionCache) get(token string, now time.Time) (NormalizedClaims, bool) {
-	if c == nil || c.ttl <= 0 {
+	if c == nil {
 		return NormalizedClaims{}, false
 	}
 	c.mu.Lock()
@@ -2838,10 +2902,22 @@ func (c *introspectionCache) get(token string, now time.Time) (NormalizedClaims,
 }
 
 func (c *introspectionCache) set(token string, claims NormalizedClaims, now time.Time) {
-	if c == nil || c.ttl <= 0 || !claims.Active {
+	c.setWithTTL(token, claims, now, 0)
+}
+
+// setWithTTL stores claims with a per-entry TTL (organization policy) instead
+// of the shared cache TTL, preserving tenant isolation between orgs.
+func (c *introspectionCache) setWithTTL(token string, claims NormalizedClaims, now time.Time, ttl time.Duration) {
+	if c == nil || !claims.Active {
 		return
 	}
-	expires := now.Add(c.ttl)
+	if ttl <= 0 {
+		ttl = c.ttl
+	}
+	if ttl <= 0 {
+		return
+	}
+	expires := now.Add(ttl)
 	if claims.Exp > 0 {
 		tokenExp := time.Unix(claims.Exp, 0).UTC()
 		if tokenExp.Before(expires) {

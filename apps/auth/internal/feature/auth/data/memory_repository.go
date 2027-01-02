@@ -294,6 +294,21 @@ func (r *MemoryUserRepository) IssueResetToken(_ context.Context, userID, tokenH
 	return true, nil
 }
 
+// PeekResetToken returns the token owner without consuming the token.
+func (r *MemoryUserRepository) PeekResetToken(_ context.Context, tokenHash string, now time.Time) (*biz.User, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	token, ok := r.resetTokens[tokenHash]
+	if !ok || token.consumedAt != nil || !token.expiresAt.After(now) {
+		return nil, biz.ErrResetTokenInvalid
+	}
+	userIndex := r.userIndexLocked(token.userID)
+	if userIndex < 0 || !r.users[userIndex].IsActive {
+		return nil, biz.ErrResetTokenInvalid
+	}
+	return cloneUser(r.users[userIndex]), nil
+}
+
 // ConsumeResetToken validates and consumes a token, updates the user's password
 // hash, and consumes every other outstanding token for that user.
 func (r *MemoryUserRepository) ConsumeResetToken(_ context.Context, tokenHash string, now time.Time, passwordHash string) (*biz.User, error) {
