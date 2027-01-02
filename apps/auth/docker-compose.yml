@@ -52,6 +52,7 @@ services:
       AUTH_INTROSPECTION_CACHE_TTL: "${AUTH_INTROSPECTION_CACHE_TTL:-30s}"
       AUTH_INTROSPECTION_CACHE_MAX_ENTRIES: "${AUTH_INTROSPECTION_CACHE_MAX_ENTRIES:-2048}"
       AUTH_ACTIVATION_TTL: "${AUTH_ACTIVATION_TTL:-168h}"
+      AUTH_ALLOWED_ORIGINS: "${AUTH_ALLOWED_ORIGINS:-http://localhost:4321,http://localhost:4323,http://localhost:4324,http://*.localhost:4321,http://*.localhost:4323,http://*.localhost:4324}"
       AUTH_INVITATION_URL: "${AUTH_INVITATION_URL:-http://localhost:4321/auth/invite}"
       AUTH_INVITATION_TTL: "${AUTH_INVITATION_TTL:-168h}"
       AUTH_INTERNAL_SECRET: "${AUTH_INTERNAL_SECRET:-dev-only-auth-internal-secret-change-me}"

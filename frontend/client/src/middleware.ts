@@ -21,7 +21,15 @@ import {
   surfaceFromPath,
   type Surface,
 } from '@/lib/hydra';
-import { clearSessionCookies, applyNoStore } from '@/lib/session-cookies';
+import {
+  ACCESS_MAX_AGE,
+  REFRESH_MAX_AGE,
+  authApiGuard,
+  clearSessionCookies,
+  applyNoStore,
+  sessionCookieOptions,
+} from '@/lib/session-cookies';
+
 
 const otelMeter = metrics.getMeter('edulink-client');
 const httpRequests = otelMeter.createCounter('http.server.requests', {
@@ -163,6 +171,33 @@ async function fetchActivePeriodLabel(accessToken: string, locale: 'id' | 'en'):
 const handle: MiddlewareHandler = async (context, next) => {
   const { pathname } = context.url;
 
+  // Browser hardening: Origin/Referer + CSRF + method enforcement for all
+  // auth API endpoints. Guard errors are no-store via authGuardJson.
+  const guarded = await authApiGuard({
+    request: context.request,
+    pathname,
+    cookies: context.cookies,
+  });
+  if (guarded) return guarded;
+
+  // Equivalent of Astro's built-in security.checkOrigin for non-auth routes:
+  // reject cross-origin form submissions while auth routes use the stricter
+  // route-aware guard above.
+  const requestMethod = context.request.method.toUpperCase();
+  if (requestMethod !== 'GET' && requestMethod !== 'HEAD' && requestMethod !== 'OPTIONS') {
+    const contentType = (context.request.headers.get('content-type') ?? '').toLowerCase();
+    const formLike =
+      contentType.includes('application/x-www-form-urlencoded') ||
+      contentType.includes('multipart/form-data') ||
+      contentType.includes('text/plain');
+    const origin = context.request.headers.get('origin');
+    if (formLike && origin !== context.url.origin) {
+      return new Response(`Cross-site ${requestMethod} form submissions are forbidden`, {
+        status: 403,
+      });
+    }
+  }
+
   // Public routes (login, activation, health) don't need tenant context
   const isPublicRoute =
     pathname.startsWith('/auth') ||
@@ -200,16 +235,14 @@ const handle: MiddlewareHandler = async (context, next) => {
           : await tryRefresh(rt, sd);
       if (pair) {
         currentAt = pair.at;
-        context.cookies.set(AT_COOKIE, pair.at, {
-          httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 14,
-        });
-        context.cookies.set(RT_COOKIE, pair.rt, {
-          httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28,
-        });
+        context.cookies.set(AT_COOKIE, pair.at, sessionCookieOptions(ACCESS_MAX_AGE));
+        context.cookies.set(RT_COOKIE, pair.rt, sessionCookieOptions(REFRESH_MAX_AGE));
         if (authSrc === 'hydra' && pair.expiresIn) {
-          context.cookies.set(HYDRA_EXP_COOKIE, String(Math.floor(Date.now() / 1000) + pair.expiresIn), {
-            httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 28,
-          });
+          context.cookies.set(
+            HYDRA_EXP_COOKIE,
+            String(Math.floor(Date.now() / 1000) + pair.expiresIn),
+            sessionCookieOptions(REFRESH_MAX_AGE),
+          );
         }
       } else {
         // Refresh token dead (reuse/expiry) — drop session so pages redirect to login.
@@ -287,10 +320,18 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
   try {
     const response = (await handle(context, next)) as Response;
     status = response.status;
-    // HTML terautentikasi / halaman auth tidak boleh di-cache browser/SW:
-    // cache basi membuat login pertama setelah logout terpental ke halaman
-    // lama (tampak seperti halaman me-refresh, login kedua baru berhasil).
-    if (response.headers.get('content-type')?.includes('text/html')) {
+    // Semua respons auth API + HTML terautentikasi/halaman auth wajib
+    // no-store: cache basi membuat login pertama setelah logout terpental
+    // ke halaman lama (tampak seperti halaman me-refresh, login kedua baru
+    // berhasil).
+    const responsePath = context.url.pathname;
+    const isAuthApi =
+      responsePath === '/api/auth' ||
+      responsePath.startsWith('/api/auth/') ||
+      responsePath === '/api/hydra' ||
+      responsePath.startsWith('/api/hydra/') ||
+      responsePath === '/api/users/activate';
+    if (isAuthApi || response.headers.get('content-type')?.includes('text/html')) {
       applyNoStore(response);
     }
     return response;

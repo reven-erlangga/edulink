@@ -13,6 +13,7 @@ import TextField from '@edulink/ui/molecules/text-field/TextField.svelte';
 import Sparkline from '@edulink/ui/charts/sparkline/Sparkline.svelte';
 import DonutChart from '@edulink/ui/charts/donut-chart/DonutChart.svelte';
 import '@edulink/ui/styles';
+import { ensureCsrfToken } from '@/lib/session-cookies';
 
 const error = Astro.url.searchParams.get('error') ?? undefined;
 
@@ -20,6 +21,7 @@ const locale = Astro.locals.locale ?? 'id';
 const STR = pageStrings(locale, 'auth-login');
 const ERROR_MAP: Record<string, string> = pageStrings(locale, 'auth-login.errors');
 const errMsg = error ? (ERROR_MAP[error] ?? ERROR_MAP.LOGIN_FAILED) : null;
+const csrfToken = ensureCsrfToken(Astro.cookies);
 ---
 <TenantShell title={STR.shellTitle} tenantName="EduLink">
   <main class="mx-auto flex min-h-[88dvh] w-full max-w-6xl items-center justify-center px-4 py-8 sm:px-6">
@@ -64,6 +66,7 @@ const errMsg = error ? (ERROR_MAP[error] ?? ERROR_MAP.LOGIN_FAILED) : null;
           )}
 
           <form method="POST" action="/api/auth/login" class="mt-7 flex flex-col gap-4">
+            <input type="hidden" name="_csrf" value={csrfToken} />
             <TextField
               label={STR.identifierLabel}
               name="identifier"

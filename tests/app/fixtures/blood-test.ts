@@ -4,6 +4,7 @@ import { bloodBrowserEnabled, connectBloodBrowser } from '../../support/blood-br
 import { ActivationStudentPage } from '../pages/ActivationStudentPage';
 import { ActivationGuardianPage } from '../pages/ActivationGuardianPage';
 import { ForgotPasswordPage } from '../pages/ForgotPasswordPage';
+import { AuthHardeningPage } from '../pages/AuthHardeningPage';
 import {
   educationForgotPassword,
   teacherForgotPassword,
@@ -20,6 +21,7 @@ type BloodFixtures = {
   activationStudentPage: ActivationStudentPage;
   activationGuardianPage: ActivationGuardianPage;
   forgotPasswordPage: ForgotPasswordPage;
+  authHardeningPage: AuthHardeningPage;
   teacherForgotPasswordPage: MobileForgotPasswordPage;
   educationForgotPasswordPage: MobileForgotPasswordPage;
 };
@@ -45,6 +47,9 @@ export const test = base.extend<BloodFixtures>({
   },
   forgotPasswordPage: async ({ bloodPage }, use) => {
     await use(new ForgotPasswordPage(bloodPage));
+  },
+  authHardeningPage: async ({ bloodPage }, use) => {
+    await use(new AuthHardeningPage(bloodPage));
   },
   teacherForgotPasswordPage: async ({ bloodPage }, use) => {
     await use(teacherForgotPassword(bloodPage));

@@ -21,6 +21,9 @@ func TestIdentityConfigDefaults(t *testing.T) {
 	if cfg.Security.SessionTTL.Duration != 720*time.Hour {
 		t.Fatalf("session ttl = %v", cfg.Security.SessionTTL.Duration)
 	}
+	if len(cfg.Security.AllowedOrigins) == 0 {
+		t.Fatalf("default allowed origins must not be empty")
+	}
 	if cfg.Invitations.URL == "" || cfg.Invitations.TTL.Duration != 168*time.Hour {
 		t.Fatalf("invitation defaults = %+v", cfg.Invitations)
 	}
@@ -37,6 +40,7 @@ func TestIdentityConfigEnvOverrides(t *testing.T) {
 	t.Setenv("AUTH_SESSION_TTL", "24h")
 	t.Setenv("AUTH_INTROSPECTION_CACHE_TTL", "15s")
 	t.Setenv("AUTH_ACTIVATION_TTL", "48h")
+	t.Setenv("AUTH_ALLOWED_ORIGINS", "https://app.edulink.id,https://*.edulink.id")
 	t.Setenv("AUTH_INVITATION_URL", "https://app.edulink.id/invite")
 	t.Setenv("AUTH_INVITATION_TTL", "72h")
 	t.Setenv("AUTH_INTERNAL_SECRET", "internal-secret")
@@ -52,6 +56,9 @@ func TestIdentityConfigEnvOverrides(t *testing.T) {
 		cfg.Security.IntrospectionCacheTTL.Duration != 15*time.Second ||
 		cfg.Security.ActivationTTL.Duration != 48*time.Hour {
 		t.Fatalf("security env overrides not applied: %+v", cfg.Security)
+	}
+	if len(cfg.Security.AllowedOrigins) != 2 || cfg.Security.AllowedOrigins[0] != "https://app.edulink.id" {
+		t.Fatalf("allowed origins env override not applied: %+v", cfg.Security.AllowedOrigins)
 	}
 	if cfg.Invitations.URL != "https://app.edulink.id/invite" || cfg.Invitations.TTL.Duration != 72*time.Hour {
 		t.Fatalf("invitation env overrides not applied: %+v", cfg.Invitations)

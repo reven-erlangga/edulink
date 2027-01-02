@@ -962,3 +962,62 @@ func TestIntegrationRoleSyncInvalidatesStaleTokens(t *testing.T) {
 		t.Fatalf("fresh token roles = %v, want owner", fresh["roles"])
 	}
 }
+
+func TestIntegrationAuthBrowserHardeningHeaders(t *testing.T) {
+	h := newIntegrationHydra(t)
+	baseURL := startIntegrationAuthServer(t, h)
+	loginBody := `{"tenant":"demo","identifier":"teacher@demo.sch.id","password":"demo-password","role":"teacher"}`
+
+	do := func(method, path, body string, headers map[string]string) (int, http.Header, map[string]any) {
+		t.Helper()
+		req, err := http.NewRequest(method, baseURL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("request: %v", err)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		var out map[string]any
+		_ = json.Unmarshal(raw, &out)
+		return resp.StatusCode, resp.Header, out
+	}
+
+	status, headers, out := do(http.MethodPost, "/api/v1/auth/login", loginBody, map[string]string{
+		"Origin": "https://evil.example",
+	})
+	if status != http.StatusForbidden || out["reason"] != "ORIGIN_INVALID" {
+		t.Fatalf("cross-origin real login = %d %v", status, out)
+	}
+	if !strings.Contains(headers.Get("Cache-Control"), "no-store") || headers.Get("Pragma") != "no-cache" {
+		t.Fatalf("cross-origin response missing no-store: %v", headers)
+	}
+
+	status, headers, out = do(http.MethodPost, "/api/v1/auth/login", loginBody, map[string]string{
+		"Origin": "http://localhost:4321",
+	})
+	if status != http.StatusOK || out["access_token"] == nil {
+		t.Fatalf("allowed-origin real login = %d %v", status, out)
+	}
+	if !strings.Contains(headers.Get("Cache-Control"), "no-store") || headers.Get("Vary") != "Cookie" {
+		t.Fatalf("real login response missing no-store: %v", headers)
+	}
+
+	status, headers, out = do(http.MethodGet, "/api/v1/auth/logout", "", map[string]string{
+		"Origin": "http://localhost:4321",
+	})
+	if status != http.StatusMethodNotAllowed || out["reason"] != "METHOD_NOT_ALLOWED" {
+		t.Fatalf("GET logout = %d %v", status, out)
+	}
+	if !strings.Contains(headers.Get("Cache-Control"), "no-store") {
+		t.Fatalf("GET logout missing no-store: %v", headers)
+	}
+}

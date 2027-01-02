@@ -12,6 +12,13 @@ export default defineConfig({
   output: 'server',
   adapter: node({ mode: 'standalone' }),
 
+  // Astro's built-in checkOrigin only compares exact request origin and runs
+  // before middleware, so it cannot return the JSON/no-store auth guard
+  // response or allow configured teacher/education origins. The equivalent
+  // same-origin form check for non-auth routes lives in src/middleware.ts,
+  // while auth routes use the stricter Origin/Referer + CSRF guard.
+  security: { checkOrigin: false },
+
   // Svelte-first: satu-satunya UI framework untuk islands (plans/03 §3.3)
   // PWA (plans/30 §6): satu SW root scope (injectManifest, src/sw.ts),
   // manifest per surface sebagai file statis yang ditautkan per layout.
