@@ -4,7 +4,6 @@ import { URLS } from '../../support/env';
 
 /** Client SSR guardian activation page — `/auth/activate-guardian`. */
 export class ActivationGuardianPage extends BasePage {
-  readonly subdomain = () => this.page.locator('input[name="subdomain"]');
   readonly code = () => this.page.locator('input[name="code"]');
   readonly email = () => this.page.locator('input[name="email"]');
   readonly fullName = () => this.page.locator('input[name="fullName"]');
@@ -12,16 +11,18 @@ export class ActivationGuardianPage extends BasePage {
   readonly consent = () => this.page.locator('input[name="consent"]');
   readonly submit = () => this.page.locator('button[type="submit"]');
 
-  /** Open the link as delivered by email / copied by the admin. */
-  async openWithLink(code: string, subdomain = 'demo'): Promise<void> {
-    const qs = new URLSearchParams({ code, subdomain });
+  /**
+   * Open the link as delivered by email / copied by the admin.
+   * Tenant is never taken from the URL — it comes from the server Host.
+   */
+  async openWithLink(code: string): Promise<void> {
+    const qs = new URLSearchParams({ code });
     await this.goto(`${URLS.client}/auth/activate-guardian?${qs.toString()}`);
-    await this.subdomain().waitFor({ state: 'visible', timeout: 15_000 });
+    await this.code().waitFor({ state: 'visible', timeout: 15_000 });
   }
 
-  async expectPrefilled(code: string, subdomain = 'demo'): Promise<void> {
+  async expectPrefilled(code: string): Promise<void> {
     await expect(this.code()).toHaveValue(code);
-    await expect(this.subdomain()).toHaveValue(subdomain);
   }
 
   /** Fill the guardian form (incl. required consent) and submit. */
