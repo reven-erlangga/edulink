@@ -2808,17 +2808,18 @@ func ipRateKey(ip, identifier string) string {
 // --- Introspection cache ----------------------------------------------------
 
 type cachedClaims struct {
-	claims     NormalizedClaims
-	expiresAt  time.Time
-	insertedAt time.Time
-	userID     string
-	sessionID  string
+	claims    NormalizedClaims
+	expiresAt time.Time
+	seq       uint64
+	userID    string
+	sessionID string
 }
 
 type introspectionCache struct {
 	mu         sync.Mutex
 	ttl        time.Duration
 	maxEntries int
+	nextSeq    uint64
 	entries    map[string]cachedClaims
 }
 
@@ -2878,16 +2879,12 @@ func (c *introspectionCache) set(token string, claims NormalizedClaims, now time
 		}
 		if len(c.entries) >= c.maxEntries {
 			var evictKey string
-			var evictAt time.Time
+			var evictSeq uint64
 			first := true
 			for k, entry := range c.entries {
-				at := entry.expiresAt
-				if !entry.insertedAt.IsZero() && (first || entry.insertedAt.Before(at)) {
-					at = entry.insertedAt
-				}
-				if first || at.Before(evictAt) {
+				if first || entry.seq < evictSeq {
 					evictKey = k
-					evictAt = at
+					evictSeq = entry.seq
 					first = false
 				}
 			}
@@ -2896,12 +2893,13 @@ func (c *introspectionCache) set(token string, claims NormalizedClaims, now time
 			}
 		}
 	}
+	c.nextSeq++
 	c.entries[key] = cachedClaims{
-		claims:     claims,
-		expiresAt:  expires,
-		insertedAt: now,
-		userID:     claims.UserID,
-		sessionID:  claims.SessionID,
+		claims:    claims,
+		expiresAt: expires,
+		seq:       c.nextSeq,
+		userID:    claims.UserID,
+		sessionID: claims.SessionID,
 	}
 }
 
