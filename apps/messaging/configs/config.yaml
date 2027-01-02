@@ -17,6 +17,9 @@ auth:
   introspection_client_id: ""
   introspection_client_secret: ""
   introspection_timeout: 3s
+  # Service-to-service creation (e.g. academic events from student tokens).
+  # Empty disables; set via MESSAGING_INTERNAL_SECRET in production.
+  internal_secret: ""
 
 notification:
   max_title_len: 200

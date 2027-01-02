@@ -54,6 +54,9 @@ type AuthConfig struct {
 	IntrospectionClientID     string   `yaml:"introspection_client_id"`
 	IntrospectionClientSecret string   `yaml:"introspection_client_secret"`
 	IntrospectionTimeout      Duration `yaml:"introspection_timeout"`
+	// InternalSecret authenticates service-to-service notification creation
+	// (X-Internal-Secret on POST /notifications only; see server.AuthFilter).
+	InternalSecret string `yaml:"internal_secret"`
 }
 
 type NotificationConfig struct {
@@ -144,6 +147,9 @@ func applyEnv(cfg *Config) {
 		if d, err := time.ParseDuration(v); err == nil {
 			cfg.Auth.IntrospectionTimeout = Duration{d}
 		}
+	}
+	if v := os.Getenv("MESSAGING_INTERNAL_SECRET"); v != "" {
+		cfg.Auth.InternalSecret = v
 	}
 	if v := os.Getenv("MESSAGING_NOTIFICATION_FETCH_LIMIT"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {

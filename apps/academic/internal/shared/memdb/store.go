@@ -41,6 +41,7 @@ type Store struct {
 	AttendanceSync        map[string]*attendancebiz.SyncLog
 	Roster                map[string]*attendancebiz.RosterStudent
 	ClassGeo              map[string]*attendancebiz.ClassGeo
+	Excuses               map[string]*attendancebiz.Excuse
 }
 
 // NewStore creates a new empty shared store.
@@ -70,5 +71,6 @@ func NewStore() *Store {
 		AttendanceSync:        map[string]*attendancebiz.SyncLog{},
 		Roster:                map[string]*attendancebiz.RosterStudent{},
 		ClassGeo:              map[string]*attendancebiz.ClassGeo{},
+		Excuses:               map[string]*attendancebiz.Excuse{},
 	}
 }

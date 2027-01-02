@@ -28,6 +28,8 @@ services:
       ACADEMIC_JWT_AUDIENCE: "${ACADEMIC_JWT_AUDIENCE:-}"
       ACADEMIC_AUTH_INTROSPECTION_URL: "${ACADEMIC_AUTH_INTROSPECTION_URL:-http://auth:8102/api/v1/auth/introspect}"
       ACADEMIC_PLATFORM_URL: "http://platform:8104"
+      ACADEMIC_MESSAGING_URL: "http://messaging:8107"
+      ACADEMIC_MESSAGING_INTERNAL_SECRET: "${ACADEMIC_MESSAGING_INTERNAL_SECRET:-}"
       ACADEMIC_PUBLIC_BASE_URL: "${ACADEMIC_PUBLIC_BASE_URL:-http://localhost:8105}"
       ACADEMIC_FRONTEND_URL: "${ACADEMIC_FRONTEND_URL:-http://localhost:4321}"
       ACADEMIC_STORAGE_DRIVER: "${ACADEMIC_STORAGE_DRIVER:-memory}"
@@ -61,6 +63,7 @@ services:
       - academic-pgdata:/var/lib/postgresql
       - ./migrations/0001_init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
       - ./migrations/0002_attendance.sql:/docker-entrypoint-initdb.d/02_attendance.sql:ro
+      - ./migrations/0003_excuse.sql:/docker-entrypoint-initdb.d/03_excuse.sql:ro
       - ./scripts/seed_dev.sql:/docker-entrypoint-initdb.d/03_seed_dev.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U academic -d edulink_academic"]

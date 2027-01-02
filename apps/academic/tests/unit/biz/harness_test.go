@@ -13,6 +13,8 @@ import (
 	assessmentsdata "github.com/edulink/academic/internal/feature/assessments/data"
 	assignmentsbiz "github.com/edulink/academic/internal/feature/assignments/biz"
 	assignmentsdata "github.com/edulink/academic/internal/feature/assignments/data"
+	attendancebiz "github.com/edulink/academic/internal/feature/attendance/biz"
+	attendancedata "github.com/edulink/academic/internal/feature/attendance/data"
 	"github.com/edulink/academic/internal/integration"
 	"github.com/edulink/academic/internal/shared/apperr"
 	"github.com/edulink/academic/internal/shared/memdb"
@@ -28,6 +30,7 @@ type harness struct {
 	acad     *academicsbiz.Usecase
 	asm      *assessmentsbiz.Usecase
 	asg      *assignmentsbiz.Usecase
+	att      *attendancebiz.Usecase
 	now      time.Time
 }
 
@@ -47,6 +50,7 @@ func newHarness(t *testing.T, mutate ...func(*conf.Config)) *harness {
 	acadRepo := academicsdata.NewMemoryRepositoryWithStore(store)
 	asmRepo := assessmentsdata.NewMemoryRepositoryWithStore(store)
 	asgRepo := assignmentsdata.NewMemoryRepositoryWithStore(store)
+	attRepo := attendancedata.NewMemoryRepositoryWithStore(store)
 	platform := testutil.NewFakePlatform()
 	storage := integration.NewMemoryStorage()
 	thresholds := integration.NewResolver(cfg.Academic, platform)
@@ -75,6 +79,10 @@ func newHarness(t *testing.T, mutate ...func(*conf.Config)) *harness {
 		FrontendURL:   cfg.Integration.FrontendURL,
 		Subdomain:     cfg.Integration.Subdomain,
 	}, platform, thresholds, storage).WithClock(clock)
+	h.att = attendancebiz.NewUsecase(attRepo, cfg.Academic, attendancebiz.Settings{
+		PublicBaseURL: cfg.Integration.PublicBaseURL,
+		Timezone:      cfg.Integration.Timezone,
+	}, platform, storage).WithClock(clock)
 	return h
 }
 

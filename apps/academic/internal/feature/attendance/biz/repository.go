@@ -17,6 +17,8 @@ type Repository interface {
 	// Academic directory lookups
 	GetClassInfo(ctx context.Context, orgID, classID string) (*ClassInfo, error)
 	ClassTeacherAssigned(ctx context.Context, orgID, classID, userID string) (bool, error)
+	TeacherClassIDs(ctx context.Context, orgID, userID string) ([]string, error)
+	ClassTeacherUserIDs(ctx context.Context, orgID, classID string) ([]string, error)
 	UpdateClassGeofence(ctx context.Context, orgID, classID, roomName string, lat, lng *float64, radius *int) error
 	GetSlot(ctx context.Context, orgID, slotID string) (*SlotInfo, error)
 	ListClassDaySlots(ctx context.Context, orgID, classID string, day int) ([]*SlotInfo, error)
@@ -59,4 +61,11 @@ type Repository interface {
 	// Student/parent and recap views
 	ListStudentAttendanceRows(ctx context.Context, orgID, studentID, fromDate, toDate, sessionID string) ([]*StudentAttendanceRow, error)
 	RecapRows(ctx context.Context, orgID string, year, month int, classID string, schoolIDs []string) ([]*RecapRow, error)
+
+	// Absence excuses (student/parent submitted, teacher decided)
+	CreateExcuse(ctx context.Context, excuse *Excuse) error
+	UpdateExcuse(ctx context.Context, excuse *Excuse) error
+	GetExcuse(ctx context.Context, orgID, id string) (*Excuse, error)
+	FindPendingExcuse(ctx context.Context, orgID, sessionID, studentID string) (*Excuse, error)
+	ListExcuses(ctx context.Context, orgID, classID, state string) ([]*Excuse, error)
 }

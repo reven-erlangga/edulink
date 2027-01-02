@@ -35,6 +35,11 @@ integration:
   # storage driver: memory | fs
   storage_driver: "memory"
   storage_dir: ""
+  # Messaging service receives academic event notifications. Empty disables.
+  messaging_base_url: ""
+  messaging_timeout: 3s
+  # Shared with messaging MESSAGING_INTERNAL_SECRET (DopBase); empty = caller-token only.
+  messaging_internal_secret: ""
 
 academic:
   class_capacity_min: 1

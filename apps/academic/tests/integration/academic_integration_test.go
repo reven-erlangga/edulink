@@ -117,7 +117,7 @@ func newIntegrationStack(t *testing.T) *integrationStack {
 		t.Fatalf("apply migration: %v", err)
 	}
 	conn.Release()
-	if _, err := pool.Exec(ctx, `TRUNCATE sync, ahist, afile, chk, att, ses, roll, curr, year, term, subj, cls, teach, slot, exam, grade, card, task, work, mat, file, vid CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE exc, sync, ahist, afile, chk, att, ses, roll, curr, year, term, subj, cls, teach, slot, exam, grade, card, task, work, mat, file, vid CASCADE`); err != nil {
 		pool.Close()
 		t.Fatalf("truncate tables: %v", err)
 	}
@@ -1206,4 +1206,91 @@ func TestAttendanceIntegrationPostgres(t *testing.T) {
 		testutil.Token(testutil.TeacherID, map[string]any{
 			"roles": []string{"teacher"}, "schools": []string{testutil.OtherSchoolID},
 		}), nil), http.StatusNotFound, "NOT_FOUND")
+}
+
+// TestIntegrationScopeDenyAndExcusePostgres proves the Postgres repositories
+// enforce teacher-class narrowing and persist the excuse workflow.
+func TestIntegrationScopeDenyAndExcusePostgres(t *testing.T) {
+	s := newIntegrationStack(t)
+	owner := testutil.OwnerToken()
+	teacher := testutil.TeacherToken()
+	student := testutil.StudentToken()
+	otherTeacher := testutil.Token("33333333-3333-4333-8333-333333333399", map[string]any{
+		"roles": []string{"teacher"}, "schools": []string{testutil.SchoolID},
+	})
+
+	periodResp := s.requireStatus(s.do(http.MethodPost, "/academic-years/period", owner, map[string]any{
+		"school_id": testutil.SchoolID, "start_date": "2026-07-01", "end_date": "2027-06-30",
+		"curriculum_code": "MERDEKA-SMA", "auto_years": 1, "make_active": true,
+	}), http.StatusCreated)
+	var period academicv1.CreateAcademicYearPeriodResponse
+	periodResp.decode(t, &period)
+	yearID := period.GetItems()[0].GetId()
+
+	subjResp := s.requireStatus(s.do(http.MethodPost, "/subjects", teacher, map[string]any{
+		"code": "MTK", "name": "Matematika",
+	}), http.StatusCreated)
+	var subj academicv1.CreateSubjectResponse
+	subjResp.decode(t, &subj)
+
+	classResp := s.requireStatus(s.do(http.MethodPost, "/classes", owner, map[string]any{
+		"school_id": testutil.SchoolID, "academic_year_id": yearID, "name": "X IPA 1",
+		"homeroom_teacher_id": testutil.TeacherID,
+	}), http.StatusCreated)
+	var class academicv1.CreateClassResponse
+	classResp.decode(t, &class)
+	classID := class.GetItem().GetId()
+	s.requireStatus(s.do(http.MethodPost, "/classes/"+classID+"/subjects", owner, map[string]any{
+		"subject_id": subj.GetItem().GetId(), "teacher_id": testutil.TeacherID, "weekly_hours": 4,
+	}), http.StatusOK)
+
+	// Cross-teacher create is denied by the Postgres EXISTS check.
+	s.requireError(s.do(http.MethodPost, "/assignments", otherTeacher, map[string]any{
+		"class_id": classID, "title": "Tugas Orang Lain",
+	}), http.StatusForbidden, "PERMISSION_DENIED")
+	s.requireStatus(s.do(http.MethodPost, "/assignments", teacher, map[string]any{
+		"class_id": classID, "title": "Tugas Sendiri",
+	}), http.StatusCreated)
+
+	s.requireStatus(s.do(http.MethodPut, "/attendance/classes/"+classID+"/roster", teacher, map[string]any{
+		"students": []map[string]any{
+			{"student_id": testutil.StudentID, "nis": "12345", "full_name": "Budi Santoso", "user_id": testutil.StudentUserID},
+		},
+	}), http.StatusOK)
+
+	sessionResp := s.requireStatus(s.do(http.MethodPost, "/attendance/sessions", teacher, map[string]any{
+		"class_id": classID, "session_date": "2027-01-05",
+	}), http.StatusCreated)
+	var sessionOut map[string]any
+	_ = json.Unmarshal(sessionResp.body, &sessionOut)
+	sessionID, _ := sessionOut["id"].(string)
+	if sessionID == "" {
+		t.Fatalf("session id missing: %s", sessionResp.body)
+	}
+
+	excuseResp := s.requireStatus(s.do(http.MethodPost, "/attendance/sessions/"+sessionID+"/excuse", student, map[string]any{
+		"status": "izin", "note": "demam",
+	}), http.StatusCreated)
+	var excuseOut map[string]any
+	_ = json.Unmarshal(excuseResp.body, &excuseOut)
+	excuseID, _ := excuseOut["id"].(string)
+	if excuseID == "" || excuseOut["state"] != "pending" {
+		t.Fatalf("excuse = %v", excuseOut)
+	}
+	if got := s.count(`SELECT count(*) FROM exc WHERE id=$1::uuid AND state='pending'`, excuseID); got != 1 {
+		t.Fatal("excuse not persisted")
+	}
+
+	s.requireError(s.do(http.MethodPost, "/attendance/excuses/"+excuseID+"/decide", otherTeacher, map[string]any{
+		"decision": "approved",
+	}), http.StatusForbidden, "PERMISSION_DENIED")
+	s.requireStatus(s.do(http.MethodPost, "/attendance/excuses/"+excuseID+"/decide", teacher, map[string]any{
+		"decision": "approved",
+	}), http.StatusOK)
+	if got := s.count(`SELECT count(*) FROM att WHERE session_id=$1::uuid AND student_id=$2::uuid AND status='izin'`, sessionID, testutil.StudentID); got != 1 {
+		t.Fatal("approved excuse attendance record not persisted")
+	}
+	if got := s.count(`SELECT count(*) FROM exc WHERE id=$1::uuid AND state='approved'`, excuseID); got != 1 {
+		t.Fatal("excuse decision not persisted")
+	}
 }

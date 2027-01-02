@@ -11,6 +11,10 @@ type Repository interface {
 	// Directory reads (classes/memberships derived from academic records).
 	GetClass(ctx context.Context, orgID, id string) (*ClassRef, error)
 	StudentClassIDs(ctx context.Context, orgID, studentID string) ([]string, error)
+	// ClassTeacherAssigned reports homeroom/teaching-load/timetable assignment.
+	ClassTeacherAssigned(ctx context.Context, orgID, classID, userID string) (bool, error)
+	// ClassStudentUserIDs returns linked user ids from the roster read-model.
+	ClassStudentUserIDs(ctx context.Context, orgID, classID string) ([]string, error)
 
 	// Assignments
 	ListAssignments(ctx context.Context, orgID string, in ListAssignmentsInput) ([]*Assignment, error)

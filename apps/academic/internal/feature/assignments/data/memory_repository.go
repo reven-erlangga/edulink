@@ -68,6 +68,42 @@ func (r *MemoryRepository) StudentClassIDs(_ context.Context, orgID, studentID s
 	return out, nil
 }
 
+func (r *MemoryRepository) ClassTeacherAssigned(_ context.Context, orgID, classID, userID string) (bool, error) {
+	r.store.Mu.RLock()
+	defer r.store.Mu.RUnlock()
+	cls, ok := r.store.Classes[classID]
+	if !ok || cls.OrgID != orgID {
+		return false, nil
+	}
+	if cls.HomeroomTeacherID == userID {
+		return true, nil
+	}
+	for _, teach := range r.store.ClassSubjects {
+		if teach.OrgID == orgID && teach.ClassID == classID && teach.TeacherID == userID {
+			return true, nil
+		}
+	}
+	for _, slot := range r.store.Slots {
+		if slot.OrgID == orgID && slot.ClassID == classID && slot.TeacherID == userID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *MemoryRepository) ClassStudentUserIDs(_ context.Context, orgID, classID string) ([]string, error) {
+	r.store.Mu.RLock()
+	defer r.store.Mu.RUnlock()
+	out := make([]string, 0)
+	for _, row := range r.store.Roster {
+		if row.OrgID == orgID && row.ClassID == classID && row.UserID != "" {
+			out = append(out, row.UserID)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 func (r *MemoryRepository) ListAssignments(_ context.Context, orgID string, in biz.ListAssignmentsInput) ([]*biz.Assignment, error) {
 	r.store.Mu.RLock()
 	defer r.store.Mu.RUnlock()

@@ -66,9 +66,9 @@ type PlatformClient interface {
 	GetStudentByUser(ctx context.Context, userID string) (*Student, error)
 	GetSetting(ctx context.Context, key string) (any, bool, error)
 	GetSchoolGeofence(ctx context.Context, schoolID string) (*SchoolGeofence, error)
-	// ListChildren returns student ids linked to a parent user. The current
-	// platform contract does not expose guardian links, so adapters may return
-	// ErrUnavailable; callers then deny access.
+	// ListChildren returns student ids linked to the authenticated parent.
+	// Platform resolves links from the forwarded caller token
+	// (GET /api/v1/my-children), so parentUserID is informational only.
 	ListChildren(ctx context.Context, parentUserID string) ([]string, error)
 }
 
@@ -194,9 +194,24 @@ func (c *HTTPPlatformClient) GetSchoolGeofence(ctx context.Context, schoolID str
 	return &out, nil
 }
 
-// ListChildren is not exposed by the current platform API.
-func (c *HTTPPlatformClient) ListChildren(ctx context.Context, parentUserID string) ([]string, error) {
-	return nil, ErrUnavailable
+// ListChildren returns the authenticated parent's children via platform
+// GET /api/v1/my-children (identity comes from the forwarded caller token).
+func (c *HTTPPlatformClient) ListChildren(ctx context.Context, _ string) ([]string, error) {
+	var resp struct {
+		Items []struct {
+			StudentID string `json:"student_id"`
+		} `json:"items"`
+	}
+	if err := c.do(ctx, "/api/v1/my-children", &resp); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(resp.Items))
+	for _, item := range resp.Items {
+		if item.StudentID != "" {
+			out = append(out, item.StudentID)
+		}
+	}
+	return out, nil
 }
 
 type unavailablePlatform struct{}
