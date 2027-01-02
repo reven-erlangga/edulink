@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"net/mail"
 	"net/url"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -120,6 +119,9 @@ func WithPolicy(policy SecurityPolicy) UsecaseOption {
 		if policy.IntrospectionTTL <= 0 {
 			policy.IntrospectionTTL = defaults.IntrospectionTTL
 		}
+		if policy.IntrospectionCacheMax <= 0 {
+			policy.IntrospectionCacheMax = defaults.IntrospectionCacheMax
+		}
 		uc.policy = policy
 		uc.policySet = true
 		if uc.limiter != nil {
@@ -128,6 +130,7 @@ func WithPolicy(policy SecurityPolicy) UsecaseOption {
 		}
 		if uc.cache != nil {
 			uc.cache.ttl = policy.IntrospectionTTL
+			uc.cache.maxEntries = policy.IntrospectionCacheMax
 		}
 	}
 }
@@ -188,6 +191,7 @@ type Usecase struct {
 	resetIPLimiter      *ipLimiter
 	resetAccountLimiter *ipLimiter
 	cache               *introspectionCache
+	sessionSvc          *SessionService
 }
 
 // NewUsecase builds an auth usecase. publicURL is the browser-facing Hydra URL.
@@ -217,10 +221,11 @@ func NewUsecase(users UserRepository, hydra HydraClient, publicURL string, opts 
 	uc.limiter = newIPLimiter(policy.IPMaxAttempts, policy.IPWindow)
 	uc.resetIPLimiter = newIPLimiter(20, 15*time.Minute)
 	uc.resetAccountLimiter = newIPLimiter(5, 15*time.Minute)
-	uc.cache = newIntrospectionCache(policy.IntrospectionTTL)
+	uc.cache = newIntrospectionCache(policy.IntrospectionTTL, policy.IntrospectionCacheMax)
 	for _, opt := range opts {
 		opt(uc)
 	}
+	uc.sessionSvc = newSessionService(uc.sessions, uc.hydra, uc.cache)
 	return uc
 }
 
@@ -451,6 +456,8 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 			Device:         device,
 			IP:             in.IP,
 			UserAgent:      in.UserAgent,
+			Source:         SessionSourceHydra,
+			HydraSessionID: hydraSessionIDFromIDToken(tokens.IDToken),
 			CreatedAt:      now,
 			LastSeenAt:     now,
 			ExpiresAt:      now.Add(uc.policy.SessionTTL),
@@ -510,6 +517,11 @@ func (uc *Usecase) Logout(ctx context.Context, in LogoutInput) (*LogoutOutput, e
 			subject = intro.Sub
 		}
 	}
+	if subject == "" && refresh != "" {
+		if intro, err := uc.hydra.Introspect(ctx, refresh); err == nil && intro.Active && intro.Sub != "" {
+			subject = intro.Sub
+		}
+	}
 
 	var errs []string
 	if refresh != "" {
@@ -523,18 +535,9 @@ func (uc *Usecase) Logout(ctx context.Context, in LogoutInput) (*LogoutOutput, e
 		}
 	}
 	if subject != "" {
-		if err := uc.hydra.DeleteLoginSessions(ctx, subject); err != nil {
-			errs = append(errs, "login_session")
+		if _, err := uc.sessionSvc.RevokeAll(ctx, subject, "", uc.now().UTC()); err != nil {
+			errs = append(errs, "sessions")
 		}
-		if deleter, ok := uc.hydra.(ConsentSessionDeleter); ok {
-			if err := deleter.DeleteConsentSessions(ctx, subject); err != nil {
-				errs = append(errs, "consent_session")
-			}
-		}
-		if uc.sessions != nil {
-			_, _ = uc.sessions.RevokeAllSessions(ctx, subject, "", uc.now().UTC())
-		}
-		uc.purgeCacheUser(subject, "")
 	}
 	if len(errs) > 0 {
 		return nil, apperr.LogoutFailed("gagal logout pada: " + strings.Join(errs, ", "))
@@ -754,24 +757,14 @@ func (uc *Usecase) ResetPassword(ctx context.Context, in ResetPasswordInput) err
 		}
 		return err
 	}
-	if user != nil && user.ID != "" {
-		if uc.sessions != nil {
-			_, _ = uc.sessions.RevokeAllSessions(ctx, user.ID, "", now)
-		}
-		if uc.hydra != nil {
-			// Best-effort: password is already changed, so session cleanup must
-			// not turn a successful reset into an error.
-			_ = uc.hydra.DeleteLoginSessions(ctx, user.ID)
-			if deleter, ok := uc.hydra.(ConsentSessionDeleter); ok {
-				_ = deleter.DeleteConsentSessions(ctx, user.ID)
-			}
-		}
-		uc.purgeCacheUser(user.ID, "")
-		uc.writeAudit(ctx, AuditEvent{
-			Action: "password.reset.completed", ActorUserID: user.ID, TargetUserID: user.ID,
-			OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP,
-		})
+	if uc.sessions != nil || uc.hydra != nil {
+		_, _ = uc.sessionSvc.RevokeAll(ctx, user.ID, "", now)
 	}
+	uc.purgeCacheUser(user.ID, "")
+	uc.writeAudit(ctx, AuditEvent{
+		Action: "password.reset.completed", ActorUserID: user.ID, TargetUserID: user.ID,
+		OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP,
+	})
 	return nil
 }
 
@@ -1044,8 +1037,8 @@ func (uc *Usecase) ChangePassword(ctx context.Context, token string, in ChangePa
 	if err := uc.users.UpdatePassword(ctx, user.ID, hash, now); err != nil {
 		return err
 	}
-	if uc.sessions != nil {
-		_, _ = uc.sessions.RevokeAllSessions(ctx, user.ID, in.CurrentSessID, now)
+	if uc.sessions != nil || uc.hydra != nil {
+		_, _ = uc.sessionSvc.RevokeAll(ctx, user.ID, in.CurrentSessID, now)
 	}
 	uc.purgeCacheUser(user.ID, in.CurrentSessID)
 	uc.writeAudit(ctx, AuditEvent{
@@ -1062,24 +1055,7 @@ func (uc *Usecase) ListSessions(ctx context.Context, token string) ([]Session, e
 	if err != nil {
 		return nil, err
 	}
-	if uc.sessions == nil {
-		return []Session{}, nil
-	}
-	sessions, err := uc.sessions.ListSessions(ctx, principal.UserID)
-	if err != nil {
-		return nil, err
-	}
-	now := uc.now().UTC()
-	out := make([]Session, 0, len(sessions))
-	for _, session := range sessions {
-		if !session.Active(now) {
-			continue
-		}
-		session.Current = session.ID == principal.SessionID
-		out = append(out, session)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
-	return out, nil
+	return uc.sessionSvc.List(ctx, principal.UserID, principal.SessionID, uc.now().UTC())
 }
 
 // RevokeSession revokes one session belonging to the authenticated caller.
@@ -1092,28 +1068,20 @@ func (uc *Usecase) RevokeSession(ctx context.Context, token, sessionID string) (
 	if sessionID == "" {
 		return false, apperr.Validation("session id wajib diisi")
 	}
-	if uc.sessions == nil {
+	if uc.sessionSvc == nil {
 		return false, apperr.NotFound("sesi tidak ditemukan")
 	}
 	now := uc.now().UTC()
-	existing, err := uc.sessions.GetSession(ctx, sessionID)
+	revoked, err := uc.sessionSvc.RevokeOne(ctx, principal.UserID, sessionID, now)
 	if err != nil {
 		if errors.Is(err, ErrSessionNotFound) {
 			return false, apperr.NotFound("sesi tidak ditemukan")
 		}
 		return false, err
 	}
-	if existing == nil || existing.UserID != principal.UserID {
-		return false, apperr.NotFound("sesi tidak ditemukan")
-	}
-	revoked, err := uc.sessions.RevokeSession(ctx, principal.UserID, sessionID, now)
-	if err != nil {
-		return false, err
-	}
 	if !revoked {
 		return false, apperr.NotFound("sesi tidak ditemukan")
 	}
-	uc.purgeCacheSession(sessionID)
 	uc.writeAudit(ctx, AuditEvent{
 		Action: "session.revoke", ActorUserID: principal.UserID, TargetUserID: principal.UserID,
 		OrganizationID: principal.OrganizationID, Tenant: principal.Tenant,
@@ -1135,23 +1103,12 @@ func (uc *Usecase) RevokeAllSessions(ctx context.Context, token string, keepCurr
 		keep = principal.SessionID
 	}
 	count := 0
-	if uc.sessions != nil {
-		n, err := uc.sessions.RevokeAllSessions(ctx, principal.UserID, keep, now)
+	if uc.sessionSvc != nil {
+		n, err := uc.sessionSvc.RevokeAll(ctx, principal.UserID, keep, now)
 		if err != nil {
-			return 0, err
+			return n, err
 		}
 		count = n
-	}
-	if keep == "" && uc.hydra != nil {
-		_ = uc.hydra.DeleteLoginSessions(ctx, principal.UserID)
-		if deleter, ok := uc.hydra.(ConsentSessionDeleter); ok {
-			_ = deleter.DeleteConsentSessions(ctx, principal.UserID)
-		}
-	}
-	if keep == "" {
-		uc.purgeCacheUser(principal.UserID, "")
-	} else {
-		uc.purgeCacheUser(principal.UserID, keep)
 	}
 	uc.writeAudit(ctx, AuditEvent{
 		Action: "session.revoke_all", ActorUserID: principal.UserID, TargetUserID: principal.UserID,
@@ -2079,14 +2036,8 @@ func (uc *Usecase) findManagedUser(ctx context.Context, principal *Principal, us
 }
 
 func (uc *Usecase) revokeUserCompletely(ctx context.Context, userID string, now time.Time) error {
-	if uc.sessions != nil {
-		_, _ = uc.sessions.RevokeAllSessions(ctx, userID, "", now)
-	}
-	if uc.hydra != nil {
-		_ = uc.hydra.DeleteLoginSessions(ctx, userID)
-		if deleter, ok := uc.hydra.(ConsentSessionDeleter); ok {
-			_ = deleter.DeleteConsentSessions(ctx, userID)
-		}
+	if uc.sessionSvc != nil {
+		_, _ = uc.sessionSvc.RevokeAll(ctx, userID, "", now)
 	}
 	uc.purgeCacheUser(userID, "")
 	return nil
@@ -2175,6 +2126,25 @@ func BuildSessionClaims(user *User, role string, sessionID ...string) map[string
 		claims["sid"] = strings.TrimSpace(sessionID[0])
 	}
 	return claims
+}
+
+// hydraSessionIDFromIDToken extracts the OIDC `sid` claim (Hydra login
+// session id) from the ID token returned by the token exchange.
+func hydraSessionIDFromIDToken(idToken string) string {
+	parts := strings.Split(strings.TrimSpace(idToken), ".")
+	if len(parts) < 2 {
+		return ""
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var claims map[string]any
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return ""
+	}
+	sid, _ := claims["sid"].(string)
+	return strings.TrimSpace(sid)
 }
 
 func normalizeIntrospection(intro Introspection) NormalizedClaims {
@@ -2411,6 +2381,7 @@ func (uc *Usecase) verifyLegacyHS256(token string, now time.Time) (NormalizedCla
 	}
 	schools := NormalizeIDs(firstClaimList([]map[string]any{payload}, "schools", "accessible_schools", "school_ids"))
 	classes := NormalizeIDs(firstClaimList([]map[string]any{payload}, "classes", "class_ids", "taught_classes", "homeroom_classes"))
+	sid := firstClaimString([]map[string]any{payload}, "sid", "session_id")
 	return NormalizedClaims{
 		Active:            true,
 		Sub:               sub,
@@ -2426,6 +2397,7 @@ func (uc *Usecase) verifyLegacyHS256(token string, now time.Time) (NormalizedCla
 		Schools:           nonNilStrings(schools),
 		AccessibleSchools: nonNilStrings(schools),
 		Classes:           nonNilStrings(classes),
+		SessionID:         sid,
 		Exp:               exp.Unix(),
 	}, nil
 }
@@ -2730,20 +2702,25 @@ func ipRateKey(ip, identifier string) string {
 // --- Introspection cache ----------------------------------------------------
 
 type cachedClaims struct {
-	claims    NormalizedClaims
-	expiresAt time.Time
-	userID    string
-	sessionID string
+	claims     NormalizedClaims
+	expiresAt  time.Time
+	insertedAt time.Time
+	userID     string
+	sessionID  string
 }
 
 type introspectionCache struct {
-	mu      sync.Mutex
-	ttl     time.Duration
-	entries map[string]cachedClaims
+	mu         sync.Mutex
+	ttl        time.Duration
+	maxEntries int
+	entries    map[string]cachedClaims
 }
 
-func newIntrospectionCache(ttl time.Duration) *introspectionCache {
-	return &introspectionCache{ttl: ttl, entries: map[string]cachedClaims{}}
+func newIntrospectionCache(ttl time.Duration, maxEntries int) *introspectionCache {
+	if maxEntries <= 0 {
+		maxEntries = DefaultSecurityPolicy().IntrospectionCacheMax
+	}
+	return &introspectionCache{ttl: ttl, maxEntries: maxEntries, entries: map[string]cachedClaims{}}
 }
 
 func cacheKey(token string) string {
@@ -2784,11 +2761,41 @@ func (c *introspectionCache) set(token string, claims NormalizedClaims, now time
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.entries[cacheKey(token)] = cachedClaims{
-		claims:    claims,
-		expiresAt: expires,
-		userID:    claims.UserID,
-		sessionID: claims.SessionID,
+	key := cacheKey(token)
+	if _, exists := c.entries[key]; !exists && c.maxEntries > 0 && len(c.entries) >= c.maxEntries {
+		// Prefer removing already-expired entries, then evict the earliest
+		// expiring/oldest entry so the cache stays bounded under token churn.
+		for k, entry := range c.entries {
+			if !entry.expiresAt.After(now) {
+				delete(c.entries, k)
+			}
+		}
+		if len(c.entries) >= c.maxEntries {
+			var evictKey string
+			var evictAt time.Time
+			first := true
+			for k, entry := range c.entries {
+				at := entry.expiresAt
+				if !entry.insertedAt.IsZero() && (first || entry.insertedAt.Before(at)) {
+					at = entry.insertedAt
+				}
+				if first || at.Before(evictAt) {
+					evictKey = k
+					evictAt = at
+					first = false
+				}
+			}
+			if evictKey != "" {
+				delete(c.entries, evictKey)
+			}
+		}
+	}
+	c.entries[key] = cachedClaims{
+		claims:     claims,
+		expiresAt:  expires,
+		insertedAt: now,
+		userID:     claims.UserID,
+		sessionID:  claims.SessionID,
 	}
 }
 

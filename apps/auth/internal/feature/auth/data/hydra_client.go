@@ -413,6 +413,16 @@ func (c *HydraClient) DeleteLoginSessions(ctx context.Context, subject string) e
 	return c.deleteSessionEndpoint(ctx, "/admin/oauth2/auth/sessions/login?subject="+url.QueryEscape(subject), false)
 }
 
+// DeleteLoginSessionByID invalidates a single Hydra login session by its
+// OIDC session id (the `sid` claim from the ID token).
+func (c *HydraClient) DeleteLoginSessionByID(ctx context.Context, sid string) error {
+	sid = strings.TrimSpace(sid)
+	if sid == "" {
+		return nil
+	}
+	return c.deleteSessionEndpoint(ctx, "/admin/oauth2/auth/sessions/login?sid="+url.QueryEscape(sid), false)
+}
+
 // DeleteConsentSessions invalidates all consent sessions (and associated
 // access/refresh tokens) for subject.
 func (c *HydraClient) DeleteConsentSessions(ctx context.Context, subject string) error {

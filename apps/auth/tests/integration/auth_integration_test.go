@@ -5,7 +5,9 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -163,7 +165,7 @@ func startIntegrationAuthServer(t *testing.T, h *integrationHydra) string {
 	return startIntegrationAuthServerWithRepo(t, h, data.NewMemoryUserRepository(data.DemoUsers()))
 }
 
-func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo integrationAuthRepository) string {
+func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo integrationAuthRepository, extra ...biz.UsecaseOption) string {
 	t.Helper()
 	cfg := conf.Default()
 	cfg.Hydra.PublicURL = h.publicURL
@@ -193,7 +195,7 @@ func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo 
 	cfg.Plunk.Timeout = conf.Duration{Duration: 10 * time.Second}
 
 	hydraClient := data.NewHydraClient(cfg.Hydra)
-	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL,
+	options := []biz.UsecaseOption{
 		biz.WithPasswordReset(repo, data.NewPlunkClient(cfg.Plunk), biz.PasswordResetPolicy{
 			ResetURL:           cfg.PasswordReset.URL,
 			ResetURLTemplate:   cfg.PasswordReset.URLTemplate,
@@ -212,7 +214,9 @@ func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo 
 			RequireDigit:     cfg.PasswordPolicy.RequireDigit,
 			RequireSymbol:    cfg.PasswordPolicy.RequireSymbol,
 		}),
-	)
+	}
+	options = append(options, extra...)
+	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL, options...)
 	logger := log.NewStdLogger(io.Discard)
 	svc := service.NewHTTPService(uc, logger)
 
@@ -326,8 +330,10 @@ func TestIntegrationLoginRefreshLogoutEveryRoleAgainstRealHydra(t *testing.T) {
 				"refresh_token":            newRefresh,
 				"post_logout_redirect_uri": "http://localhost:4321/auth/login",
 			}
+			hasIDToken := false
 			if idToken, ok := login["id_token"].(string); ok && idToken != "" {
 				logoutBody["id_token_hint"] = idToken
+				hasIDToken = true
 			}
 			status, logout := postIntegrationJSON(t, baseURL+"/api/v1/auth/logout", logoutBody)
 			if status != http.StatusOK {
@@ -338,6 +344,16 @@ func TestIntegrationLoginRefreshLogoutEveryRoleAgainstRealHydra(t *testing.T) {
 			}
 			if logout["subject"] != subject {
 				t.Fatalf("logout subject = %v, want %s", logout["subject"], subject)
+			}
+			logoutURL := fmt.Sprint(logout["logout_url"])
+			if hasIDToken {
+				// RP-initiated logout URL must be returned when id_token_hint +
+				// post_logout_redirect_uri are supplied.
+				if !strings.Contains(logoutURL, "/oauth2/sessions/logout?") ||
+					!strings.Contains(logoutURL, "id_token_hint=") ||
+					!strings.Contains(logoutURL, "post_logout_redirect_uri=") {
+					t.Fatalf("logout_url is not RP-initiated: %q", logoutURL)
+				}
 			}
 
 			intro = h.introspect(t, newAccess)
@@ -712,6 +728,34 @@ func TestIntegrationIntrospectionContractAndSessionRevoke(t *testing.T) {
 		t.Fatalf("me HTTP %d: %v", status, me)
 	}
 
+	// Sessions expose Hydra source + mapped Hydra session id.
+	status, sessionsResp := postIntegrationJSONAllowGET(t, baseURL+"/api/v1/auth/sessions", token)
+	if status != http.StatusOK {
+		t.Fatalf("sessions HTTP %d: %v", status, sessionsResp)
+	}
+	var secondHydraSID string
+	sessions, _ := sessionsResp["sessions"].([]any)
+	for _, raw := range sessions {
+		row, _ := raw.(map[string]any)
+		if row["id"] == secondSession {
+			if row["source"] != "hydra" {
+				t.Fatalf("second session source = %v, want hydra", row["source"])
+			}
+			secondHydraSID = fmt.Sprint(row["hydra_session_id"])
+			if secondHydraSID == "" || secondHydraSID == "<nil>" {
+				t.Fatalf("second session missing hydra_session_id: %v", row)
+			}
+		}
+	}
+	if secondHydraSID == "" {
+		t.Fatalf("second session not found in list: %v", sessionsResp)
+	}
+
+	// Warm the introspection cache for the second token, then revoke it.
+	if st, claims := postIntegrationJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": secondToken}); st != http.StatusOK || claims["active"] != true {
+		t.Fatalf("second token should start active: %d %v", st, claims)
+	}
+
 	req, err := http.NewRequest(http.MethodPost, baseURL+"/api/v1/auth/sessions/"+secondSession+"/revoke", nil)
 	if err != nil {
 		t.Fatalf("build revoke: %v", err)
@@ -732,6 +776,110 @@ func TestIntegrationIntrospectionContractAndSessionRevoke(t *testing.T) {
 	status, activeClaims := postIntegrationJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": token})
 	if status != http.StatusOK || activeClaims["active"] != true {
 		t.Fatalf("current session token should stay active: %d %v", status, activeClaims)
+	}
+}
+
+func legacyHS256Token(t *testing.T, secret string, claims map[string]any) string {
+	t.Helper()
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
+	raw, err := json.Marshal(claims)
+	if err != nil {
+		t.Fatalf("marshal legacy claims: %v", err)
+	}
+	payload := base64.RawURLEncoding.EncodeToString(raw)
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(header + "." + payload))
+	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return header + "." + payload + "." + sig
+}
+
+func TestIntegrationSessionLifecycleLegacyAndHydra(t *testing.T) {
+	h := newIntegrationHydra(t)
+	const (
+		teacherID = "00000000-0000-0000-0000-000000000109"
+		orgID     = "00000000-0000-0000-0000-000000000001"
+		legacyID  = "66666666-6666-4666-8666-666666666666"
+		legacySec = "legacy-e2e-secret"
+	)
+	now := time.Now().UTC()
+	repo := data.NewMemoryUserRepository(data.DemoUsers())
+	if err := repo.CreateSession(context.Background(), &biz.Session{
+		ID: legacyID, UserID: teacherID, OrganizationID: orgID, Tenant: "demo",
+		Device: "legacy-browser", IP: "10.1.0.9", Source: biz.SessionSourceLegacy,
+		CreatedAt: now.Add(-time.Hour), LastSeenAt: now, ExpiresAt: now.Add(24 * time.Hour),
+	}); err != nil {
+		t.Fatalf("create legacy session: %v", err)
+	}
+	baseURL := startIntegrationAuthServerWithRepo(t, h, repo, biz.WithLegacyJWT(legacySec, "edulink"))
+
+	legacyToken := legacyHS256Token(t, legacySec, map[string]any{
+		"sub": teacherID, "org": orgID, "tenant": "demo", "email": "teacher@demo.sch.id",
+		"name": "Demo teacher", "role": "teacher", "roles": []string{"teacher"},
+		"sid": legacyID, "iss": "edulink", "typ": "access",
+		"iat": now.Unix(), "exp": now.Add(15 * time.Minute).Unix(),
+	})
+	status, claims := postIntegrationJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": legacyToken})
+	if status != http.StatusOK || claims["active"] != true {
+		t.Fatalf("legacy token introspect = %d %v", status, claims)
+	}
+
+	status, login := postIntegrationJSON(t, baseURL+"/api/v1/auth/login", map[string]any{
+		"tenant": "demo", "identifier": "teacher@demo.sch.id",
+		"password": "demo-password", "role": "teacher", "device": "hydra-laptop",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("hydra login = %d %v", status, login)
+	}
+	token := fmt.Sprint(login["access_token"])
+	hydraSession := fmt.Sprint(login["session_id"])
+
+	status, sessionsResp := postIntegrationJSONAllowGET(t, baseURL+"/api/v1/auth/sessions", token)
+	if status != http.StatusOK {
+		t.Fatalf("sessions = %d %v", status, sessionsResp)
+	}
+	sourceByID := map[string]map[string]any{}
+	list, _ := sessionsResp["sessions"].([]any)
+	for _, raw := range list {
+		row, _ := raw.(map[string]any)
+		sourceByID[fmt.Sprint(row["id"])] = row
+	}
+	legacyRow := sourceByID[legacyID]
+	hydraRow := sourceByID[hydraSession]
+	if legacyRow == nil || legacyRow["source"] != "legacy" {
+		t.Fatalf("legacy session row = %v", legacyRow)
+	}
+	if hydraRow == nil || hydraRow["source"] != "hydra" || fmt.Sprint(hydraRow["hydra_session_id"]) == "" {
+		t.Fatalf("hydra session row = %v", hydraRow)
+	}
+
+	// Revoke legacy session through unified service: local only, legacy token dies.
+	req, err := http.NewRequest(http.MethodPost, baseURL+"/api/v1/auth/sessions/"+legacyID+"/revoke", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("revoke legacy request: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("revoke legacy HTTP %d", resp.StatusCode)
+	}
+	if st, claims := postIntegrationJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": legacyToken}); st != http.StatusOK || claims["active"] != false {
+		t.Fatalf("legacy token should be inactive after revoke: %d %v", st, claims)
+	}
+
+	// Revoke current Hydra session and confirm token becomes inactive via cache purge.
+	req, err = http.NewRequest(http.MethodPost, baseURL+"/api/v1/auth/sessions/"+hydraSession+"/revoke", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("revoke hydra request: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("revoke hydra HTTP %d", resp.StatusCode)
+	}
+	if st, claims := postIntegrationJSON(t, baseURL+"/api/v1/auth/introspect", map[string]any{"token": token}); st != http.StatusOK || claims["active"] != false {
+		t.Fatalf("hydra token should be inactive after revoke: %d %v", st, claims)
 	}
 }
 

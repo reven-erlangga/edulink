@@ -29,6 +29,9 @@ func TestDefaultConfigIsValid(t *testing.T) {
 	if cfg.PasswordPolicy.MinLength != 8 || cfg.PasswordPolicy.MaxLength != 128 {
 		t.Fatalf("unexpected password policy defaults: %+v", cfg.PasswordPolicy)
 	}
+	if cfg.Security.IntrospectionCacheMax != 2048 {
+		t.Fatalf("introspection cache max = %d, want 2048", cfg.Security.IntrospectionCacheMax)
+	}
 	if cfg.Plunk.BaseURL != "http://localhost:8092" || cfg.Plunk.TemplateID == "" ||
 		cfg.Plunk.PasswordResetTemplateID != "11111111-1111-4111-8111-111111111111" {
 		t.Fatalf("unexpected plunk defaults: %+v", cfg.Plunk)
@@ -49,6 +52,7 @@ func TestLoadAppliesEnvOverrides(t *testing.T) {
 	t.Setenv("AUTH_PASSWORD_REQUIRE_LOWER", "yes")
 	t.Setenv("AUTH_PASSWORD_REQUIRE_DIGIT", "1")
 	t.Setenv("AUTH_PASSWORD_REQUIRE_SYMBOL", "on")
+	t.Setenv("AUTH_INTROSPECTION_CACHE_MAX_ENTRIES", "512")
 	t.Setenv("AUTH_PLUNK_URL", "http://plunk:80")
 	t.Setenv("AUTH_PLUNK_API_KEY", "sk_override")
 	t.Setenv("AUTH_PLUNK_TEMPLATE_ID", "template-override")
@@ -77,6 +81,9 @@ func TestLoadAppliesEnvOverrides(t *testing.T) {
 		!cfg.PasswordPolicy.RequireUppercase || !cfg.PasswordPolicy.RequireLowercase ||
 		!cfg.PasswordPolicy.RequireDigit || !cfg.PasswordPolicy.RequireSymbol {
 		t.Fatalf("env password policy overrides not applied: %+v", cfg.PasswordPolicy)
+	}
+	if cfg.Security.IntrospectionCacheMax != 512 {
+		t.Fatalf("env introspection cache max not applied: %+v", cfg.Security)
 	}
 	if cfg.Plunk.BaseURL != "http://plunk:80" || cfg.Plunk.APIKey != "sk_override" ||
 		cfg.Plunk.TemplateID != "template-override" ||
@@ -153,6 +160,7 @@ database:
 		{"zero reset account max", func(c *conf.Config) { c.PasswordReset.AccountMaxRequests = 0 }},
 		{"zero reset rate window", func(c *conf.Config) { c.PasswordReset.RateWindow = conf.Duration{} }},
 		{"policy max below min", func(c *conf.Config) { c.PasswordPolicy.MinLength = 12; c.PasswordPolicy.MaxLength = 8 }},
+		{"zero introspection cache max", func(c *conf.Config) { c.Security.IntrospectionCacheMax = 0 }},
 		{"empty plunk url", func(c *conf.Config) { c.Plunk.BaseURL = "" }},
 		{"empty api key", func(c *conf.Config) { c.Plunk.APIKey = "" }},
 		{"empty template", func(c *conf.Config) { c.Plunk.TemplateID = "" }},

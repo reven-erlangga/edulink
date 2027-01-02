@@ -235,6 +235,12 @@ type AuthSession struct {
 	CreatedAt      time.Time
 }
 
+// Session source values.
+const (
+	SessionSourceLegacy = "legacy"
+	SessionSourceHydra  = "hydra"
+)
+
 // Session is a tracked auth login session with device metadata.
 type Session struct {
 	ID             string     `json:"id"`
@@ -244,6 +250,8 @@ type Session struct {
 	Device         string     `json:"device,omitempty"`
 	IP             string     `json:"ip,omitempty"`
 	UserAgent      string     `json:"user_agent,omitempty"`
+	Source         string     `json:"source,omitempty"`
+	HydraSessionID string     `json:"hydra_session_id,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
 	LastSeenAt     time.Time  `json:"last_seen_at,omitempty"`
 	ExpiresAt      time.Time  `json:"expires_at"`
@@ -313,31 +321,33 @@ func DefaultPasswordPolicy() PasswordPolicy {
 
 // SecurityPolicy carries login throttling, lockout, session and invitation rules.
 type SecurityPolicy struct {
-	LoginMaxAttempts  int
-	LoginLockDuration time.Duration
-	IPMaxAttempts     int
-	IPWindow          time.Duration
-	SessionTTL        time.Duration
-	InvitationTTL     time.Duration
-	InvitationURL     string
-	ActivationTTL     time.Duration
-	MinPasswordLength int
-	IntrospectionTTL  time.Duration
+	LoginMaxAttempts      int
+	LoginLockDuration     time.Duration
+	IPMaxAttempts         int
+	IPWindow              time.Duration
+	SessionTTL            time.Duration
+	InvitationTTL         time.Duration
+	InvitationURL         string
+	ActivationTTL         time.Duration
+	MinPasswordLength     int
+	IntrospectionTTL      time.Duration
+	IntrospectionCacheMax int
 }
 
 // DefaultSecurityPolicy returns development-safe defaults matching backend.
 func DefaultSecurityPolicy() SecurityPolicy {
 	return SecurityPolicy{
-		LoginMaxAttempts:  5,
-		LoginLockDuration: 15 * time.Minute,
-		IPMaxAttempts:     5,
-		IPWindow:          15 * time.Minute,
-		SessionTTL:        30 * 24 * time.Hour,
-		InvitationTTL:     7 * 24 * time.Hour,
-		InvitationURL:     "http://localhost:4321/auth/invite",
-		ActivationTTL:     7 * 24 * time.Hour,
-		MinPasswordLength: 8,
-		IntrospectionTTL:  30 * time.Second,
+		LoginMaxAttempts:      5,
+		LoginLockDuration:     15 * time.Minute,
+		IPMaxAttempts:         5,
+		IPWindow:              15 * time.Minute,
+		SessionTTL:            30 * 24 * time.Hour,
+		InvitationTTL:         7 * 24 * time.Hour,
+		InvitationURL:         "http://localhost:4321/auth/invite",
+		ActivationTTL:         7 * 24 * time.Hour,
+		MinPasswordLength:     8,
+		IntrospectionTTL:      30 * time.Second,
+		IntrospectionCacheMax: 2048,
 	}
 }
 

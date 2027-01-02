@@ -46,6 +46,7 @@ services:
       AUTH_IP_WINDOW_SECONDS: "${AUTH_IP_WINDOW_SECONDS:-900}"
       AUTH_SESSION_TTL: "${AUTH_SESSION_TTL:-720h}"
       AUTH_INTROSPECTION_CACHE_TTL: "${AUTH_INTROSPECTION_CACHE_TTL:-30s}"
+      AUTH_INTROSPECTION_CACHE_MAX_ENTRIES: "${AUTH_INTROSPECTION_CACHE_MAX_ENTRIES:-2048}"
       AUTH_ACTIVATION_TTL: "${AUTH_ACTIVATION_TTL:-168h}"
       AUTH_INVITATION_URL: "${AUTH_INVITATION_URL:-http://localhost:4321/auth/invite}"
       AUTH_INVITATION_TTL: "${AUTH_INVITATION_TTL:-168h}"
@@ -95,6 +96,7 @@ services:
       - ./scripts/seed_dev_users.sql:/docker-entrypoint-initdb.d/02_seed_dev_users.sql:ro
       - ./migrations/0002_password_reset.sql:/docker-entrypoint-initdb.d/03_password_reset.sql:ro
       - ./migrations/0003_identity_core.sql:/docker-entrypoint-initdb.d/04_identity_core.sql:ro
+      - ./migrations/0004_session_lifecycle.sql:/docker-entrypoint-initdb.d/05_session_lifecycle.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U auth -d edulink_auth"]
       interval: 5s

@@ -40,6 +40,7 @@ type fakeHydra struct {
 	codes            map[string]*fakeCode
 	tokens           map[string]*fakeToken
 	deleted          []string
+	deletedSIDs      []string
 }
 
 type fakeLoginState struct {
@@ -284,7 +285,8 @@ func (f *fakeHydra) issueTokens(subject string, claims map[string]string) map[st
 	seq := f.seq + 1
 	access := fmt.Sprintf("access-%d", seq)
 	refresh := fmt.Sprintf("refresh-%d", seq)
-	idToken := fmt.Sprintf("id-%d", seq)
+	sid := fmt.Sprintf("hydra-sid-%d", seq)
+	idToken := fakeJWT(map[string]any{"sid": sid, "sub": subject})
 	f.seq++
 	f.tokens[access] = &fakeToken{value: access, kind: "access", subject: subject, claims: claims, active: true}
 	f.tokens[refresh] = &fakeToken{value: refresh, kind: "refresh", subject: subject, claims: claims, active: true}
@@ -296,6 +298,12 @@ func (f *fakeHydra) issueTokens(subject string, claims map[string]string) map[st
 		"scope":         "openid offline_access",
 		"expires_in":    900,
 	}
+}
+
+func fakeJWT(claims map[string]any) string {
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
+	payload, _ := json.Marshal(claims)
+	return header + "." + base64.RawURLEncoding.EncodeToString(payload) + ".sig"
 }
 
 func (f *fakeHydra) handleRevoke(w http.ResponseWriter, r *http.Request) {
@@ -339,7 +347,11 @@ func (f *fakeHydra) handleDeleteLoginSessions(w http.ResponseWriter, r *http.Req
 		return
 	}
 	f.mu.Lock()
-	f.deleted = append(f.deleted, r.URL.Query().Get("subject"))
+	if sid := r.URL.Query().Get("sid"); sid != "" {
+		f.deletedSIDs = append(f.deletedSIDs, sid)
+	} else {
+		f.deleted = append(f.deleted, r.URL.Query().Get("subject"))
+	}
 	f.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -360,6 +372,26 @@ func (f *fakeHydra) deletedSubject(subject string) bool {
 		}
 	}
 	return false
+}
+
+func (f *fakeHydra) deletedSID(sid string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, s := range f.deletedSIDs {
+		if s == sid {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeHydra) registerAccessToken(token, subject string, claims map[string]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.tokens == nil {
+		f.tokens = map[string]*fakeToken{}
+	}
+	f.tokens[token] = &fakeToken{value: token, kind: "access", subject: subject, claims: claims, active: true}
 }
 
 func writeOAuthError(w http.ResponseWriter, code string) {

@@ -26,7 +26,9 @@ type fakeHydra struct {
 	revokeErr        error
 	introspection    biz.Introspection
 	introspectErr    error
+	introspectCalls  int
 	deletedSubjects  []string
+	deletedSIDs      []string
 	deleteErr        error
 	beginErr         error
 	acceptErr        error
@@ -91,6 +93,7 @@ func (f *fakeHydra) RevokeToken(_ context.Context, token, _ string) error {
 }
 
 func (f *fakeHydra) Introspect(_ context.Context, _ string) (biz.Introspection, error) {
+	f.introspectCalls++
 	if f.introspectErr != nil {
 		return biz.Introspection{}, f.introspectErr
 	}
@@ -102,6 +105,14 @@ func (f *fakeHydra) DeleteLoginSessions(_ context.Context, subject string) error
 		return f.deleteErr
 	}
 	f.deletedSubjects = append(f.deletedSubjects, subject)
+	return nil
+}
+
+func (f *fakeHydra) DeleteLoginSessionByID(_ context.Context, sid string) error {
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+	f.deletedSIDs = append(f.deletedSIDs, sid)
 	return nil
 }
 

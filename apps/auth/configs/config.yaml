@@ -64,6 +64,7 @@ security:
   ip_window_seconds: 900
   session_ttl: 720h
   introspection_cache_ttl: 30s
+  introspection_cache_max_entries: 2048
   activation_ttl: 168h
 
 invitations:

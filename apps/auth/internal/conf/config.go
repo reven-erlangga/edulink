@@ -52,6 +52,7 @@ type SecurityConfig struct {
 	IPWindowSeconds       int      `yaml:"ip_window_seconds"`
 	SessionTTL            Duration `yaml:"session_ttl"`
 	IntrospectionCacheTTL Duration `yaml:"introspection_cache_ttl"`
+	IntrospectionCacheMax int      `yaml:"introspection_cache_max_entries"`
 	ActivationTTL         Duration `yaml:"activation_ttl"`
 }
 
@@ -211,6 +212,7 @@ func Default() *Config {
 			IPWindowSeconds:       900,
 			SessionTTL:            Duration{30 * 24 * time.Hour},
 			IntrospectionCacheTTL: Duration{30 * time.Second},
+			IntrospectionCacheMax: 2048,
 			ActivationTTL:         Duration{7 * 24 * time.Hour},
 		},
 		Invitations: InvitationConfig{
@@ -389,6 +391,11 @@ func applyEnv(cfg *Config) {
 			cfg.Security.IntrospectionCacheTTL = Duration{d}
 		}
 	}
+	if v := os.Getenv("AUTH_INTROSPECTION_CACHE_MAX_ENTRIES"); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.Security.IntrospectionCacheMax = n
+		}
+	}
 	if v := os.Getenv("AUTH_ACTIVATION_TTL"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			cfg.Security.ActivationTTL = Duration{d}
@@ -505,6 +512,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Security.SessionTTL.Duration <= 0 || c.Security.IntrospectionCacheTTL.Duration <= 0 || c.Security.ActivationTTL.Duration <= 0 {
 		return fmt.Errorf("security durations must be positive")
+	}
+	if c.Security.IntrospectionCacheMax <= 0 {
+		return fmt.Errorf("security.introspection_cache_max_entries must be positive")
 	}
 	if strings.TrimSpace(c.Invitations.URL) == "" || c.Invitations.TTL.Duration <= 0 {
 		return fmt.Errorf("invitations.url and invitations.ttl are required")
