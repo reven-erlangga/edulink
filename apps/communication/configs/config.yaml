@@ -29,6 +29,15 @@ asset:
   base_url: "http://localhost:8103"
   timeout_secs: 5
 
+search:
+  # Global chat search backed by Meilisearch. Empty meili_url disables it.
+  meili_url: "http://127.0.0.1:7700"
+  meili_key: ""
+  meili_index: "edulink_communication"
+  timeout_secs: 3
+  page_default: 20
+  page_max: 50
+
 chat:
   max_text_len: 2000
   max_attachments: 5
