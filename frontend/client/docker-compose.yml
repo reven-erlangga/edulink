@@ -4,14 +4,6 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
-include:
-  - ../../infra/dopbase/docker-compose.yml
-  - ../../infra/hydra/docker-compose.yml
-  - ../../infra/tolgee/docker-compose.yml
-  - ../../infra/openobserve/docker-compose.yml
-  - ../../infra/otel-collector/docker-compose.yml
-  - ../../infra/reportportal/docker-compose.yml
-
 services:
   client:
     build:
@@ -33,6 +25,8 @@ services:
       HYDRA_CLIENT_EDULINK_CLIENT_SECRET: "${HYDRA_CLIENT_SECRET:-dev-only-hydra-client-secret}"
       HYDRA_CLIENT_EDULINK_TEACHER_SECRET: "${HYDRA_TEACHER_CLIENT_SECRET:-dev-only-hydra-teacher-secret}"
       HYDRA_CLIENT_EDULINK_EDUCATION_SECRET: "${HYDRA_EDUCATION_CLIENT_SECRET:-dev-only-hydra-education-secret}"
+      # apps/auth REST (forgot/reset password BFF); internal compose DNS.
+      AUTH_SERVICE_URL: "${AUTH_SERVICE_URL:-http://auth:8102}"
     depends_on:
       dopbase:
         condition: service_healthy

@@ -124,8 +124,8 @@ cargo run
 
 # tests
 cargo test                       # unit + feature tests (hermetic)
-ACCESS_E2E=1 cargo test --test e2e_access   # real PostgreSQL at :5444
+ACCESS_E2E=1 cargo test --test integration_access   # real PostgreSQL at :5444
 
 # compose (profile access)
-docker compose -f apps/access/docker-compose.yml --profile access up --build
+COMPOSE_PROFILES=access docker compose up -d --build access
 ```

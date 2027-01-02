@@ -8,9 +8,6 @@ x-logging: &default-logging
 # Includes the shared DopBase module for secret loading. When the `sso` profile
 # (apps/auth + infra/hydra) is active, access verifies Hydra-issued OAuth2
 # tokens through the shared compose network at `http://hydra:4445`.
-include:
-  - ../../infra/dopbase/docker-compose.yml
-
 services:
   access:
     build:

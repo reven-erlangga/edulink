@@ -145,7 +145,7 @@ cd apps/asset
 cargo run
 
 # Docker Compose (loads secrets via DopBase)
-DOPBASE_ASSET_TOKEN=... docker compose -f apps/asset/docker-compose.yml up --build
+DOPBASE_ASSET_TOKEN=... docker compose up -d --build asset
 ```
 
 The service applies `migrations/0001_create_assets.sql` idempotently on startup

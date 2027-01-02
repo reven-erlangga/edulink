@@ -78,10 +78,22 @@ func main() {
 	plunk := data.NewPlunkClient(cfg.Plunk)
 	options := []biz.UsecaseOption{
 		biz.WithPasswordReset(resets, plunk, biz.PasswordResetPolicy{
-			ResetURL:          cfg.PasswordReset.URL,
-			TokenTTL:          cfg.PasswordReset.TokenTTL.Duration,
-			Cooldown:          cfg.PasswordReset.Cooldown.Duration,
-			MinPasswordLength: cfg.PasswordReset.MinPasswordLength,
+			ResetURL:           cfg.PasswordReset.URL,
+			ResetURLTemplate:   cfg.PasswordReset.URLTemplate,
+			TokenTTL:           cfg.PasswordReset.TokenTTL.Duration,
+			Cooldown:           cfg.PasswordReset.Cooldown.Duration,
+			MinPasswordLength:  cfg.PasswordReset.MinPasswordLength,
+			IPMaxRequests:      cfg.PasswordReset.IPMaxRequests,
+			AccountMaxRequests: cfg.PasswordReset.AccountMaxRequests,
+			RateWindow:         cfg.PasswordReset.RateWindow.Duration,
+		}),
+		biz.WithPasswordPolicy(biz.PasswordPolicy{
+			MinLength:        cfg.PasswordPolicy.MinLength,
+			MaxLength:        cfg.PasswordPolicy.MaxLength,
+			RequireUppercase: cfg.PasswordPolicy.RequireUppercase,
+			RequireLowercase: cfg.PasswordPolicy.RequireLowercase,
+			RequireDigit:     cfg.PasswordPolicy.RequireDigit,
+			RequireSymbol:    cfg.PasswordPolicy.RequireSymbol,
 		}),
 		biz.WithInvitationMailer(plunk),
 		biz.WithPolicy(biz.SecurityPolicy{

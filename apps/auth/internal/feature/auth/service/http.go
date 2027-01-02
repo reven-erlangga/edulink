@@ -47,6 +47,7 @@ func (s *HTTPService) Register(r *khttp.Router) {
 	r.POST("/api/v1/auth/logout", s.Logout)
 	r.POST("/api/v1/auth/forgot-password", s.ForgotPassword)
 	r.POST("/api/v1/auth/reset-password", s.ResetPassword)
+	r.GET("/api/v1/auth/password-policy", s.PasswordPolicy)
 	r.POST("/api/v1/auth/introspect", s.Introspect)
 
 	r.GET("/api/v1/auth/me", s.Me)
@@ -232,6 +233,7 @@ func (s *HTTPService) Logout(ctx khttp.Context) error {
 
 type forgotPasswordRequest struct {
 	Tenant     string `json:"tenant"`
+	Subdomain  string `json:"subdomain"`
 	Email      string `json:"email"`
 	Identifier string `json:"identifier"`
 }
@@ -242,8 +244,10 @@ type forgotPasswordResponse struct {
 }
 
 // ForgotPassword starts the password reset flow with an enumeration-safe
-// response. Validation and configuration errors keep their status; runtime
-// lookup/token/email failures are logged and masked as the generic success.
+// response. Tenant is taken from the explicit body field (server-to-server BFF
+// call) or derived from the server-validated Host header. Validation errors
+// keep their status; rate limits return 429 RATE_LIMITED; lookup/token/email
+// failures are logged and masked as the generic success.
 func (s *HTTPService) ForgotPassword(ctx khttp.Context) error {
 	var req forgotPasswordRequest
 	if err := ctx.Bind(&req); err != nil {
@@ -253,13 +257,28 @@ func (s *HTTPService) ForgotPassword(ctx khttp.Context) error {
 	if email == "" {
 		email = req.Identifier
 	}
+	r := ctx.Request()
+	tenant := firstNonEmptyString(req.Tenant, req.Subdomain)
+	if tenant == "" {
+		tenant = biz.TenantFromHost(r.Host)
+	}
+	scheme := "http"
+	if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
+		scheme = proto
+	} else if r.TLS != nil {
+		scheme = "https"
+	}
 	err := s.uc.ForgotPassword(ctx.Request().Context(), biz.ForgotPasswordInput{
-		Tenant: req.Tenant,
-		Email:  email,
+		Tenant:    tenant,
+		Email:     email,
+		IP:        clientIP(r),
+		UserAgent: userAgent(r),
+		Host:      r.Host,
+		Scheme:    scheme,
 	})
 	if err != nil {
 		var appErr *apperr.Error
-		if errors.As(err, &appErr) && (appErr.Code == "VALIDATION_FAILED" || appErr.Code == "PASSWORD_RESET_UNAVAILABLE") {
+		if errors.As(err, &appErr) && (appErr.Code == "VALIDATION_FAILED" || appErr.Code == "PASSWORD_RESET_UNAVAILABLE" || appErr.Code == "RATE_LIMITED") {
 			return s.handleError(err)
 		}
 		s.log.Errorf("forgot password failed: %v", err)
@@ -268,6 +287,37 @@ func (s *HTTPService) ForgotPassword(ctx khttp.Context) error {
 		Status:  "ok",
 		Message: biz.ForgotPasswordMessage,
 	})
+}
+
+type passwordPolicyResponse struct {
+	MinLength        int  `json:"min_length"`
+	MaxLength        int  `json:"max_length"`
+	RequireUppercase bool `json:"require_uppercase"`
+	RequireLowercase bool `json:"require_lowercase"`
+	RequireDigit     bool `json:"require_digit"`
+	RequireSymbol    bool `json:"require_symbol"`
+}
+
+// PasswordPolicy exposes the effective password policy for frontend hints.
+func (s *HTTPService) PasswordPolicy(ctx khttp.Context) error {
+	policy := s.uc.PasswordPolicy()
+	return ctx.JSON(stdhttp.StatusOK, passwordPolicyResponse{
+		MinLength:        policy.MinLength,
+		MaxLength:        policy.MaxLength,
+		RequireUppercase: policy.RequireUppercase,
+		RequireLowercase: policy.RequireLowercase,
+		RequireDigit:     policy.RequireDigit,
+		RequireSymbol:    policy.RequireSymbol,
+	})
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 type resetPasswordRequest struct {

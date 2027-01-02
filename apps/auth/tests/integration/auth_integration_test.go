@@ -176,10 +176,15 @@ func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo 
 	cfg.Hydra.Timeout = conf.Duration{Duration: 10 * time.Second}
 	cfg.Server.Timeout = conf.Duration{Duration: 20 * time.Second}
 	cfg.Database.UserStore = "memory"
-	cfg.PasswordReset.URL = envOr("AUTH_E2E_PASSWORD_RESET_URL", "http://localhost:4321/auth/reset-password")
+	cfg.PasswordReset.URL = envOr("AUTH_E2E_PASSWORD_RESET_URL", "http://localhost:4321/auth/forgot-password")
+	cfg.PasswordReset.URLTemplate = envOr("AUTH_E2E_PASSWORD_RESET_URL_TEMPLATE", "http://{tenant}.localhost:4321/auth/forgot-password")
 	cfg.PasswordReset.TokenTTL = conf.Duration{Duration: 30 * time.Minute}
 	cfg.PasswordReset.Cooldown = conf.Duration{Duration: 60 * time.Second}
 	cfg.PasswordReset.MinPasswordLength = 8
+	cfg.PasswordReset.IPMaxRequests = 20
+	cfg.PasswordReset.AccountMaxRequests = 5
+	cfg.PasswordReset.RateWindow = conf.Duration{Duration: 15 * time.Minute}
+	cfg.PasswordPolicy = conf.PasswordPolicyConfig{MinLength: 8, MaxLength: 128}
 	cfg.Plunk.BaseURL = envOr("AUTH_E2E_PLUNK_URL", "http://localhost:8092")
 	cfg.Plunk.APIKey = envOr("AUTH_E2E_PLUNK_API_KEY", "sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx")
 	cfg.Plunk.TemplateID = envOr("AUTH_E2E_PLUNK_TEMPLATE_ID", "11111111-1111-4111-8111-111111111111")
@@ -190,10 +195,22 @@ func startIntegrationAuthServerWithRepo(t *testing.T, h *integrationHydra, repo 
 	hydraClient := data.NewHydraClient(cfg.Hydra)
 	uc := biz.NewUsecase(repo, hydraClient, cfg.Hydra.PublicURL,
 		biz.WithPasswordReset(repo, data.NewPlunkClient(cfg.Plunk), biz.PasswordResetPolicy{
-			ResetURL:          cfg.PasswordReset.URL,
-			TokenTTL:          cfg.PasswordReset.TokenTTL.Duration,
-			Cooldown:          cfg.PasswordReset.Cooldown.Duration,
-			MinPasswordLength: cfg.PasswordReset.MinPasswordLength,
+			ResetURL:           cfg.PasswordReset.URL,
+			ResetURLTemplate:   cfg.PasswordReset.URLTemplate,
+			TokenTTL:           cfg.PasswordReset.TokenTTL.Duration,
+			Cooldown:           cfg.PasswordReset.Cooldown.Duration,
+			MinPasswordLength:  cfg.PasswordReset.MinPasswordLength,
+			IPMaxRequests:      cfg.PasswordReset.IPMaxRequests,
+			AccountMaxRequests: cfg.PasswordReset.AccountMaxRequests,
+			RateWindow:         cfg.PasswordReset.RateWindow.Duration,
+		}),
+		biz.WithPasswordPolicy(biz.PasswordPolicy{
+			MinLength:        cfg.PasswordPolicy.MinLength,
+			MaxLength:        cfg.PasswordPolicy.MaxLength,
+			RequireUppercase: cfg.PasswordPolicy.RequireUppercase,
+			RequireLowercase: cfg.PasswordPolicy.RequireLowercase,
+			RequireDigit:     cfg.PasswordPolicy.RequireDigit,
+			RequireSymbol:    cfg.PasswordPolicy.RequireSymbol,
 		}),
 	)
 	logger := log.NewStdLogger(io.Discard)
@@ -431,7 +448,7 @@ func waitForResetEmail(t *testing.T, recipient string, timeout time.Duration) ma
 					matchesRecipient = true
 				}
 			}
-			if !matchesRecipient || msg.Subject != "Reset Password EduLink" {
+			if !matchesRecipient || msg.Subject != "Atur Ulang Kata Sandi EduLink" {
 				continue
 			}
 			return mailpitDetail(t, msg.ID)
@@ -443,7 +460,7 @@ func waitForResetEmail(t *testing.T, recipient string, timeout time.Duration) ma
 	}
 }
 
-var resetLinkPattern = regexp.MustCompile(`http://localhost:4321/auth/reset-password\?token=([A-Za-z0-9_-]+)`)
+var resetLinkPattern = regexp.MustCompile(`http://demo\.localhost:4321/auth/forgot-password\?token=([A-Za-z0-9_-]+)`)
 
 func TestIntegrationForgotPasswordAgainstRealPlunkAndHydra(t *testing.T) {
 	h := newIntegrationHydra(t)
@@ -473,8 +490,17 @@ func TestIntegrationForgotPasswordAgainstRealPlunkAndHydra(t *testing.T) {
 
 	mail := waitForResetEmail(t, "teacher@demo.sch.id", 20*time.Second)
 	body := mail.HTML + "\n" + mail.Text
-	if !strings.Contains(body, "Atur Ulang Password") || !strings.Contains(body, "demo") {
-		t.Fatalf("rendered reset email missing expected Indonesian template content: %q", body)
+	for _, want := range []string{
+		"Atur Ulang Kata Sandi",
+		"teacher@demo.sch.id",
+		"demo",
+		"hanya dapat digunakan",
+		"jangan bagikan tautan",
+		"http://demo.localhost:4321/auth/login",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("rendered reset email missing expected content %q: %q", want, body)
+		}
 	}
 	match := resetLinkPattern.FindStringSubmatch(body)
 	if len(match) != 2 {

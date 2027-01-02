@@ -3,20 +3,21 @@
 This directory holds reusable infrastructure Compose modules. Each folder owns
 its service definitions, volumes, ports, and health checks.
 
-The root `docker-compose.yml` only includes the deployable service composes:
+The root `docker-compose.yml` includes the shared infrastructure modules once
+and then all deployable service composes:
 
 ```text
 docker-compose.yml
-├── backend/docker-compose.yml          # backend + backend-postgres + backend-redis
-├── portal/docker-compose.yml           # portal + portal-postgres + portal-redis
-├── frontend/client/docker-compose.yml  # client admin app
+├── infra/{dopbase,hydra,plunk,reportportal,temporal,openobserve,fluent-bit,otel-collector,tolgee}/docker-compose.yml
 ├── infra/pingap/docker-compose.yml      # Pingap API gateway (profile gateway)
-├── apps/auth/docker-compose.yml        # Go Kratos auth service (profile sso)
-└── apps/asset/docker-compose.yml       # Asset service (Rust + Rocket) + DopBase
+├── portal/docker-compose.yml            # portal + portal-postgres + portal-redis
+├── frontend/client/docker-compose.yml   # client admin app
+└── apps/*/docker-compose.yml            # microservices + their own data stores
 ```
 
-Each service compose includes only the shared infra modules it consumes, and
-owns its own data stores. There is no shared PostgreSQL or Redis module.
+Each service compose owns its own data stores. Shared infrastructure is
+centralized in the root include so loading all services does not duplicate
+shared service definitions or validated list fields.
 
 ## Layout
 
@@ -44,22 +45,14 @@ apps/auth/docker-compose.yml             # Go Kratos auth service (profile sso)
 apps/asset/docker-compose.yml            # Asset service (Rust + Rocket) + DopBase
 ```
 
-## Shared Modules per Service
+## Shared Modules
 
-Shared infrastructure used across services is included from each consuming
-service's compose file:
-
-| Service compose | Included infra modules |
-|---|---|
-| `backend/docker-compose.yml` | `dopbase`, `hydra`, `openobserve`, `otel-collector`, `reportportal` |
-| `portal/docker-compose.yml` | `dopbase`, `temporal`, `openobserve`, `otel-collector`, `reportportal` |
-| `frontend/client/docker-compose.yml` | `dopbase`, `hydra`, `tolgee`, `openobserve`, `otel-collector`, `reportportal` |
-| `apps/auth/docker-compose.yml` | `dopbase`, `hydra`, `plunk`, `openobserve`, `fluent-bit`, `reportportal` + own `auth-postgres` (profile `sso`) |
-| `infra/pingap/docker-compose.yml` | self-contained `pingap` gateway service (profile `gateway`) |
-| `apps/asset/docker-compose.yml` | `dopbase` |
-
-Compose deduplicates repeated includes, so a shared module can be included by
-several service composes without creating duplicate containers.
+Shared infrastructure modules (`dopbase`, `hydra`, `plunk`, `reportportal`,
+`temporal`, `openobserve`, `fluent-bit`, `otel-collector`, `tolgee`) are included
+once from the root `docker-compose.yml`. Service compose files no longer include
+them individually, so run service stacks through the root compose with the
+relevant profiles (for example `COMPOSE_PROFILES=sso,email docker compose up -d auth`,
+or `COMPOSE_PROFILES=sso,observability,email` for the auth audit pipeline).
 
 ## Dynamic Toggles (Profiles)
 

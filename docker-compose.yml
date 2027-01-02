@@ -1,10 +1,20 @@
 name: edulink
 
-# Root compose only includes deployable services. Each service compose owns its
-# data stores and includes the shared infrastructure modules it consumes.
+# Root compose includes shared infrastructure modules once plus the deployable
+# services. Each service compose owns its data stores; shared infrastructure is
+# included here to avoid duplicate merges when all services are loaded together.
 # Optional infrastructure is enabled through Docker Compose profiles/toggles
 # (see `.env.example` and `infra/README.md`).
 include:
+  - path: infra/dopbase/docker-compose.yml
+  - path: infra/hydra/docker-compose.yml
+  - path: infra/plunk/docker-compose.yml
+  - path: infra/reportportal/docker-compose.yml
+  - path: infra/temporal/docker-compose.yml
+  - path: infra/openobserve/docker-compose.yml
+  - path: infra/fluent-bit/docker-compose.yml
+  - path: infra/otel-collector/docker-compose.yml
+  - path: infra/tolgee/docker-compose.yml
   - path: portal/docker-compose.yml
   - path: frontend/client/docker-compose.yml
   - path: infra/pingap/docker-compose.yml

@@ -113,3 +113,9 @@ func ResetTokenInvalid() *Error {
 func PasswordResetUnavailable(message string) *Error {
 	return New(503, "PASSWORD_RESET_UNAVAILABLE", message)
 }
+
+// ResetRateLimited is returned when forgot-password exceeds its per-IP or
+// per-account request budget. The code stays RATE_LIMITED for client parity.
+func ResetRateLimited() *Error {
+	return New(429, "RATE_LIMITED", "terlalu banyak permintaan reset password, coba lagi nanti")
+}

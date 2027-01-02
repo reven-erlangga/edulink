@@ -6,6 +6,7 @@ import BillsPage from './pages/BillsPage.svelte';
 import ExamsPage from './pages/ExamsPage.svelte';
 import ExamTakePage from './pages/ExamTakePage.svelte';
 import CallbackPage from './pages/CallbackPage.svelte';
+import ForgotPasswordPage from './pages/ForgotPasswordPage.svelte';
 import GradesPage from './pages/GradesPage.svelte';
 import HomePage from './pages/HomePage.svelte';
 import NotificationsPage from './pages/NotificationsPage.svelte';
@@ -50,4 +51,5 @@ export const routes: Router.RouteParameters[] = [
   { path: '/settings/devices', component: SettingsDevicesPage },
   { path: '/settings/password', component: SettingsPasswordPage },
   { path: '/auth/callback', component: CallbackPage },
+  { path: '/forgot-password', component: ForgotPasswordPage },
 ] as unknown as Router.RouteParameters[];

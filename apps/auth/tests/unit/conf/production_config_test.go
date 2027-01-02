@@ -18,7 +18,8 @@ func validProductionConfig() *conf.Config {
 	cfg.Hydra.Issuer = "https://sso.edulink.id/"
 	cfg.Hydra.ClientSecret = "prod-hydra-secret-abcdefghijkl"
 	cfg.Hydra.RedirectURI = "https://auth.edulink.id/api/v1/auth/callback"
-	cfg.PasswordReset.URL = "https://app.edulink.id/auth/reset-password"
+	cfg.PasswordReset.URL = "https://app.edulink.id/auth/forgot-password"
+	cfg.PasswordReset.URLTemplate = "https://{tenant}.edulink.id/auth/forgot-password"
 	cfg.Invitations.URL = "https://app.edulink.id/auth/invite"
 	cfg.Plunk.BaseURL = "https://plunk.edulink.id"
 	cfg.Plunk.APIKey = "sk_plunk_prod_key_abcdefghijklmnop"
@@ -56,6 +57,12 @@ func TestProductionConfigRejectsInsecureSettings(t *testing.T) {
 		{"hydra issuer http", func(c *conf.Config) { c.Hydra.Issuer = "http://sso.edulink.id/" }, "https"},
 		{"redirect http", func(c *conf.Config) { c.Hydra.RedirectURI = "http://auth.edulink.id/callback" }, "https"},
 		{"password reset http", func(c *conf.Config) { c.PasswordReset.URL = "http://app.edulink.id/reset" }, "https"},
+		{"password reset template http", func(c *conf.Config) {
+			c.PasswordReset.URLTemplate = "http://{tenant}.edulink.id/auth/forgot-password"
+		}, "https"},
+		{"password reset template localhost", func(c *conf.Config) {
+			c.PasswordReset.URLTemplate = "https://{tenant}.localhost/auth/forgot-password"
+		}, "loopback"},
 		{"invitation localhost", func(c *conf.Config) { c.Invitations.URL = "https://localhost/invite" }, "loopback"},
 		{"plunk http", func(c *conf.Config) { c.Plunk.BaseURL = "http://plunk.edulink.id" }, "https"},
 		{"hydra secret default", func(c *conf.Config) { c.Hydra.ClientSecret = "dev-only-hydra-auth-secret" }, "client_secret"},

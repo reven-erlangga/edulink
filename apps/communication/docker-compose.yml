@@ -6,9 +6,6 @@ x-logging: &default-logging
 
 # Communication service compose: Rust + Rocket chat service and its MongoDB.
 # Includes the shared DopBase module for secret loading.
-include:
-  - ../../infra/dopbase/docker-compose.yml
-
 services:
   communication:
     build:

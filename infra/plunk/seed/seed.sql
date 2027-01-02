@@ -79,8 +79,8 @@ INSERT INTO templates (
 VALUES (
     '11111111-1111-4111-8111-111111111111',
     'EduLink Reset Password',
-    'Template email reset password akun EduLink',
-    'Reset Password EduLink',
+    'Template email lupa kata sandi akun EduLink (tenant-aware, sekali pakai)',
+    'Atur Ulang Kata Sandi EduLink',
     :'template_body',
     'noreply@edulink.local',
     'EduLink',

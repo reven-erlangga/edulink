@@ -487,13 +487,19 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 	cfg.Hydra.Timeout = conf.Duration{Duration: 5 * time.Second}
 	cfg.Server.Timeout = conf.Duration{Duration: 5 * time.Second}
 	cfg.Database.UserStore = "memory"
-	cfg.PasswordReset.URL = "http://localhost:4321/auth/reset-password"
+	cfg.PasswordReset.URL = "http://localhost:4321/auth/forgot-password"
+	cfg.PasswordReset.URLTemplate = "http://{tenant}.localhost:4321/auth/forgot-password"
 	cfg.PasswordReset.TokenTTL = conf.Duration{Duration: 30 * time.Minute}
 	cfg.PasswordReset.Cooldown = conf.Duration{Duration: 60 * time.Second}
 	cfg.PasswordReset.MinPasswordLength = 8
+	cfg.PasswordReset.IPMaxRequests = 20
+	cfg.PasswordReset.AccountMaxRequests = 5
+	cfg.PasswordReset.RateWindow = conf.Duration{Duration: 15 * time.Minute}
+	cfg.PasswordPolicy = conf.PasswordPolicyConfig{MinLength: 8, MaxLength: 128}
 	cfg.Plunk.BaseURL = plunk.srv.URL
 	cfg.Plunk.APIKey = "test-plunk-key"
 	cfg.Plunk.TemplateID = "11111111-1111-4111-8111-111111111111"
+	cfg.Plunk.PasswordResetTemplateID = "11111111-1111-4111-8111-111111111111"
 	cfg.Plunk.FromEmail = "noreply@edulink.local"
 	cfg.Plunk.FromName = "EduLink"
 	cfg.Plunk.Timeout = conf.Duration{Duration: 2 * time.Second}
@@ -506,10 +512,22 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 	plunkClient := data.NewPlunkClient(cfg.Plunk)
 	options := []biz.UsecaseOption{
 		biz.WithPasswordReset(repo, plunkClient, biz.PasswordResetPolicy{
-			ResetURL:          cfg.PasswordReset.URL,
-			TokenTTL:          cfg.PasswordReset.TokenTTL.Duration,
-			Cooldown:          cfg.PasswordReset.Cooldown.Duration,
-			MinPasswordLength: cfg.PasswordReset.MinPasswordLength,
+			ResetURL:           cfg.PasswordReset.URL,
+			ResetURLTemplate:   cfg.PasswordReset.URLTemplate,
+			TokenTTL:           cfg.PasswordReset.TokenTTL.Duration,
+			Cooldown:           cfg.PasswordReset.Cooldown.Duration,
+			MinPasswordLength:  cfg.PasswordReset.MinPasswordLength,
+			IPMaxRequests:      cfg.PasswordReset.IPMaxRequests,
+			AccountMaxRequests: cfg.PasswordReset.AccountMaxRequests,
+			RateWindow:         cfg.PasswordReset.RateWindow.Duration,
+		}),
+		biz.WithPasswordPolicy(biz.PasswordPolicy{
+			MinLength:        cfg.PasswordPolicy.MinLength,
+			MaxLength:        cfg.PasswordPolicy.MaxLength,
+			RequireUppercase: cfg.PasswordPolicy.RequireUppercase,
+			RequireLowercase: cfg.PasswordPolicy.RequireLowercase,
+			RequireDigit:     cfg.PasswordPolicy.RequireDigit,
+			RequireSymbol:    cfg.PasswordPolicy.RequireSymbol,
 		}),
 		biz.WithInvitationMailer(plunkClient),
 		biz.WithPolicy(biz.SecurityPolicy{
@@ -602,7 +620,7 @@ func TestFeatureForgotPasswordResetFlowWithRealPlunkClient(t *testing.T) {
 	if req.From["email"] != "noreply@edulink.local" || req.From["name"] != "EduLink" {
 		t.Fatalf("from = %v", req.From)
 	}
-	for _, key := range []string{"name", "reset_url", "expires_minutes", "tenant"} {
+	for _, key := range []string{"name", "email", "reset_url", "login_url", "expires_minutes", "tenant", "year"} {
 		entry, ok := req.Data[key]
 		if !ok {
 			t.Fatalf("missing template data %q: %+v", key, req.Data)
@@ -611,8 +629,12 @@ func TestFeatureForgotPasswordResetFlowWithRealPlunkClient(t *testing.T) {
 			t.Fatalf("template data %q persistent = %v, want false", key, entry["persistent"])
 		}
 	}
-	if req.Data["name"]["value"] != "Demo teacher" || req.Data["tenant"]["value"] != "demo" {
+	if req.Data["name"]["value"] != "Demo teacher" || req.Data["tenant"]["value"] != "demo" ||
+		req.Data["email"]["value"] != "teacher@demo.sch.id" {
 		t.Fatalf("unexpected template data: %+v", req.Data)
+	}
+	if got := req.Data["login_url"]["value"]; got != "http://demo.localhost:4321/auth/login" {
+		t.Fatalf("login_url = %v, want tenant login URL", got)
 	}
 	if req.Data["expires_minutes"]["value"] != float64(30) {
 		t.Fatalf("expires_minutes = %#v, want 30", req.Data["expires_minutes"]["value"])
@@ -720,14 +742,14 @@ func TestFeaturePasswordEndpointValidationAndTokenErrors(t *testing.T) {
 		wantReason string
 	}{
 		{
-			name: "forgot missing tenant", path: "/api/v1/auth/forgot-password",
+			name: "forgot missing tenant and host", path: "/api/v1/auth/forgot-password",
 			body:       map[string]any{"email": "owner@demo.sch.id"},
 			wantStatus: 400, wantReason: "VALIDATION_FAILED",
 		},
 		{
-			name: "forgot invalid email", path: "/api/v1/auth/forgot-password",
+			name: "forgot invalid identifier is enumeration safe", path: "/api/v1/auth/forgot-password",
 			body:       map[string]any{"tenant": "demo", "email": "not-an-email"},
-			wantStatus: 400, wantReason: "VALIDATION_FAILED",
+			wantStatus: 200,
 		},
 		{
 			name: "reset missing token", path: "/api/v1/auth/reset-password",
@@ -748,8 +770,11 @@ func TestFeaturePasswordEndpointValidationAndTokenErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			status, body := postJSON(t, stack.baseURL+tc.path, tc.body)
-			if status != tc.wantStatus || body["reason"] != tc.wantReason {
-				t.Fatalf("got %d %v, want %d %s", status, body, tc.wantStatus, tc.wantReason)
+			if status != tc.wantStatus {
+				t.Fatalf("got %d %v, want %d", status, body, tc.wantStatus)
+			}
+			if tc.wantReason != "" && body["reason"] != tc.wantReason {
+				t.Fatalf("got reason %v, want %s (%d %v)", body["reason"], tc.wantReason, status, body)
 			}
 		})
 	}
@@ -792,6 +817,208 @@ func waitHealthy(t *testing.T, endpoint string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("server at %s did not become healthy", endpoint)
+}
+
+func postJSONWithHeaders(t *testing.T, endpoint string, body any, headers map[string]string) (int, map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(string(raw)))
+	if err != nil {
+		t.Fatalf("build request %s: %v", endpoint, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		if strings.EqualFold(k, "Host") {
+			req.Host = v
+			continue
+		}
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST %s: %v", endpoint, err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	var out map[string]any
+	_ = json.Unmarshal(data, &out)
+	return resp.StatusCode, out
+}
+
+func TestFeatureForgotPasswordDerivesTenantHostAndTenantAwareURL(t *testing.T) {
+	stack := startFeatureStack(t)
+	// Tenant omitted from body: resolved from the server-validated Host header.
+	status, resp := postJSONWithHeaders(t, stack.baseURL+"/api/v1/auth/forgot-password", map[string]any{
+		"identifier": "teacher@demo.sch.id",
+	}, map[string]string{"Host": "demo.localhost:8102", "X-Forwarded-For": "203.0.113.10"})
+	if status != http.StatusOK || resp["status"] != "ok" || resp["message"] != biz.ForgotPasswordMessage {
+		t.Fatalf("host-derived forgot password = %d %v", status, resp)
+	}
+	if stack.plunk.count() != 1 {
+		t.Fatalf("Plunk send count = %d, want 1", stack.plunk.count())
+	}
+	req := stack.plunk.last(t)
+	if req.Data["tenant"]["value"] != "demo" {
+		t.Fatalf("tenant template data = %v", req.Data["tenant"]["value"])
+	}
+	rawURL, _ := req.Data["reset_url"]["value"].(string)
+	if !strings.HasPrefix(rawURL, "http://demo.localhost:4321/auth/forgot-password?token=") {
+		t.Fatalf("reset_url must use tenant host: %q", rawURL)
+	}
+
+	// Unknown tenant derived from Host is still the generic response, no email.
+	status, resp = postJSONWithHeaders(t, stack.baseURL+"/api/v1/auth/forgot-password", map[string]any{
+		"identifier": "owner@demo.sch.id",
+	}, map[string]string{"Host": "missing.localhost:8102", "X-Forwarded-For": "203.0.113.11"})
+	if status != http.StatusOK || resp["message"] != biz.ForgotPasswordMessage {
+		t.Fatalf("unknown tenant forgot password = %d %v", status, resp)
+	}
+	if stack.plunk.count() != 1 {
+		t.Fatalf("unknown tenant must not send email, count = %d", stack.plunk.count())
+	}
+
+	// Explicit body tenant takes precedence (server-to-server BFF call).
+	status, resp = postJSON(t, stack.baseURL+"/api/v1/auth/forgot-password", map[string]any{
+		"tenant": "demo", "identifier": "owner@demo.sch.id",
+	})
+	if status != http.StatusOK || resp["message"] != biz.ForgotPasswordMessage {
+		t.Fatalf("explicit tenant forgot password = %d %v", status, resp)
+	}
+	if stack.plunk.count() != 2 {
+		t.Fatalf("explicit tenant should send email, count = %d", stack.plunk.count())
+	}
+}
+
+func TestFeatureForgotPasswordTTLFromConfigAndPolicyEndpoint(t *testing.T) {
+	stack := startFeatureStackWithUsers(t, data.DemoUsers(), func(cfg *conf.Config) {
+		cfg.PasswordReset.TokenTTL = conf.Duration{Duration: 45 * time.Minute}
+		cfg.PasswordPolicy = conf.PasswordPolicyConfig{
+			MinLength: 10, MaxLength: 48, RequireUppercase: true, RequireDigit: true,
+		}
+	})
+	status, resp := postJSON(t, stack.baseURL+"/api/v1/auth/forgot-password", map[string]any{
+		"tenant": "demo", "email": "teacher@demo.sch.id",
+	})
+	if status != http.StatusOK || resp["message"] != biz.ForgotPasswordMessage {
+		t.Fatalf("forgot password = %d %v", status, resp)
+	}
+	req := stack.plunk.last(t)
+	if got := req.Data["expires_minutes"]["value"]; got != float64(45) {
+		t.Fatalf("expires_minutes = %#v, want 45 from config TTL", got)
+	}
+
+	// Public password policy endpoint exposes config to the frontend.
+	res, err := http.Get(stack.baseURL + "/api/v1/auth/password-policy")
+	if err != nil {
+		t.Fatalf("GET password-policy: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("password-policy status = %d", res.StatusCode)
+	}
+	var policy map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&policy); err != nil {
+		t.Fatalf("decode password-policy: %v", err)
+	}
+	if policy["min_length"] != float64(10) || policy["max_length"] != float64(48) ||
+		policy["require_uppercase"] != true || policy["require_digit"] != true ||
+		policy["require_symbol"] != false {
+		t.Fatalf("unexpected password policy response: %v", policy)
+	}
+}
+
+func TestFeatureForgotPasswordRateLimits(t *testing.T) {
+	t.Run("per account", func(t *testing.T) {
+		stack := startFeatureStackWithUsers(t, data.DemoUsers(), func(cfg *conf.Config) {
+			cfg.PasswordReset.AccountMaxRequests = 1
+			cfg.PasswordReset.IPMaxRequests = 10
+		})
+		first := postWithXFF(t, stack, "198.51.100.1", "owner@demo.sch.id")
+		if first != http.StatusOK {
+			t.Fatalf("first account request = %d", first)
+		}
+		second := postWithXFF(t, stack, "198.51.100.2", "owner@demo.sch.id")
+		if second != http.StatusTooManyRequests {
+			t.Fatalf("second account request = %d, want 429", second)
+		}
+		if stack.plunk.count() != 1 {
+			t.Fatalf("rate limited account must not send second email, count = %d", stack.plunk.count())
+		}
+		// Unknown identifiers share the same account budget behaviour.
+		if got := postWithXFF(t, stack, "198.51.100.3", "nobody@demo.sch.id"); got != http.StatusOK {
+			t.Fatalf("first unknown request = %d", got)
+		}
+		if got := postWithXFF(t, stack, "198.51.100.4", "nobody@demo.sch.id"); got != http.StatusTooManyRequests {
+			t.Fatalf("second unknown request = %d, want 429", got)
+		}
+	})
+
+	t.Run("per ip", func(t *testing.T) {
+		stack := startFeatureStackWithUsers(t, data.DemoUsers(), func(cfg *conf.Config) {
+			cfg.PasswordReset.AccountMaxRequests = 10
+			cfg.PasswordReset.IPMaxRequests = 1
+		})
+		if got := postWithXFF(t, stack, "192.0.2.10", "owner@demo.sch.id"); got != http.StatusOK {
+			t.Fatalf("first ip request = %d", got)
+		}
+		if got := postWithXFF(t, stack, "192.0.2.10", "teacher@demo.sch.id"); got != http.StatusTooManyRequests {
+			t.Fatalf("second ip request = %d, want 429", got)
+		}
+		if stack.plunk.count() != 1 {
+			t.Fatalf("ip rate limit must suppress second email, count = %d", stack.plunk.count())
+		}
+		// A different IP is unaffected.
+		if got := postWithXFF(t, stack, "192.0.2.11", "teacher@demo.sch.id"); got != http.StatusOK {
+			t.Fatalf("different ip request = %d", got)
+		}
+	})
+}
+
+func postWithXFF(t *testing.T, stack *featureStack, ip, identifier string) int {
+	t.Helper()
+	status, _ := postJSONWithHeaders(t, stack.baseURL+"/api/v1/auth/forgot-password", map[string]any{
+		"tenant": "demo", "email": identifier,
+	}, map[string]string{"X-Forwarded-For": ip})
+	return status
+}
+
+func TestFeaturePasswordPolicyAndTokenT1ConsumedOnce(t *testing.T) {
+	stack := startFeatureStackWithUsers(t, data.DemoUsers(), func(cfg *conf.Config) {
+		cfg.PasswordPolicy = conf.PasswordPolicyConfig{
+			MinLength: 8, MaxLength: 32, RequireUppercase: true, RequireDigit: true,
+		}
+	})
+	status, resp := postJSON(t, stack.baseURL+"/api/v1/auth/forgot-password", map[string]any{
+		"tenant": "demo", "identifier": "owner@demo.sch.id",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("forgot password = %d %v", status, resp)
+	}
+	tokenT1 := resetTokenFromPlunk(t, stack.plunk.last(t))
+
+	// Weak password does not consume T1.
+	status, resp = postJSON(t, stack.baseURL+"/api/v1/auth/reset-password", map[string]any{
+		"token": tokenT1, "password": "weakpassword",
+	})
+	if status != http.StatusBadRequest || resp["reason"] != "VALIDATION_FAILED" {
+		t.Fatalf("weak password = %d %v", status, resp)
+	}
+	status, resp = postJSON(t, stack.baseURL+"/api/v1/auth/reset-password", map[string]any{
+		"token": tokenT1, "password": "StrongPass123",
+	})
+	if status != http.StatusOK || resp["status"] != "ok" {
+		t.Fatalf("reset with policy-compliant password = %d %v", status, resp)
+	}
+	// T1 is single-use: replay after consumption fails.
+	status, resp = postJSON(t, stack.baseURL+"/api/v1/auth/reset-password", map[string]any{
+		"token": tokenT1, "password": "AnotherPass123",
+	})
+	if status != http.StatusBadRequest || resp["reason"] != "RESET_TOKEN_INVALID" {
+		t.Fatalf("reused token T1 = %d %v", status, resp)
+	}
 }
 
 func postJSON(t *testing.T, endpoint string, body any) (int, map[string]any) {

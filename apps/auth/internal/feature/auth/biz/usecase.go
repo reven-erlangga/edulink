@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/edulink/auth/internal/shared/apperr"
@@ -32,9 +33,50 @@ type UsecaseOption func(*Usecase)
 // WithPasswordReset enables forgot/reset password orchestration.
 func WithPasswordReset(repo PasswordResetRepository, mailer PasswordResetMailer, policy PasswordResetPolicy) UsecaseOption {
 	return func(uc *Usecase) {
+		if policy.IPMaxRequests <= 0 {
+			policy.IPMaxRequests = 20
+		}
+		if policy.AccountMaxRequests <= 0 {
+			policy.AccountMaxRequests = 5
+		}
+		if policy.RateWindow <= 0 {
+			policy.RateWindow = 15 * time.Minute
+		}
+		if policy.TokenTTL <= 0 {
+			policy.TokenTTL = 30 * time.Minute
+		}
+		policy.ResetURL = strings.TrimSpace(policy.ResetURL)
+		policy.ResetURLTemplate = strings.TrimSpace(policy.ResetURLTemplate)
 		uc.resets = repo
 		uc.mailer = mailer
 		uc.resetPolicy = policy
+		if uc.resetIPLimiter != nil {
+			uc.resetIPLimiter.max = policy.IPMaxRequests
+			uc.resetIPLimiter.window = policy.RateWindow
+		}
+		if uc.resetAccountLimiter != nil {
+			uc.resetAccountLimiter.max = policy.AccountMaxRequests
+			uc.resetAccountLimiter.window = policy.RateWindow
+		}
+	}
+}
+
+// WithPasswordPolicy configures password strength rules enforced by reset,
+// change-password, invitation and activation flows.
+func WithPasswordPolicy(policy PasswordPolicy) UsecaseOption {
+	return func(uc *Usecase) {
+		defaults := DefaultPasswordPolicy()
+		if policy.MinLength <= 0 {
+			policy.MinLength = defaults.MinLength
+		}
+		if policy.MaxLength <= 0 {
+			policy.MaxLength = defaults.MaxLength
+		}
+		if policy.MaxLength < policy.MinLength {
+			policy.MaxLength = policy.MinLength
+		}
+		uc.passwordPolicy = policy
+		uc.passwordPolicySet = true
 	}
 }
 
@@ -132,26 +174,30 @@ func WithTokenGenerator(gen func() (string, error)) UsecaseOption {
 // Usecase implements login, refresh, logout, introspection, sessions,
 // invitations, activation, admin user operations, and password reset.
 type Usecase struct {
-	users            UserRepository
-	hydra            HydraClient
-	sessions         SessionRepository
-	invitations      InvitationRepository
-	activations      ActivationRepository
-	audit            AuditRepository
-	auditSink        AuditSink
-	publicURL        string
-	resets           PasswordResetRepository
-	mailer           PasswordResetMailer
-	invitationMailer InvitationMailer
-	resetPolicy      PasswordResetPolicy
-	policy           SecurityPolicy
-	policySet        bool
-	now              func() time.Time
-	newToken         func() (string, error)
-	legacySecret     string
-	legacyIssuer     string
-	limiter          *ipLimiter
-	cache            *introspectionCache
+	users               UserRepository
+	hydra               HydraClient
+	sessions            SessionRepository
+	invitations         InvitationRepository
+	activations         ActivationRepository
+	audit               AuditRepository
+	auditSink           AuditSink
+	publicURL           string
+	resets              PasswordResetRepository
+	mailer              PasswordResetMailer
+	invitationMailer    InvitationMailer
+	resetPolicy         PasswordResetPolicy
+	passwordPolicy      PasswordPolicy
+	passwordPolicySet   bool
+	policy              SecurityPolicy
+	policySet           bool
+	now                 func() time.Time
+	newToken            func() (string, error)
+	legacySecret        string
+	legacyIssuer        string
+	limiter             *ipLimiter
+	resetIPLimiter      *ipLimiter
+	resetAccountLimiter *ipLimiter
+	cache               *introspectionCache
 }
 
 // NewUsecase builds an auth usecase. publicURL is the browser-facing Hydra URL.
@@ -179,6 +225,8 @@ func NewUsecase(users UserRepository, hydra HydraClient, publicURL string, opts 
 	policy := DefaultSecurityPolicy()
 	uc.policy = policy
 	uc.limiter = newIPLimiter(policy.IPMaxAttempts, policy.IPWindow)
+	uc.resetIPLimiter = newIPLimiter(20, 15*time.Minute)
+	uc.resetAccountLimiter = newIPLimiter(5, 15*time.Minute)
 	uc.cache = newIntrospectionCache(policy.IntrospectionTTL)
 	for _, opt := range opts {
 		opt(uc)
@@ -187,16 +235,93 @@ func NewUsecase(users UserRepository, hydra HydraClient, publicURL string, opts 
 }
 
 func (uc *Usecase) minPasswordLength() int {
-	if uc.policySet && uc.policy.MinPasswordLength > 0 {
-		return uc.policy.MinPasswordLength
+	if uc.passwordPolicySet && uc.passwordPolicy.MinLength > 0 {
+		return uc.passwordPolicy.MinLength
 	}
 	if uc.resetPolicy.MinPasswordLength > 0 {
 		return uc.resetPolicy.MinPasswordLength
+	}
+	if uc.policySet && uc.policy.MinPasswordLength > 0 {
+		return uc.policy.MinPasswordLength
 	}
 	if uc.policy.MinPasswordLength > 0 {
 		return uc.policy.MinPasswordLength
 	}
 	return 8
+}
+
+// effectivePasswordPolicy resolves the active password policy, keeping
+// backwards compatibility for callers that only set min_password_length.
+func (uc *Usecase) effectivePasswordPolicy() PasswordPolicy {
+	defaults := DefaultPasswordPolicy()
+	if uc.passwordPolicySet {
+		policy := uc.passwordPolicy
+		if policy.MinLength <= 0 {
+			policy.MinLength = uc.minPasswordLength()
+		}
+		if policy.MaxLength <= 0 {
+			policy.MaxLength = defaults.MaxLength
+		}
+		if policy.MaxLength < policy.MinLength {
+			policy.MaxLength = policy.MinLength
+		}
+		return policy
+	}
+	policy := defaults
+	policy.MinLength = uc.minPasswordLength()
+	return policy
+}
+
+// ValidatePasswordPolicy checks a raw password against the configured policy.
+func ValidatePasswordPolicy(raw string, policy PasswordPolicy) error {
+	if policy.MinLength <= 0 {
+		policy.MinLength = DefaultPasswordPolicy().MinLength
+	}
+	if policy.MaxLength <= 0 {
+		policy.MaxLength = DefaultPasswordPolicy().MaxLength
+	}
+	length := utf8.RuneCountInString(raw)
+	if length < policy.MinLength {
+		return apperr.Validation(fmt.Sprintf("password minimal %d karakter", policy.MinLength))
+	}
+	if policy.MaxLength > 0 && length > policy.MaxLength {
+		return apperr.Validation(fmt.Sprintf("password maksimal %d karakter", policy.MaxLength))
+	}
+	var hasUpper, hasLower, hasDigit, hasSymbol bool
+	for _, r := range raw {
+		switch {
+		case unicode.IsUpper(r):
+			hasUpper = true
+		case unicode.IsLower(r):
+			hasLower = true
+		case unicode.IsDigit(r):
+			hasDigit = true
+		case !unicode.IsSpace(r):
+			hasSymbol = true
+		}
+	}
+	if policy.RequireUppercase && !hasUpper {
+		return apperr.Validation("password harus mengandung huruf besar")
+	}
+	if policy.RequireLowercase && !hasLower {
+		return apperr.Validation("password harus mengandung huruf kecil")
+	}
+	if policy.RequireDigit && !hasDigit {
+		return apperr.Validation("password harus mengandung angka")
+	}
+	if policy.RequireSymbol && !hasSymbol {
+		return apperr.Validation("password harus mengandung simbol")
+	}
+	return nil
+}
+
+func (uc *Usecase) validatePassword(raw string) error {
+	return ValidatePasswordPolicy(raw, uc.effectivePasswordPolicy())
+}
+
+// PasswordPolicy returns the effective password policy for clients.
+func (uc *Usecase) PasswordPolicy() PasswordPolicy {
+	return uc.effectivePasswordPolicy()
 }
 
 // Login verifies credentials and completes a Hydra authorization-code + PKCE
@@ -437,20 +562,126 @@ func (uc *Usecase) Logout(ctx context.Context, in LogoutInput) (*LogoutOutput, e
 	return out, nil
 }
 
+// NormalizeTenant canonicalizes a tenant slug.
+func NormalizeTenant(raw string) string {
+	return strings.ToLower(strings.TrimSpace(raw))
+}
+
+// ValidTenantSlug reports whether slug is a safe tenant subdomain label.
+func ValidTenantSlug(slug string) bool {
+	if len(slug) == 0 || len(slug) > 63 {
+		return false
+	}
+	for i, r := range slug {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' {
+			if i == 0 && r == '-' {
+				return false
+			}
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// TenantFromHost derives the tenant slug from a server-validated host header.
+// Supports <slug>.localhost, <slug>.edulink.id, guru.<slug>.localhost and
+// belajar.<slug>.edulink.id. Non-tenant hosts (bare localhost, login.*) return "".
+func TenantFromHost(rawHost string) string {
+	host := strings.ToLower(strings.TrimSpace(rawHost))
+	if host == "" {
+		return ""
+	}
+	if strings.HasPrefix(host, "[") {
+		if end := strings.Index(host, "]"); end > 0 {
+			host = host[1:end]
+		}
+	} else if i := strings.Index(host, ":"); i >= 0 {
+		host = host[:i]
+	}
+	host = strings.TrimSuffix(host, ".")
+	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+		return ""
+	}
+	parts := strings.Split(host, ".")
+	if len(parts) < 2 {
+		return ""
+	}
+	first := parts[0]
+	// Surface hosts: guru.<tenant>.* / belajar.<tenant>.*
+	if first == "guru" || first == "belajar" {
+		if len(parts) >= 3 {
+			candidate := parts[1]
+			if ValidTenantSlug(candidate) && candidate != "www" && candidate != "admin" && candidate != "login" {
+				return candidate
+			}
+		}
+		return ""
+	}
+	if first == "www" || first == "admin" || first == "login" || first == "auth" {
+		return ""
+	}
+	if strings.HasSuffix(host, ".localhost") {
+		if ValidTenantSlug(first) {
+			return first
+		}
+		return ""
+	}
+	if len(parts) >= 3 && ValidTenantSlug(first) {
+		return first
+	}
+	return ""
+}
+
 // ForgotPassword issues a single-use reset token and sends the reset link when
-// the account exists and is active. Unknown/inactive accounts and cooldown
-// suppression are silent no-ops so the HTTP response cannot enumerate users.
+// the account exists and is active. Unknown/inactive accounts, cooldown
+// suppression, and non-email identifiers are silent no-ops so the HTTP
+// response cannot enumerate users. IP and per-account rate limits are checked
+// before lookup so existing and unknown identifiers behave identically.
 func (uc *Usecase) ForgotPassword(ctx context.Context, in ForgotPasswordInput) error {
-	tenant := strings.ToLower(strings.TrimSpace(in.Tenant))
+	tenant := NormalizeTenant(in.Tenant)
+	if tenant == "" {
+		tenant = TenantFromHost(in.Host)
+	}
 	email := NormalizeEmail(in.Email)
 	if tenant == "" || email == "" {
-		return apperr.Validation("tenant dan email wajib diisi")
+		return apperr.Validation("tenant dan identifier wajib diisi")
 	}
-	if !plausibleEmail(email) {
-		return apperr.Validation("format email tidak valid")
+	if !ValidTenantSlug(tenant) {
+		return apperr.Validation("tenant tidak valid")
 	}
 	if uc.resets == nil || uc.mailer == nil {
 		return apperr.PasswordResetUnavailable("layanan reset password belum dikonfigurasi")
+	}
+
+	now := uc.now().UTC()
+	ipKey := "reset:ip:" + firstNonEmpty(in.IP, "unknown")
+	accountKey := "reset:account:" + tenant + ":" + email
+	if uc.resetIPLimiter != nil && uc.resetIPLimiter.exceeded(ipKey, now) {
+		uc.writeAudit(ctx, AuditEvent{
+			Action: "password.reset.rate_limited", Tenant: tenant, IP: in.IP, UserAgent: in.UserAgent,
+			Meta: map[string]any{"scope": "ip"},
+		})
+		return apperr.ResetRateLimited()
+	}
+	if uc.resetAccountLimiter != nil && uc.resetAccountLimiter.exceeded(accountKey, now) {
+		uc.writeAudit(ctx, AuditEvent{
+			Action: "password.reset.rate_limited", Tenant: tenant, IP: in.IP, UserAgent: in.UserAgent,
+			Meta: map[string]any{"scope": "account"},
+		})
+		return apperr.ResetRateLimited()
+	}
+	if uc.resetIPLimiter != nil {
+		uc.resetIPLimiter.record(ipKey, now)
+	}
+	if uc.resetAccountLimiter != nil {
+		uc.resetAccountLimiter.record(accountKey, now)
+	}
+
+	// Non-email identifiers (NIS/phone) cannot match the identity store; keep
+	// the response identical by silently doing nothing.
+	if !plausibleEmail(email) {
+		return nil
 	}
 
 	user, err := uc.users.FindByIdentifier(ctx, tenant, email)
@@ -469,7 +700,6 @@ func (uc *Usecase) ForgotPassword(ctx context.Context, in ForgotPasswordInput) e
 	if err != nil {
 		return fmt.Errorf("generate password reset token: %w", err)
 	}
-	now := uc.now().UTC()
 	ttl := uc.resetPolicy.TokenTTL
 	if ttl <= 0 {
 		ttl = 30 * time.Minute
@@ -482,7 +712,7 @@ func (uc *Usecase) ForgotPassword(ctx context.Context, in ForgotPasswordInput) e
 		return nil
 	}
 
-	resetURL, err := buildResetURL(uc.resetPolicy.ResetURL, token)
+	resetURL, err := buildResetURLForTenant(uc.resetPolicy.ResetURLTemplate, uc.resetPolicy.ResetURL, user.Tenant, token)
 	if err != nil {
 		return err
 	}
@@ -495,10 +725,15 @@ func (uc *Usecase) ForgotPassword(ctx context.Context, in ForgotPasswordInput) e
 		ToName:         user.FullName,
 		Tenant:         user.Tenant,
 		ResetURL:       resetURL,
+		LoginURL:       deriveLoginURL(resetURL),
 		ExpiresMinutes: expiresMinutes,
 	}); err != nil {
 		return err
 	}
+	uc.writeAudit(ctx, AuditEvent{
+		Action: "password.reset.requested", ActorUserID: user.ID, TargetUserID: user.ID,
+		OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP, UserAgent: in.UserAgent,
+	})
 	return nil
 }
 
@@ -513,9 +748,8 @@ func (uc *Usecase) ResetPassword(ctx context.Context, in ResetPasswordInput) err
 	if uc.resets == nil {
 		return apperr.PasswordResetUnavailable("layanan reset password belum dikonfigurasi")
 	}
-	minLen := uc.minPasswordLength()
-	if utf8.RuneCountInString(in.Password) < minLen {
-		return apperr.Validation(fmt.Sprintf("password minimal %d karakter", minLen))
+	if err := uc.validatePassword(in.Password); err != nil {
+		return err
 	}
 
 	hash, err := password.Hash(in.Password, password.DefaultParams)
@@ -794,9 +1028,8 @@ func (uc *Usecase) ChangePassword(ctx context.Context, token string, in ChangePa
 	if strings.TrimSpace(in.OldPassword) == "" || strings.TrimSpace(in.NewPassword) == "" {
 		return apperr.Validation("password lama dan password baru wajib diisi")
 	}
-	minLen := uc.minPasswordLength()
-	if utf8.RuneCountInString(in.NewPassword) < minLen {
-		return apperr.Validation(fmt.Sprintf("password minimal %d karakter", minLen))
+	if err := uc.validatePassword(in.NewPassword); err != nil {
+		return err
 	}
 	user, err := uc.users.FindByID(ctx, in.UserID)
 	if err != nil {
@@ -1144,8 +1377,8 @@ func (uc *Usecase) AcceptInvitation(ctx context.Context, in AcceptInvitationInpu
 	if rawToken == "" {
 		return nil, nil, apperr.Validation("token undangan wajib diisi")
 	}
-	if utf8.RuneCountInString(in.Password) < uc.minPasswordLength() {
-		return nil, nil, apperr.Validation(fmt.Sprintf("password minimal %d karakter", uc.minPasswordLength()))
+	if err := uc.validatePassword(in.Password); err != nil {
+		return nil, nil, err
 	}
 	if uc.invitations == nil || uc.users == nil {
 		return nil, nil, apperr.NotFound("undangan tidak ditemukan")
@@ -1285,8 +1518,8 @@ func (uc *Usecase) AcceptActivation(ctx context.Context, in AcceptActivationInpu
 	if codeValue == "" {
 		return nil, nil, apperr.Validation("kode aktivasi wajib diisi")
 	}
-	if utf8.RuneCountInString(in.Password) < uc.minPasswordLength() {
-		return nil, nil, apperr.Validation(fmt.Sprintf("password minimal %d karakter", uc.minPasswordLength()))
+	if err := uc.validatePassword(in.Password); err != nil {
+		return nil, nil, err
 	}
 	if uc.activations == nil {
 		return nil, nil, apperr.InvalidActivation("kode aktivasi tidak valid")
@@ -1495,14 +1728,14 @@ func (uc *Usecase) RequestPasswordReset(ctx context.Context, token, userID strin
 		return "", apperr.Conflict("reset password sedang dalam proses")
 	}
 	if uc.mailer != nil {
-		if resetURL, err := buildResetURL(uc.resetPolicy.ResetURL, rawToken); err == nil {
+		if resetURL, err := buildResetURLForTenant(uc.resetPolicy.ResetURLTemplate, uc.resetPolicy.ResetURL, user.Tenant, rawToken); err == nil {
 			expiresMinutes := int(ttl / time.Minute)
 			if expiresMinutes < 1 {
 				expiresMinutes = 1
 			}
 			_ = uc.mailer.SendPasswordReset(ctx, PasswordResetEmail{
 				ToEmail: user.Email, ToName: user.FullName, Tenant: user.Tenant,
-				ResetURL: resetURL, ExpiresMinutes: expiresMinutes,
+				ResetURL: resetURL, LoginURL: deriveLoginURL(resetURL), ExpiresMinutes: expiresMinutes,
 			})
 		}
 	}
@@ -1660,9 +1893,13 @@ func (uc *Usecase) ImportUsers(ctx context.Context, token string, rows []ImportU
 				continue
 			}
 			rawPassword = generated
-		} else if utf8.RuneCountInString(rawPassword) < uc.minPasswordLength() {
+		} else if err := uc.validatePassword(rawPassword); err != nil {
 			result.Status = "error"
-			result.Error = fmt.Sprintf("password minimal %d karakter", uc.minPasswordLength())
+			result.Error = err.Error()
+			var appErr *apperr.Error
+			if errors.As(err, &appErr) {
+				result.Error = appErr.Message
+			}
 			out.Failed++
 			out.Rows = append(out.Rows, result)
 			continue
@@ -2372,6 +2609,40 @@ func buildResetURL(base, token string) (string, error) {
 	q.Set("token", token)
 	u.RawQuery = q.Encode()
 	return u.String(), nil
+}
+
+// buildResetURLForTenant builds the reset link using the tenant host template
+// (for example https://{tenant}.edulink.id/auth/forgot-password). When no
+// template is configured it falls back to the fixed ResetURL.
+func buildResetURLForTenant(template, fallback, tenant, token string) (string, error) {
+	base := strings.TrimSpace(template)
+	if base == "" {
+		base = strings.TrimSpace(fallback)
+	}
+	if base == "" {
+		return "", fmt.Errorf("password reset URL is not configured")
+	}
+	if strings.Contains(base, "{tenant}") {
+		tenant = NormalizeTenant(tenant)
+		if !ValidTenantSlug(tenant) {
+			return "", fmt.Errorf("password reset URL tenant is invalid")
+		}
+		base = strings.ReplaceAll(base, "{tenant}", url.PathEscape(tenant))
+	}
+	return buildResetURL(base, token)
+}
+
+// deriveLoginURL builds the tenant login page URL from the reset link origin
+// so the email footer can link back to the correct tenant host.
+func deriveLoginURL(resetURL string) string {
+	u, err := url.Parse(resetURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	u.Path = "/auth/login"
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String()
 }
 
 func extractCallback(raw string) (code, state string, err error) {
