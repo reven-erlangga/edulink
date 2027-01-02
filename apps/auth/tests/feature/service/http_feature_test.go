@@ -583,8 +583,16 @@ func startFeatureStackWithUsers(t *testing.T, users []biz.User, configure func(*
 			ActivationTTL:     cfg.Security.ActivationTTL.Duration,
 			MinPasswordLength: cfg.PasswordReset.MinPasswordLength,
 			IntrospectionTTL:  cfg.Security.IntrospectionCacheTTL.Duration,
+			MFAEnabled:                  cfg.Security.MFAEnabled,
+			MFARequiredRoles:            cfg.Security.MFARequiredRoles,
+			MFAPendingTTLMinutes:        cfg.Security.MFAPendingTTLMinutes,
+			MFATotpPeriodSeconds:        cfg.Security.MFATotpPeriodSeconds,
+			MFATotpDigits:               cfg.Security.MFATotpDigits,
+			MFAMaxAttempts:              cfg.Security.MFAMaxAttempts,
+			EmailVerificationTTLMinutes: cfg.Security.EmailVerificationTTLMinutes,
 		}),
 		biz.WithRefreshGraceWindow(cfg.Security.RefreshGrace.Duration),
+		biz.WithSecurityNotifier(plunkClient),
 	}
 	if cfg.Audit.LogPath != "" {
 		sink, err := data.NewFileAuditSink(cfg.Audit.LogPath)
