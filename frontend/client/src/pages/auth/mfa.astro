@@ -1,0 +1,46 @@
+---
+/**
+ * PAGES · auth/mfa — second-step TOTP verification.
+ * Pure SSR form → POST `/api/auth/mfa/verify` (pending token from the
+ * httpOnly cookie set by the login handler). No session exists on this
+ * page until the correct code completes the login.
+ */
+import TenantShell from '@edulink/ui/templates/TenantShell.astro';
+import { pageStrings } from '@/lib/i18n';
+import Button from '@edulink/ui/atoms/button/Button.svelte';
+import TextField from '@edulink/ui/molecules/text-field/TextField.svelte';
+import '@edulink/ui/styles';
+import { MFA_PENDING_COOKIE, ensureCsrfToken } from '@/lib/session-cookies';
+
+const error = Astro.url.searchParams.get('error') ?? undefined;
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'auth-mfa');
+const ERROR_MAP: Record<string, string> = pageStrings(locale, 'auth-mfa.errors');
+const errMsg = error ? (ERROR_MAP[error] ?? ERROR_MAP.LOGIN_FAILED) : null;
+const csrfToken = ensureCsrfToken(Astro.cookies);
+const hasPending = Boolean(Astro.cookies.get(MFA_PENDING_COOKIE)?.value);
+---
+<TenantShell title={STR.title} tenantName="EduLink">
+  <main class="mx-auto flex min-h-[88dvh] w-full max-w-md items-center justify-center px-4 py-8">
+    <div class="w-full rounded-3xl border border-neutral-200 bg-neutral-0 p-6 shadow-xl sm:p-10">
+      <h1 class="text-center text-2xl font-bold text-neutral-900">{STR.title}</h1>
+      <p class="mt-2 text-center text-sm text-neutral-500">{STR.desc}</p>
+      {errMsg && (
+        <div role="alert" class="mt-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700 dark:border-danger-400 dark:bg-danger-900/30 dark:text-danger-300">
+          {errMsg}
+        </div>
+      )}
+      {hasPending ? (
+        <form method="POST" action="/api/auth/mfa/verify" class="mt-6 space-y-4">
+          <input type="hidden" name="_csrf" value={csrfToken} />
+          <TextField label={STR.codeLabel} name="code" type="text" autocomplete="one-time-code" required placeholder="000000" />
+          <Button type="submit" class="w-full">{STR.submit}</Button>
+        </form>
+      ) : (
+        <p role="alert" class="mt-6 text-center text-sm text-danger-600 dark:text-danger-400">
+          {ERROR_MAP.MFA_CHALLENGE_INVALID}
+        </p>
+      )}
+    </div>
+  </main>
+</TenantShell>

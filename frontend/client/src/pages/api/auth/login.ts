@@ -2,33 +2,14 @@ import type { APIRoute } from 'astro';
 import { loginCredentials } from '@/lib/auth-service';
 import { tenantSlugForHost } from '@/lib/tenant';
 import {
-  ACCESS_MAX_AGE,
-  AT_COOKIE,
-  RT_COOKIE,
-  SD_COOKIE,
-  AUTH_SRC_COOKIE,
-  AUTH_SURFACE_COOKIE,
-  HYDRA_EXP_COOKIE,
-  IDT_COOKIE,
+  MFA_PENDING_COOKIE,
   REFRESH_MAX_AGE,
+  SD_COOKIE,
+  applyLoginCookies,
   applyNoStore,
   sessionCookieOptions,
 } from '@/lib/session-cookies';
-
-const TEACHER_APP_ENV =
-  process.env.PUBLIC_TEACHER_APP_URL ??
-  (import.meta.env as Record<string, string | undefined>).PUBLIC_TEACHER_APP_URL;
-const EDUCATION_APP_ENV =
-  process.env.PUBLIC_EDUCATION_APP_URL ??
-  (import.meta.env as Record<string, string | undefined>).PUBLIC_EDUCATION_APP_URL;
-
-function surfaceAppUrl(kind: 'teacher' | 'education', request: Request): string {
-  const configured = kind === 'teacher' ? TEACHER_APP_ENV : EDUCATION_APP_ENV;
-  if (configured) return configured;
-  const url = new URL(request.url);
-  const port = kind === 'teacher' ? '4323' : '4324';
-  return `${url.protocol}//${url.hostname}:${port}/`;
-}
+import { loginSuccessTarget } from '@/lib/login-flow';
 
 export const POST: APIRoute = async ({ request, cookies, redirect }) => {
   const form = await request.formData();
@@ -42,29 +23,28 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
 
   const res = await loginCredentials({ tenant: subdomain, identifier, password, device: 'web-admin' });
   const payload = res.data;
+
+  // MFA second step: password accepted but no session yet. Stash the
+  // pending token in an httpOnly cookie and continue at the MFA step
+  // (or mandatory enrollment for required roles).
+  if (res.ok && payload?.mfa_required && payload.mfa_token) {
+    cookies.set(
+      MFA_PENDING_COOKIE,
+      payload.mfa_token,
+      sessionCookieOptions(payload.mfa_expires_in && payload.mfa_expires_in > 0 ? payload.mfa_expires_in : 600),
+    );
+    cookies.set(SD_COOKIE, subdomain, sessionCookieOptions(REFRESH_MAX_AGE));
+    const dest = payload.enrollment_required
+      ? '/settings/profile/security?enroll=required'
+      : '/auth/mfa';
+    return applyNoStore(redirect(dest, 303));
+  }
+
   if (!res.ok || !payload?.access_token) {
     const code = res.error?.reason ?? 'LOGIN_FAILED';
     return redirect(`/auth/login?error=${encodeURIComponent(code)}`, 303);
   }
 
-  cookies.set(AT_COOKIE, payload.access_token, sessionCookieOptions(ACCESS_MAX_AGE));
-  cookies.set(RT_COOKIE, payload.refresh_token, sessionCookieOptions(REFRESH_MAX_AGE));
-  cookies.set(SD_COOKIE, subdomain, sessionCookieOptions(REFRESH_MAX_AGE));
-  if (payload.id_token) {
-    cookies.set(IDT_COOKIE, payload.id_token, sessionCookieOptions(REFRESH_MAX_AGE));
-  }
-  cookies.set(AUTH_SRC_COOKIE, 'hydra', sessionCookieOptions(REFRESH_MAX_AGE));
-  cookies.set(AUTH_SURFACE_COOKIE, 'client', sessionCookieOptions(REFRESH_MAX_AGE));
-  cookies.set(
-    HYDRA_EXP_COOKIE,
-    String(Math.floor(Date.now() / 1000) + (payload.expires_in ?? 900)),
-    sessionCookieOptions(REFRESH_MAX_AGE),
-  );
-
-  const roles = payload.roles ?? (payload.role ? [payload.role] : []);
-  if (roles.includes('teacher')) return applyNoStore(redirect(surfaceAppUrl('teacher', request), 303));
-  if (roles.includes('student') || roles.includes('parent')) {
-    return applyNoStore(redirect(surfaceAppUrl('education', request), 303));
-  }
-  return applyNoStore(redirect('/settings/profile', 303));
+  applyLoginCookies(cookies, payload, subdomain);
+  return applyNoStore(redirect(loginSuccessTarget(payload, request), 303));
 };
