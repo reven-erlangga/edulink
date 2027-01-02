@@ -27,13 +27,13 @@ const errMsg = errorParam ? (ERROR_MAP[errorParam] ?? ERROR_MAP.LOGIN_FAILED) : 
 const csrfToken = ensureCsrfToken(Astro.cookies);
 
 // Host login ini tenant-agnostik (`login.localhost` / `login.edulink.com`):
-// slug tenant TIDAK diturunkan dari host dan TIDAK PERNAH default. Satu-satunya
-// sumber otoritatif adalah parameter `tenant` pada authorize URL app asal,
-// yang tersimpan di balik login_challenge (request_url Hydra). Parameter
-// ?tenant= di URL ini hanya dibawa-bawa oleh redirect error kita sendiri.
-const tenantParam = Astro.url.searchParams.get('tenant') ?? '';
-let tenant: string | null =
-  tenantParam && /^[a-z0-9-]+$/.test(tenantParam) ? tenantParam : null;
+// slug tenant TIDAK diturunkan dari host, TIDAK PERNAH default, dan TIDAK
+// PERNAH dipercaya dari parameter ?tenant= (termasuk pada redirect error
+// kita sendiri). Satu-satunya sumber otoritatif adalah parameter `tenant`
+// pada authorize URL app asal, yang tersimpan di balik login_challenge
+// (request_url Hydra) — diverifikasi ulang di bawah. Challenge yang tidak
+// valid berarti tenant null dan form diblokir.
+let tenant: string | null = null;
 let loginSkip = false;
 let hydraDown = !hydraEnabled;
 
@@ -147,7 +147,7 @@ const blockedMsg = !tenant && challenge
         <Button type="submit" fullWidth>{STR.signInButton}</Button>
         <div class="text-center">
           <a
-            href={`/auth/forgot-password${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ''}`}
+            href={`/auth/forgot-password${challenge ? `?login_challenge=${encodeURIComponent(challenge)}` : ''}`}
             class="text-sm font-medium text-brand-600 hover:underline"
           >{STR.forgotLink}</a>
         </div>

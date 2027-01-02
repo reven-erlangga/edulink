@@ -77,13 +77,19 @@ export class EdulinkApi {
 
   async authRequest<T = Record<string, any>>(
     path: string,
-    init: { method?: string; token?: string; body?: Record<string, unknown> } = {},
+    init: {
+      method?: string;
+      token?: string;
+      body?: Record<string, unknown>;
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<{ status: number; data: T; error?: AuthErrorBody }> {
     const res = await fetch(`${this.authEndpoint.replace(/\/$/, '')}${path}`, {
       method: init.method ?? 'GET',
       headers: {
         ...(init.body ? { 'content-type': 'application/json' } : {}),
         ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
+        ...(init.headers ?? {}),
       },
       ...(init.body ? { body: JSON.stringify(init.body) } : {}),
     });
@@ -98,6 +104,8 @@ export class EdulinkApi {
   ): Promise<LoginPayload> {
     const res = await this.authRequest<LoginPayload>('/api/v1/auth/login', {
       method: 'POST',
+      // Tenant authority is the forwarded server host; body tenant is only a cross-check.
+      headers: { 'x-forwarded-host': `${subdomain}.localhost` },
       body: { tenant: subdomain, identifier: email, password, device: 'e2e-client' },
     });
     if (res.status !== 200 || !res.data.access_token) {

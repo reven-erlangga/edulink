@@ -186,15 +186,19 @@ type NormalizedClaims struct {
 	ClientID          string   `json:"client_id,omitempty"`
 }
 
-// LoginInput is the credential login request.
+// LoginInput is the credential login request. Tenant is resolved from the
+// server-validated Host (or trusted X-Forwarded-Host from the BFF/gateway);
+// the body tenant is only a cross-check and a dev/test internal fallback.
 type LoginInput struct {
-	Tenant     string
-	Identifier string
-	Password   string
-	Role       string
-	IP         string
-	UserAgent  string
-	Device     string
+	Tenant        string
+	Host          string
+	ForwardedHost string
+	Identifier    string
+	Password      string
+	Role          string
+	IP            string
+	UserAgent     string
+	Device        string
 }
 
 // LoginOutput includes tokens plus resolved identity metadata. When MFA
@@ -350,14 +354,16 @@ func (s *Session) Active(now time.Time) bool {
 }
 
 // ForgotPasswordInput requests a password reset email for a tenant account.
-// Tenant may be provided explicitly or derived from Host (server-validated).
+// Tenant is resolved from the server-validated Host (or trusted
+// X-Forwarded-Host); the body tenant is only a cross-check / dev fallback.
 type ForgotPasswordInput struct {
-	Tenant    string
-	Email     string
-	IP        string
-	UserAgent string
-	Host      string
-	Scheme    string
+	Tenant        string
+	Email         string
+	IP            string
+	UserAgent     string
+	Host          string
+	ForwardedHost string
+	Scheme        string
 }
 
 // ResetPasswordInput completes a password reset with a single-use token.
@@ -592,14 +598,18 @@ type IssueActivationInput struct {
 }
 
 // AcceptActivationInput consumes an activation code and creates/activates a user.
+// Tenant from Host/X-Forwarded-Host (or body cross-check) must match the
+// tenant stored on the activation code itself.
 type AcceptActivationInput struct {
-	Code      string
-	Password  string
-	Email     string
-	FullName  string
-	Tenant    string
-	IP        string
-	UserAgent string
+	Code          string
+	Password      string
+	Email         string
+	FullName      string
+	Tenant        string
+	Host          string
+	ForwardedHost string
+	IP            string
+	UserAgent     string
 }
 
 // AdminUpdateUserInput updates identity fields from an admin operation.

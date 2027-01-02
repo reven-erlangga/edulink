@@ -208,6 +208,18 @@ func WithMetrics(recorder MetricsRecorder) UsecaseOption {
 	}
 }
 
+// WithEnvironment records the deployment environment (development/test/
+// production) used for tenant-resolution policy.
+func WithEnvironment(environment string) UsecaseOption {
+	return func(uc *Usecase) {
+		uc.environment = strings.ToLower(strings.TrimSpace(environment))
+	}
+}
+
+func (uc *Usecase) isProduction() bool {
+	return strings.EqualFold(uc.environment, "production")
+}
+
 // WithClock overrides the clock used for timestamps (tests).
 func WithClock(now func() time.Time) UsecaseOption {
 	return func(uc *Usecase) {
@@ -258,6 +270,7 @@ type Usecase struct {
 	sessionSvc          *SessionService
 	mfaRepo             MfaRepository
 	notifier            SecurityNotifier
+	environment         string
 
 	refreshGrace    time.Duration
 	refreshMu       sync.Mutex
@@ -417,7 +430,10 @@ func (uc *Usecase) PasswordPolicy() PasswordPolicy {
 // Login verifies credentials and completes a Hydra authorization-code + PKCE
 // flow on behalf of the authenticated identity.
 func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, error) {
-	tenant := strings.ToLower(strings.TrimSpace(in.Tenant))
+	tenant, err := ResolveTenant(in.Host, in.ForwardedHost, in.Tenant, uc.isProduction())
+	if err != nil {
+		return nil, err
+	}
 	identifier := NormalizeEmail(in.Identifier)
 	if tenant == "" || identifier == "" || in.Password == "" {
 		return nil, apperr.Validation("tenant, identifier, dan password wajib diisi")
@@ -830,9 +846,11 @@ func TenantFromHost(rawHost string) string {
 		return ""
 	}
 	first := parts[0]
-	// Surface hosts: guru.<tenant>.* / belajar.<tenant>.*
+	// Surface hosts: guru.<tenant>.localhost (3 labels) or
+	// guru.<tenant>.<domain> (4+ labels). guru.<domain> (3 labels,
+	// non-localhost) carries no tenant label and resolves to "".
 	if first == "guru" || first == "belajar" {
-		if len(parts) >= 3 {
+		if len(parts) >= 4 || (len(parts) == 3 && strings.HasSuffix(host, ".localhost")) {
 			candidate := parts[1]
 			if ValidTenantSlug(candidate) && candidate != "www" && candidate != "admin" && candidate != "login" {
 				return candidate
@@ -855,15 +873,46 @@ func TenantFromHost(rawHost string) string {
 	return ""
 }
 
+// ResolveTenant resolves the effective tenant slug for a credential-facing
+// mutation. Priority: server-validated Host, then X-Forwarded-Host (set by
+// the BFF/gateway from its own server-validated host; this service is
+// internal-only, never the public edge), then — dev/test only — the body
+// tenant for direct internal calls. A body tenant that conflicts with a
+// host-derived tenant is a spoof attempt and is rejected. The custom
+// X-Tenant-Host header is never trusted here. In production the body alone
+// is not accepted: tenant must arrive via Host/X-Forwarded-Host.
+func ResolveTenant(host, forwardedHost, bodyTenant string, production bool) (string, error) {
+	body := NormalizeTenant(bodyTenant)
+	if ht := TenantFromHost(host); ht != "" {
+		if body != "" && body != ht {
+			return "", apperr.Validation("tenant tidak cocok dengan host server")
+		}
+		return ht, nil
+	}
+	if ft := TenantFromHost(forwardedHost); ft != "" {
+		if body != "" && body != ft {
+			return "", apperr.Validation("tenant tidak cocok dengan host server")
+		}
+		return ft, nil
+	}
+	if production {
+		return "", apperr.Validation("tenant wajib berasal dari host server")
+	}
+	if body != "" && !ValidTenantSlug(body) {
+		return "", apperr.Validation("tenant tidak valid")
+	}
+	return body, nil
+}
+
 // ForgotPassword issues a single-use reset token and sends the reset link when
 // the account exists and is active. Unknown/inactive accounts, cooldown
 // suppression, and non-email identifiers are silent no-ops so the HTTP
 // response cannot enumerate users. IP and per-account rate limits are checked
 // before lookup so existing and unknown identifiers behave identically.
 func (uc *Usecase) ForgotPassword(ctx context.Context, in ForgotPasswordInput) error {
-	tenant := NormalizeTenant(in.Tenant)
-	if tenant == "" {
-		tenant = TenantFromHost(in.Host)
+	tenant, err := ResolveTenant(in.Host, in.ForwardedHost, in.Tenant, uc.isProduction())
+	if err != nil {
+		return err
 	}
 	email := NormalizeEmail(in.Email)
 	if tenant == "" || email == "" {
@@ -1758,7 +1807,17 @@ func (uc *Usecase) AcceptActivation(ctx context.Context, in AcceptActivationInpu
 	if code.ExpiresAt != nil && !code.ExpiresAt.After(now) {
 		return nil, nil, apperr.InvalidActivation("kode aktivasi kedaluwarsa")
 	}
-	tenant := strings.ToLower(strings.TrimSpace(firstNonEmpty(in.Tenant, code.Tenant)))
+	// The activation code carries its own tenant (server-issued). A tenant
+	// resolved from Host/X-Forwarded-Host/body must match it exactly.
+	resolvedTenant, err := ResolveTenant(in.Host, in.ForwardedHost, in.Tenant, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	codeTenant := NormalizeTenant(code.Tenant)
+	if resolvedTenant != "" && codeTenant != "" && resolvedTenant != codeTenant {
+		return nil, nil, apperr.Validation("tenant tidak cocok dengan kode aktivasi")
+	}
+	tenant := firstNonEmpty(resolvedTenant, codeTenant)
 	if tenant == "" {
 		return nil, nil, apperr.Validation("tenant wajib diisi")
 	}

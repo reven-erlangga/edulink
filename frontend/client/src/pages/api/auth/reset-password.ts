@@ -11,29 +11,32 @@ export const POST: APIRoute = async ({ request, redirect }) => {
   let token = '';
   let password = '';
   let confirm = '';
-  let tenant = '';
+  // Reset berbasis token: tenant tidak dipakai untuk otorisasi. Bila halaman
+  // login bersama meneruskan login_challenge, challenge itu diteruskan ke
+  // redirect error agar konteks tenant halaman tetap terverifikasi server.
+  let loginChallenge = '';
   if (isJson) {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     token = String(body.token ?? '').trim();
     password = String(body.password ?? '');
     confirm = String(body.confirmPassword ?? body.confirm ?? '');
-    tenant = String(body.tenant ?? '').trim();
+    loginChallenge = String(body.login_challenge ?? '').trim();
   } else {
     const form = await request.formData();
     token = String(form.get('token') || '').trim();
     password = String(form.get('password') || '');
     confirm = String(form.get('confirmPassword') || form.get('confirm') || '');
-    tenant = String(form.get('tenant') || '').trim();
+    loginChallenge = String(form.get('login_challenge') || '').trim();
   }
-  const tenantQuery = tenant ? `&tenant=${encodeURIComponent(tenant)}` : '';
+  const challengeQuery = loginChallenge ? `&login_challenge=${encodeURIComponent(loginChallenge)}` : '';
 
   const fail = (status: number, reason: string): Response => {
     if (isJson) return jsonResponse(request, { ok: false, reason }, status);
     if (reason === 'RESET_TOKEN_INVALID') {
-      return redirect(`/auth/forgot-password?error=${reason}${tenantQuery}`, 303);
+      return redirect(`/auth/forgot-password?error=${reason}${challengeQuery}`, 303);
     }
     return redirect(
-      `/auth/forgot-password?token=${encodeURIComponent(token)}&error=${encodeURIComponent(reason)}${tenantQuery}`,
+      `/auth/forgot-password?token=${encodeURIComponent(token)}&error=${encodeURIComponent(reason)}${challengeQuery}`,
       303,
     );
   };

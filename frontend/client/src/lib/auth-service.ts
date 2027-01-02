@@ -92,6 +92,7 @@ async function authFetch<T>(
   path: string,
   init?: RequestInit,
   token?: string | null,
+  forwardedHost?: string,
 ): Promise<{ ok: boolean; status: number; data?: T; error?: AuthServiceError }> {
   try {
     const res = await fetch(`${AUTH_SERVICE_URL}${path}`, {
@@ -99,6 +100,9 @@ async function authFetch<T>(
       headers: {
         'content-type': 'application/json',
         ...(token ? { authorization: `Bearer ${token}` } : {}),
+        // Teruskan host tenant yang sudah divalidasi server BFF ini agar auth
+        // service menurunkan tenant dari host, bukan dari body.
+        ...(forwardedHost ? { 'x-forwarded-host': forwardedHost } : {}),
         ...(init?.headers ?? {}),
       },
     });
@@ -126,6 +130,8 @@ export async function loginCredentials(input: {
   password: string;
   role?: string;
   device?: string;
+  /** Host tenant dari request browser (server-validated) untuk diteruskan ke auth service. */
+  host?: string;
 }): Promise<{ ok: boolean; status: number; data?: LoginResult; error?: AuthServiceError }> {
   return authFetch<LoginResult>('/api/v1/auth/login', {
     method: 'POST',
@@ -136,7 +142,7 @@ export async function loginCredentials(input: {
       role: input.role,
       device: input.device,
     }),
-  });
+  }, undefined, input.host);
 }
 
 export async function fetchMeFromAuth(
@@ -289,11 +295,13 @@ export async function logoutTokens(input: {
 export async function requestPasswordReset(input: {
   tenant: string;
   identifier: string;
+  /** Host tenant dari request browser (server-validated) untuk diteruskan ke auth service. */
+  host?: string;
 }): Promise<{ ok: boolean; status: number; error?: AuthServiceError }> {
   return authFetch('/api/v1/auth/forgot-password', {
     method: 'POST',
     body: JSON.stringify({ tenant: input.tenant, identifier: input.identifier }),
-  });
+  }, undefined, input.host);
 }
 
 export async function resetPassword(
