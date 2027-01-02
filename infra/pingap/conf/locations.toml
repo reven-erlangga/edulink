@@ -1,23 +1,31 @@
 ###
-# EduLink gateway routing.
+# EduLink gateway routing (plans/35 Phase 6 public surface).
 #
+# Public allowlist:
+#   - GraphQL: /graphql (tenant), /admin/graphql (platform)
+#   - backend retained: /healthz, /readyz, /docs, /openapi.json, /telemetry/client-error,
+#     /events/chat (SSE fallback)
+#   - media/binary uploads: /uploads/*, /videos (+ retry), /media/object/*, HLS /media/t/*,
+#     /attendance/voice, /api/v1/media/speech/transcribe
+#   - asset binary/content: POST /api/v1/assets, GET /api/v1/assets/{code}/content
+#   - chat attachment upload: /api/v1/rooms/{id}/attachments
+#   - attendance evidence uploads: /api/v1/attendance/uploads,
+#     /api/v1/attendance/records/{id}/attachments, /api/v1/attendance/attachments/{id}
+#   - exports: /api/v1/student-imports/template|export, /api/v1/schools/{id}/export
+#   - webhook: /webhooks/midtrans/{subdomain}
+#
+# All other /api/v1/* service REST routes are internal-only and rewritten to a
+# backend 404 at the public gateway. Services remain reachable on the compose
+# network for gateway/internal calls.
+###
 # Routing priorities follow Pingap's auto weight rules:
 #   exact path  = 1024 + path length
 #   prefix path =  512 + path length
 #   regex path  =  256 + path length (capped at 64)
-#
-# Overlapping routes:
-#   - academic owns /api/v1/classes (excluded from platform_api).
-#   - academic regex overrides (weight 900) win over platform_api for
-#     /api/v1/students/{id}/analytics, /api/v1/students/{id}/assignments and
-#     /api/v1/schools/{id}/export.
-#   - direct /api/v1/me belongs to platform; communication is reachable through
-#     /api/v1/chat/* alias as well as its native /api/v1/rooms|messages|search.
-#   - platform is also reachable through /api/v1/platform/* alias.
-#   - backend_fallback ("/", weight 1) catches remaining backend endpoints.
+# Explicit higher weights (900/1000) win over the catch-all REST guard (800).
 ###
 
-# ── Backend: GraphQL, SSE, telemetry, health, fallback ──────────────────────
+# ── Backend: GraphQL, SSE, telemetry, health, docs ───────────────────────────
 [locations.backend_graphql]
 path = "= /graphql"
 upstream = "backend"
@@ -34,7 +42,7 @@ remark = "Platform admin GraphQL endpoint"
 path = "= /events/chat"
 upstream = "backend"
 enable_reverse_proxy_headers = true
-remark = "Chat SSE stream"
+remark = "Chat SSE fallback stream"
 
 [locations.backend_telemetry]
 path = "= /telemetry/client-error"
@@ -54,119 +62,123 @@ upstream = "backend"
 enable_reverse_proxy_headers = true
 remark = "Gateway passthrough of backend health"
 
-[locations.backend_fallback]
-path = "/"
-weight = 1
+[locations.backend_docs]
+path = "= /docs"
 upstream = "backend"
 enable_reverse_proxy_headers = true
-remark = "Fallback for remaining backend routes (docs, legacy endpoints)"
+remark = "Retained API docs UI"
 
-# ── Auth & Access ───────────────────────────────────────────────────────────
-[locations.auth_api]
-path = "/api/v1/auth"
-upstream = "auth"
+[locations.backend_openapi]
+path = "= /openapi.json"
+upstream = "backend"
 enable_reverse_proxy_headers = true
-remark = "Authentication service API"
+remark = "Retained OpenAPI schema"
 
-[locations.access_api]
-path = "/api/v1/access"
-upstream = "access"
+[locations.blocked_internal]
+path = "= /__blocked_internal_auth"
+upstream = "backend"
 enable_reverse_proxy_headers = true
-remark = "RBAC / access service API"
+remark = "Rewrite target for blocked internal/public-service REST routes (backend returns 404)"
 
-# ── Platform (native routes + /api/v1/platform alias) ───────────────────────
-[locations.platform_alias]
-path = "/api/v1/platform"
-rewrite = "^/api/v1/platform/?(.*)$ /api/v1/$1"
-upstream = "platform"
-enable_reverse_proxy_headers = true
-remark = "Platform service alias (/api/v1/platform/* -> /api/v1/*)"
-
-[locations.platform_api]
-path = "~^/api/v1/(users|staff-attendances|staff-tasks|staff|students|parents|teachers|tickets|settings|me|profile/me|schools|school-settings|guardians|my-children|activation-codes|student-imports|ppdb|teacher-leaves|extracurriculars|my-tasks)(/|$)"
-upstream = "platform"
-enable_reverse_proxy_headers = true
-remark = "Platform & School Admin API (classes excluded; owned by academic)"
-
-# ── Academic (native routes + overlap overrides) ────────────────────────────
-[locations.academic_student_analytics]
-path = "~^/api/v1/students/[^/]+/analytics$"
+# ── Service REST hiding guards ──────────────────────────────────────────────
+[locations.auth_internal_guard]
+path = "~^/api/v1/auth/(internal|introspect)(/|$)"
 weight = 900
+rewrite = "^/api/v1/auth/.*$ /__blocked_internal_auth"
+upstream = "backend"
+enable_reverse_proxy_headers = true
+remark = "Block auth service-to-service endpoints from public gateway"
+
+[locations.service_rest_guard]
+path = "~^/api/v1(/|$)"
+weight = 800
+rewrite = "^/api/v1.*$ /__blocked_internal_auth"
+upstream = "backend"
+enable_reverse_proxy_headers = true
+remark = "Hide migrated service REST APIs; GraphQL is the public contract"
+
+# ── Retained public REST/HTTP exceptions under /api/v1 ──────────────────────
+[locations.retained_asset_upload]
+path = "= /api/v1/assets"
+weight = 1000
+upstream = "asset"
+enable_reverse_proxy_headers = true
+remark = "Retained asset multipart upload (binary transfer)"
+
+[locations.retained_asset_content]
+path = "~^/api/v1/assets/[^/]+/content$"
+weight = 1000
+upstream = "asset"
+enable_reverse_proxy_headers = true
+remark = "Retained asset binary content"
+
+[locations.retained_room_attachments]
+path = "~^/api/v1/rooms/[^/]+/attachments$"
+weight = 1000
+upstream = "communication"
+enable_reverse_proxy_headers = true
+remark = "Retained chat attachment upload (binary transfer)"
+
+[locations.retained_media_speech]
+path = "~^/api/v1/media/speech/transcribe$"
+weight = 1000
+upstream = "media"
+enable_reverse_proxy_headers = true
+remark = "Retained raw-audio speech transcription fallback"
+
+[locations.retained_attendance_uploads]
+path = "~^/api/v1/attendance/(uploads|attachments/[^/]+)$"
+weight = 1000
 upstream = "academic"
 enable_reverse_proxy_headers = true
-remark = "Academic student analytics override over platform students prefix"
+remark = "Retained attendance evidence upload/delete"
 
-[locations.academic_student_assignments]
-path = "~^/api/v1/students/[^/]+/assignments$"
-weight = 900
+[locations.retained_attendance_record_attachments]
+path = "~^/api/v1/attendance/records/[^/]+/attachments$"
+weight = 1000
 upstream = "academic"
 enable_reverse_proxy_headers = true
-remark = "Academic student assignments override over platform students prefix"
+remark = "Retained attendance record attachment metadata (binary transported over HTTP)"
 
-[locations.academic_school_export]
+[locations.retained_student_imports]
+path = "~^/api/v1/student-imports/(template|export)$"
+weight = 1000
+upstream = "platform"
+enable_reverse_proxy_headers = true
+remark = "Retained student import template/export download"
+
+[locations.retained_school_export]
 path = "~^/api/v1/schools/[^/]+/export$"
-weight = 900
+weight = 1000
 upstream = "academic"
 enable_reverse_proxy_headers = true
-remark = "Academic school data export override over platform schools prefix"
+remark = "Retained school dataset export download"
 
-[locations.academic_api]
-path = "~^/api/v1/(academic|curricula|academic-years|semesters|subjects|classes|timetable-slots|assessments|report-cards|assignments|submissions|materials|learning-videos|attendance|my-submissions)(/|$)"
-upstream = "academic"
+# ── Media: uploads, video processing trigger, streaming/object proxy ────────
+[locations.retained_uploads]
+path = "~^(/uploads|/attendance/voice)(/|$)"
+weight = 1000
+upstream = "media"
 enable_reverse_proxy_headers = true
-remark = "Academic API (owns /api/v1/classes)"
+remark = "Retained binary uploads (avatar/logo/chat/attendance/material) and attendance voice audio"
 
-# ── Communication (native routes + /api/v1/chat alias) ──────────────────────
-[locations.communication_alias]
-path = "/api/v1/chat"
-rewrite = "^/api/v1/chat/?(.*)$ /api/v1/$1"
-upstream = "communication"
+[locations.retained_video_upload]
+path = "~^/videos(/[^/]+/retry)?/?$"
+weight = 1000
+upstream = "media"
 enable_reverse_proxy_headers = true
-remark = "Communication service alias (/api/v1/chat/* -> /api/v1/*)"
+remark = "Retained multipart video upload and processing retry trigger"
 
-[locations.communication_api]
-path = "~^/api/v1/(rooms|messages|search)(/|$)"
-upstream = "communication"
+[locations.retained_media_objects]
+path = "~^/media(/|$)"
+weight = 1000
+upstream = "media"
 enable_reverse_proxy_headers = true
-remark = "Communication chat API (direct /api/v1/me stays on platform)"
+remark = "Retained public object proxy and HLS/video streaming"
 
-# ── Messaging ───────────────────────────────────────────────────────────────
-[locations.messaging_api]
-path = "~^/api/v1/(notifications|announcements)(/|$)"
-upstream = "messaging"
-enable_reverse_proxy_headers = true
-remark = "Notifications and announcements API"
-
-# ── Finance ─────────────────────────────────────────────────────────────────
-[locations.finance_api]
-path = "/api/v1/finance"
-upstream = "finance"
-enable_reverse_proxy_headers = true
-remark = "Finance billing and payment API"
-
+# ── Retained webhook ────────────────────────────────────────────────────────
 [locations.finance_midtrans]
 path = "/webhooks/midtrans"
 upstream = "finance"
 enable_reverse_proxy_headers = true
-remark = "Midtrans payment webhook"
-
-# ── CBT ─────────────────────────────────────────────────────────────────────
-[locations.cbt_api]
-path = "/api/v1/cbt"
-upstream = "cbt"
-enable_reverse_proxy_headers = true
-remark = "Computer-based test API"
-
-# ── Media ───────────────────────────────────────────────────────────────────
-[locations.media_api]
-path = "~^(/uploads|/videos|/media|/attendance/voice|/api/v1/media)(/|$)"
-upstream = "media"
-enable_reverse_proxy_headers = true
-remark = "Media uploads, HLS streaming, speech transcription and voice attendance"
-
-# ── Asset ───────────────────────────────────────────────────────────────────
-[locations.asset_api]
-path = "/api/v1/assets"
-upstream = "asset"
-enable_reverse_proxy_headers = true
-remark = "Asset service API"
+remark = "Retained Midtrans payment webhook (raw body + signature verified by finance service)"
