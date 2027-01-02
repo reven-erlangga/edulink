@@ -68,6 +68,7 @@ services:
       AUTH_PLUNK_API_KEY: "${AUTH_PLUNK_API_KEY:-sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx}"
       AUTH_PLUNK_TEMPLATE_ID: "${AUTH_PLUNK_TEMPLATE_ID:-11111111-1111-4111-8111-111111111111}"
       AUTH_PLUNK_PASSWORD_RESET_TEMPLATE_ID: "${AUTH_PLUNK_PASSWORD_RESET_TEMPLATE_ID:-11111111-1111-4111-8111-111111111111}"
+      AUTH_PLUNK_NOTIFICATION_TEMPLATE_ID: "${AUTH_PLUNK_NOTIFICATION_TEMPLATE_ID:-33333333-3333-4333-8333-333333333333}"
       AUTH_PLUNK_FROM_EMAIL: "${AUTH_PLUNK_FROM_EMAIL:-noreply@edulink.local}"
       AUTH_PLUNK_FROM_NAME: "${AUTH_PLUNK_FROM_NAME:-EduLink}"
       AUTH_PLUNK_TIMEOUT: "${AUTH_PLUNK_TIMEOUT:-5s}"
@@ -107,6 +108,7 @@ services:
       - ./migrations/0003_identity_core.sql:/docker-entrypoint-initdb.d/04_identity_core.sql:ro
       - ./migrations/0004_token_version.sql:/docker-entrypoint-initdb.d/05_token_version.sql:ro
       - ./migrations/0005_session_lifecycle.sql:/docker-entrypoint-initdb.d/06_session_lifecycle.sql:ro
+      - ./migrations/0006_mfa_email_verification.sql:/docker-entrypoint-initdb.d/07_mfa.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U auth -d edulink_auth"]
       interval: 5s

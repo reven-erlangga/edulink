@@ -33,6 +33,7 @@ COMPOSE_PROFILES=sso,email docker compose up -d
 | Verified domain | `edulink.local` — `44444444-4444-4444-8444-444444444444` |
 | API key | `sk_plunk_EduLinkLocalDevKey20270000000000000000000001lkINx` (override with `PLUNK_API_KEY`) |
 | Reset template | `EduLink Reset Password` — `11111111-1111-4111-8111-111111111111` |
+| Security notification template | `EduLink Security Notification` — `33333333-3333-4333-8333-333333333333` |
 
 The API key is stored only as a SHA-256 hash in `api_keys`. The reset template
 body lives in `templates/password-reset.html` and is injected by `seed.sh`; it

@@ -20,23 +20,29 @@ const (
 // or organization override is missing, malformed, or outside its bounds.
 func DefaultAuthPolicy(orgID string) AuthPolicy {
 	return AuthPolicy{
-		OrganizationID:             orgID,
-		MaxFailedAttempts:          5,
-		LockMinutes:                15,
-		IPMaxAttempts:              5,
-		IPWindowMinutes:            15,
-		PasswordMinLength:          8,
-		PasswordMaxLength:          128,
-		ResetTTLHours:              24,
-		ResetCooldownSeconds:       60,
-		ResetIPMaxRequests:         20,
-		ResetAccountMaxRequests:    5,
-		ResetRateWindowMinutes:     15,
-		InvitationTTLDays:          7,
-		ActivationTTLDays:          7,
-		SessionTTLHours:            720,
-		IntrospectionCacheSeconds:  30,
-		RevokeOtherSessionsOnReset: false,
+		OrganizationID:              orgID,
+		MaxFailedAttempts:           5,
+		LockMinutes:                 15,
+		IPMaxAttempts:               5,
+		IPWindowMinutes:             15,
+		PasswordMinLength:           8,
+		PasswordMaxLength:           128,
+		ResetTTLHours:               24,
+		ResetCooldownSeconds:        60,
+		ResetIPMaxRequests:          20,
+		ResetAccountMaxRequests:     5,
+		ResetRateWindowMinutes:      15,
+		InvitationTTLDays:           7,
+		ActivationTTLDays:           7,
+		SessionTTLHours:             720,
+		IntrospectionCacheSeconds:   30,
+		RevokeOtherSessionsOnReset:  false,
+		MfaEnabled:                  true,
+		MfaPendingTTLMinutes:        10,
+		MfaTotpPeriodSeconds:        30,
+		MfaTotpDigits:               6,
+		MfaMaxAttempts:              5,
+		EmailVerificationTTLMinutes: 15,
 	}
 }
 
@@ -76,6 +82,13 @@ func (uc *Usecase) GetAuthPolicy(ctx context.Context, orgID string) (*AuthPolicy
 	policy.SessionTTLHours = authPolicyInt(values, "auth.session_ttl_hours", policy.SessionTTLHours, 1, 8760)
 	policy.IntrospectionCacheSeconds = authPolicyInt(values, "auth.introspection_cache_seconds", policy.IntrospectionCacheSeconds, 1, 3600)
 	policy.RevokeOtherSessionsOnReset = authPolicyBool(values, "security.revoke_other_sessions_on_reset", policy.RevokeOtherSessionsOnReset)
+	policy.MfaEnabled = authPolicyBool(values, "auth.mfa_enabled", policy.MfaEnabled)
+	policy.MfaRequiredRoles = authPolicyString(values, "auth.mfa_required_roles", policy.MfaRequiredRoles)
+	policy.MfaPendingTTLMinutes = authPolicyInt(values, "auth.mfa_pending_ttl_minutes", policy.MfaPendingTTLMinutes, 1, 60)
+	policy.MfaTotpPeriodSeconds = authPolicyInt(values, "auth.mfa_totp_period_seconds", policy.MfaTotpPeriodSeconds, 15, 120)
+	policy.MfaTotpDigits = authPolicyInt(values, "auth.mfa_totp_digits", policy.MfaTotpDigits, 6, 8)
+	policy.MfaMaxAttempts = authPolicyInt(values, "auth.mfa_max_attempts", policy.MfaMaxAttempts, 1, 20)
+	policy.EmailVerificationTTLMinutes = authPolicyInt(values, "auth.email_verification_ttl_minutes", policy.EmailVerificationTTLMinutes, 1, 1440)
 
 	// A corrupted or incompatible relation must not produce an unusable policy.
 	// Both bounds return to the built-in safe pair.
@@ -135,6 +148,22 @@ func authPolicyBool(values map[string]json.RawMessage, key string, fallback bool
 		return fallback
 	}
 	var value bool
+	if err := json.Unmarshal(normalized, &value); err != nil {
+		return fallback
+	}
+	return value
+}
+
+func authPolicyString(values map[string]json.RawMessage, key string, fallback string) string {
+	raw, ok := values[key]
+	if !ok {
+		return fallback
+	}
+	normalized, err := coerceRaw("string", raw, nil, nil, nil)
+	if err != nil {
+		return fallback
+	}
+	var value string
 	if err := json.Unmarshal(normalized, &value); err != nil {
 		return fallback
 	}

@@ -60,6 +60,13 @@ func (s *HTTPService) Register(r *khttp.Router) {
 
 	r.GET("/api/v1/auth/me", s.Me)
 	r.POST("/api/v1/auth/change-password", s.ChangePassword)
+	r.POST("/api/v1/auth/mfa/verify", s.VerifyMFA)
+	r.POST("/api/v1/auth/mfa/enroll/start", s.MfaEnrollStart)
+	r.POST("/api/v1/auth/mfa/enroll/confirm", s.MfaEnrollConfirm)
+	r.POST("/api/v1/auth/mfa/disable", s.MfaDisable)
+	r.GET("/api/v1/auth/mfa/status", s.MfaStatus)
+	r.POST("/api/v1/auth/email/request-verification", s.EmailRequestVerification)
+	r.POST("/api/v1/auth/email/verify", s.EmailVerify)
 	r.GET("/api/v1/auth/sessions", s.ListSessions)
 	r.POST("/api/v1/auth/sessions/{id}/revoke", s.RevokeSession)
 	r.POST("/api/v1/auth/sessions/revoke-all", s.RevokeAllSessions)
@@ -142,6 +149,37 @@ type loginResponse struct {
 	OrganizationID string   `json:"organization_id"`
 	Role           string   `json:"role"`
 	Roles          []string `json:"roles"`
+
+	// MFA second step: when MfaRequired is true, token fields are empty and
+	// the client must complete /api/v1/auth/mfa/verify (or enrollment when
+	// EnrollmentRequired) with MfaToken before any session exists.
+	MfaRequired        bool   `json:"mfa_required,omitempty"`
+	MfaToken           string `json:"mfa_token,omitempty"`
+	EnrollmentRequired bool   `json:"enrollment_required,omitempty"`
+	MfaExpiresIn       int    `json:"mfa_expires_in,omitempty"`
+}
+
+func toLoginResponse(out *biz.LoginOutput) loginResponse {
+	return loginResponse{
+		tokenResponse: tokenResponse{
+			AccessToken:  out.Tokens.AccessToken,
+			RefreshToken: out.Tokens.RefreshToken,
+			IDToken:      out.Tokens.IDToken,
+			TokenType:    out.Tokens.TokenType,
+			ExpiresIn:    out.Tokens.ExpiresIn,
+			Scope:        out.Tokens.Scope,
+		},
+		Subject:            out.User.ID,
+		SessionID:          out.SessionID,
+		Tenant:             out.User.Tenant,
+		OrganizationID:     out.User.OrganizationID,
+		Role:               out.Role,
+		Roles:              out.User.Roles,
+		MfaRequired:        out.MfaRequired,
+		MfaToken:           out.MfaToken,
+		EnrollmentRequired: out.EnrollmentRequired,
+		MfaExpiresIn:       out.MfaExpiresIn,
+	}
 }
 
 // Login authenticates credentials and returns Hydra-issued tokens.
@@ -168,22 +206,7 @@ func (s *HTTPService) Login(ctx khttp.Context) error {
 	if err != nil {
 		return s.handleError(err)
 	}
-	return ctx.JSON(stdhttp.StatusOK, loginResponse{
-		tokenResponse: tokenResponse{
-			AccessToken:  out.Tokens.AccessToken,
-			RefreshToken: out.Tokens.RefreshToken,
-			IDToken:      out.Tokens.IDToken,
-			TokenType:    out.Tokens.TokenType,
-			ExpiresIn:    out.Tokens.ExpiresIn,
-			Scope:        out.Tokens.Scope,
-		},
-		Subject:        out.User.ID,
-		SessionID:      out.SessionID,
-		Tenant:         out.User.Tenant,
-		OrganizationID: out.User.OrganizationID,
-		Role:           out.Role,
-		Roles:          out.User.Roles,
-	})
+	return ctx.JSON(stdhttp.StatusOK, toLoginResponse(out))
 }
 
 type refreshRequest struct {

@@ -39,6 +39,9 @@ func TestAuthPolicyDefaultsFromRegistry(t *testing.T) {
 	if policy.RevokeOtherSessionsOnReset {
 		t.Fatal("registry default for revoke-other-sessions must be false")
 	}
+	if !policy.MfaEnabled || policy.MfaRequiredRoles != "" || policy.MfaPendingTTLMinutes != 10 || policy.MfaTotpPeriodSeconds != 30 || policy.MfaTotpDigits != 6 || policy.MfaMaxAttempts != 5 || policy.EmailVerificationTTLMinutes != 15 {
+		t.Fatalf("mfa defaults = %+v", policy)
+	}
 }
 
 func TestAuthPolicyOrganizationOverrides(t *testing.T) {
@@ -52,6 +55,10 @@ func TestAuthPolicyOrganizationOverrides(t *testing.T) {
 		"auth.session_ttl_hours":                  json.RawMessage("24"),
 		"security.revoke_other_sessions_on_reset": json.RawMessage("true"),
 		"auth.max_failed_attempts":                json.RawMessage("3"),
+		"auth.mfa_enabled":                        json.RawMessage("false"),
+		"auth.mfa_required_roles":                 json.RawMessage(`"owner,admin"`),
+		"auth.mfa_pending_ttl_minutes":            json.RawMessage("5"),
+		"auth.mfa_totp_digits":                    json.RawMessage("8"),
 	}
 	for key, value := range overrides {
 		if _, err := uc.SetConfigSetting(ownerCtx, biz.ConfigInput{Key: key, Value: value, Scope: "organization"}); err != nil {
@@ -66,6 +73,9 @@ func TestAuthPolicyOrganizationOverrides(t *testing.T) {
 	if policy.PasswordMinLength != 12 || !policy.PasswordRequireUppercase || policy.ResetTTLHours != 2 || policy.SessionTTLHours != 24 || !policy.RevokeOtherSessionsOnReset || policy.MaxFailedAttempts != 3 {
 		t.Fatalf("org overrides not resolved: %+v", policy)
 	}
+	if policy.MfaEnabled || policy.MfaRequiredRoles != "owner,admin" || policy.MfaPendingTTLMinutes != 5 || policy.MfaTotpDigits != 8 {
+		t.Fatalf("mfa org overrides not resolved: %+v", policy)
+	}
 
 	// Another organization still sees registry defaults.
 	other, err := uc.GetAuthPolicy(context.Background(), authPolicyOtherOrgID)
@@ -74,6 +84,9 @@ func TestAuthPolicyOrganizationOverrides(t *testing.T) {
 	}
 	if other.PasswordMinLength != 8 || other.MaxFailedAttempts != 5 || other.RevokeOtherSessionsOnReset {
 		t.Fatalf("other org must keep defaults: %+v", other)
+	}
+	if !other.MfaEnabled || other.MfaRequiredRoles != "" {
+		t.Fatalf("other org must keep mfa defaults: %+v", other)
 	}
 }
 

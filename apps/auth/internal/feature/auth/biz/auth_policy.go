@@ -38,6 +38,13 @@ type effectiveAuthPolicy struct {
 	resetRateWindow    time.Duration
 	revokeOnReset      bool
 	invitationURL      string
+	mfaEnabled         bool
+	mfaRequiredRoles   []string
+	mfaPendingTTL      time.Duration
+	mfaTotpPeriod      time.Duration
+	mfaTotpDigits      int
+	mfaMaxAttempts     int
+	emailVerifyTTL     time.Duration
 }
 
 // localEffectivePolicy builds the policy purely from local configuration
@@ -102,6 +109,27 @@ func (uc *Usecase) localEffectivePolicy() effectiveAuthPolicy {
 		resetWindow = 15 * time.Minute
 	}
 
+	mfaPendingTTL := time.Duration(policy.MFAPendingTTLMinutes) * time.Minute
+	if mfaPendingTTL <= 0 {
+		mfaPendingTTL = time.Duration(defaults.MFAPendingTTLMinutes) * time.Minute
+	}
+	mfaPeriod := time.Duration(policy.MFATotpPeriodSeconds) * time.Second
+	if mfaPeriod <= 0 {
+		mfaPeriod = time.Duration(defaults.MFATotpPeriodSeconds) * time.Second
+	}
+	mfaDigits := policy.MFATotpDigits
+	if mfaDigits <= 0 {
+		mfaDigits = defaults.MFATotpDigits
+	}
+	mfaMaxAttempts := policy.MFAMaxAttempts
+	if mfaMaxAttempts <= 0 {
+		mfaMaxAttempts = defaults.MFAMaxAttempts
+	}
+	emailVerifyTTL := time.Duration(policy.EmailVerificationTTLMinutes) * time.Minute
+	if emailVerifyTTL <= 0 {
+		emailVerifyTTL = time.Duration(defaults.EmailVerificationTTLMinutes) * time.Minute
+	}
+
 	return effectiveAuthPolicy{
 		loginMaxAttempts:   loginMax,
 		loginLockDuration:  lockDuration,
@@ -119,6 +147,13 @@ func (uc *Usecase) localEffectivePolicy() effectiveAuthPolicy {
 		resetRateWindow:    resetWindow,
 		revokeOnReset:      true,
 		invitationURL:      invitationURL,
+		mfaEnabled:         policy.MFAEnabled,
+		mfaRequiredRoles:   append([]string(nil), policy.MFARequiredRoles...),
+		mfaPendingTTL:      mfaPendingTTL,
+		mfaTotpPeriod:      mfaPeriod,
+		mfaTotpDigits:      mfaDigits,
+		mfaMaxAttempts:     mfaMaxAttempts,
+		emailVerifyTTL:     emailVerifyTTL,
 	}
 }
 
@@ -158,7 +193,41 @@ func (uc *Usecase) effectivePolicy(ctx context.Context, organizationID string) e
 	effective.resetAccountMaxReq = resolved.ResetAccountMaxRequests
 	effective.resetRateWindow = time.Duration(resolved.ResetRateWindowMinutes) * time.Minute
 	effective.revokeOnReset = resolved.RevokeOtherSessionsOnReset
+	// MFA fields are zero-tolerant for backward compatibility with platform
+	// responses that predate them: zero keeps the local value.
+	effective.mfaEnabled = resolved.MfaEnabled
+	if roles := splitRolesCSV(resolved.MfaRequiredRoles); roles != nil {
+		effective.mfaRequiredRoles = roles
+	}
+	if resolved.MfaPendingTTLMinutes > 0 {
+		effective.mfaPendingTTL = time.Duration(resolved.MfaPendingTTLMinutes) * time.Minute
+	}
+	if resolved.MfaTotpPeriodSeconds > 0 {
+		effective.mfaTotpPeriod = time.Duration(resolved.MfaTotpPeriodSeconds) * time.Second
+	}
+	if resolved.MfaTotpDigits > 0 {
+		effective.mfaTotpDigits = resolved.MfaTotpDigits
+	}
+	if resolved.MfaMaxAttempts > 0 {
+		effective.mfaMaxAttempts = resolved.MfaMaxAttempts
+	}
+	if resolved.EmailVerificationTTLMinutes > 0 {
+		effective.emailVerifyTTL = time.Duration(resolved.EmailVerificationTTLMinutes) * time.Minute
+	}
 	return effective
+}
+
+func splitRolesCSV(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return []string{}
+	}
+	var roles []string
+	for _, part := range strings.Split(raw, ",") {
+		if role := strings.ToLower(strings.TrimSpace(part)); role != "" {
+			roles = append(roles, role)
+		}
+	}
+	return roles
 }
 
 // ValidAuthPolicy reports whether a platform policy response is in range and
@@ -202,6 +271,18 @@ func ValidAuthPolicy(policy *AuthPolicy) bool {
 	case !inRange(policy.SessionTTLHours, 1, 8760):
 		return false
 	case !inRange(policy.IntrospectionCacheSeconds, 1, 3600):
+		return false
+	}
+	// MFA fields are zero-tolerant: older platform responses omit them and
+	// the local fallback values stay authoritative in that case.
+	zeroOrRange := func(value, minValue, maxValue int) bool {
+		return value == 0 || inRange(value, minValue, maxValue)
+	}
+	if !zeroOrRange(policy.MfaPendingTTLMinutes, 1, 60) ||
+		!zeroOrRange(policy.MfaTotpPeriodSeconds, 15, 120) ||
+		!zeroOrRange(policy.MfaTotpDigits, 6, 8) ||
+		!zeroOrRange(policy.MfaMaxAttempts, 1, 20) ||
+		!zeroOrRange(policy.EmailVerificationTTLMinutes, 1, 1440) {
 		return false
 	}
 	return true

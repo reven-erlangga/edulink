@@ -47,24 +47,25 @@ func IsOrgLevelRole(role string) bool {
 
 // User is an identity owned by the auth service.
 type User struct {
-	ID             string     `json:"id"`
-	OrganizationID string     `json:"organization_id"`
-	Tenant         string     `json:"tenant"`
-	Email          string     `json:"email"`
-	FullName       string     `json:"full_name"`
-	Phone          string     `json:"phone,omitempty"`
-	PhotoURL       string     `json:"photo_url,omitempty"`
-	PasswordHash   string     `json:"-"`
-	Roles          []string   `json:"roles"`
-	Schools        []string   `json:"schools"`
-	Classes        []string   `json:"classes"`
-	IsActive       bool       `json:"is_active"`
-	TokenVersion   int64      `json:"token_version,omitempty"`
-	FailedAttempts int        `json:"failed_attempts,omitempty"`
-	LockedUntil    *time.Time `json:"locked_until,omitempty"`
-	LastLoginAt    *time.Time `json:"last_login_at,omitempty"`
-	CreatedAt      time.Time  `json:"created_at,omitempty"`
-	UpdatedAt      time.Time  `json:"updated_at,omitempty"`
+	ID              string     `json:"id"`
+	OrganizationID  string     `json:"organization_id"`
+	Tenant          string     `json:"tenant"`
+	Email           string     `json:"email"`
+	FullName        string     `json:"full_name"`
+	Phone           string     `json:"phone,omitempty"`
+	PhotoURL        string     `json:"photo_url,omitempty"`
+	PasswordHash    string     `json:"-"`
+	Roles           []string   `json:"roles"`
+	Schools         []string   `json:"schools"`
+	Classes         []string   `json:"classes"`
+	IsActive        bool       `json:"is_active"`
+	TokenVersion    int64      `json:"token_version,omitempty"`
+	FailedAttempts  int        `json:"failed_attempts,omitempty"`
+	LockedUntil     *time.Time `json:"locked_until,omitempty"`
+	LastLoginAt     *time.Time `json:"last_login_at,omitempty"`
+	EmailVerifiedAt *time.Time `json:"email_verified_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at,omitempty"`
+	UpdatedAt       time.Time  `json:"updated_at,omitempty"`
 }
 
 // HasRole reports whether the user has the exact role.
@@ -200,13 +201,94 @@ type LoginInput struct {
 	Device        string
 }
 
-// LoginOutput includes tokens plus resolved identity metadata.
+// LoginOutput includes tokens plus resolved identity metadata. When MFA
+// step-up applies, Tokens is empty and MfaRequired is true: the caller must
+// complete POST /api/v1/auth/mfa/verify (or enrollment when
+// EnrollmentRequired) with MfaToken before any session exists.
 type LoginOutput struct {
 	Tokens    TokenSet
 	User      User
 	Role      string
 	SessionID string
+
+	MfaRequired        bool
+	MfaToken           string
+	EnrollmentRequired bool
+	MfaExpiresIn       int
 }
+
+// MFA record statuses.
+const (
+	MfaStatusPending = "pending"
+	MfaStatusActive  = "active"
+)
+
+// MFA login-challenge purposes.
+const (
+	MfaPurposeVerify = "verify"
+	MfaPurposeEnroll = "enroll"
+)
+
+// UserMfa is the per-user TOTP enrollment. Secret is the base32 TOTP secret;
+// it is never serialized over the wire except once at enrollment start.
+type UserMfa struct {
+	UserID     string     `json:"user_id"`
+	Secret     string     `json:"-"`
+	Status     string     `json:"status"`
+	EnrolledAt *time.Time `json:"enrolled_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+// MfaLoginChallenge is a short-lived second-step login record. Only the
+// sha256 hash of the opaque token is persisted.
+type MfaLoginChallenge struct {
+	ID         string     `json:"id"`
+	TokenHash  string     `json:"-"`
+	UserID     string     `json:"user_id"`
+	Role       string     `json:"role"`
+	Purpose    string     `json:"purpose"`
+	Tenant     string     `json:"tenant"`
+	IP         string     `json:"ip,omitempty"`
+	UserAgent  string     `json:"user_agent,omitempty"`
+	Device     string     `json:"device,omitempty"`
+	Attempts   int        `json:"attempts"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	ConsumedAt *time.Time `json:"consumed_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// EmailVerification is a single-use OTP record for proving control of the
+// account email address. Only the sha256 hash of the code is persisted.
+type EmailVerification struct {
+	UserID     string     `json:"user_id"`
+	CodeHash   string     `json:"-"`
+	Attempts   int        `json:"attempts"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	ConsumedAt *time.Time `json:"consumed_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// SecurityNotification is one outbound security email (new login, password
+// changed, email verified, MFA enabled/disabled).
+type SecurityNotification struct {
+	ToEmail string
+	Kind    string
+	Device  string
+	IP      string
+	At      time.Time
+	Code    string // email-verification OTP only; never audited or logged
+}
+
+// Notification kinds.
+const (
+	NotificationNewLogin              = "security.new_login"
+	NotificationPasswordChanged       = "security.password_changed"
+	NotificationEmailVerified         = "security.email_verified"
+	NotificationMfaEnabled            = "security.mfa_enabled"
+	NotificationMfaDisabled           = "security.mfa_disabled"
+	NotificationEmailVerificationCode = "security.email_verification_code"
+)
 
 // RefreshInput requests a new token pair from a refresh token.
 type RefreshInput struct {
@@ -341,22 +423,36 @@ type SecurityPolicy struct {
 	MinPasswordLength     int
 	IntrospectionTTL      time.Duration
 	IntrospectionCacheMax int
+	// MFA local fallback (platform policy overrides per organization).
+	MFAEnabled                  bool
+	MFARequiredRoles            []string
+	MFAPendingTTLMinutes        int
+	MFATotpPeriodSeconds        int
+	MFATotpDigits               int
+	MFAMaxAttempts              int
+	EmailVerificationTTLMinutes int
 }
 
 // DefaultSecurityPolicy returns development-safe defaults matching backend.
 func DefaultSecurityPolicy() SecurityPolicy {
 	return SecurityPolicy{
-		LoginMaxAttempts:      5,
-		LoginLockDuration:     15 * time.Minute,
-		IPMaxAttempts:         5,
-		IPWindow:              15 * time.Minute,
-		SessionTTL:            30 * 24 * time.Hour,
-		InvitationTTL:         7 * 24 * time.Hour,
-		InvitationURL:         "http://localhost:4321/auth/invite",
-		ActivationTTL:         7 * 24 * time.Hour,
-		MinPasswordLength:     8,
-		IntrospectionTTL:      30 * time.Second,
-		IntrospectionCacheMax: 2048,
+		LoginMaxAttempts:            5,
+		LoginLockDuration:           15 * time.Minute,
+		IPMaxAttempts:               5,
+		IPWindow:                    15 * time.Minute,
+		SessionTTL:                  30 * 24 * time.Hour,
+		InvitationTTL:               7 * 24 * time.Hour,
+		InvitationURL:               "http://localhost:4321/auth/invite",
+		ActivationTTL:               7 * 24 * time.Hour,
+		MinPasswordLength:           8,
+		IntrospectionTTL:            30 * time.Second,
+		IntrospectionCacheMax:       2048,
+		MFAEnabled:                  true,
+		MFAPendingTTLMinutes:        10,
+		MFATotpPeriodSeconds:        30,
+		MFATotpDigits:               6,
+		MFAMaxAttempts:              5,
+		EmailVerificationTTLMinutes: 15,
 	}
 }
 
@@ -364,27 +460,34 @@ func DefaultSecurityPolicy() SecurityPolicy {
 // config engine (GET /api/v1/internal/auth-policy). Durations use the same
 // integer units as the platform registry keys.
 type AuthPolicy struct {
-	OrganizationID             string `json:"org_id"`
-	MaxFailedAttempts          int    `json:"max_failed_attempts"`
-	LockMinutes                int    `json:"lock_minutes"`
-	IPMaxAttempts              int    `json:"ip_max_attempts"`
-	IPWindowMinutes            int    `json:"ip_window_minutes"`
-	PasswordMinLength          int    `json:"password_min_length"`
-	PasswordMaxLength          int    `json:"password_max_length"`
-	PasswordRequireUppercase   bool   `json:"password_require_uppercase"`
-	PasswordRequireLowercase   bool   `json:"password_require_lowercase"`
-	PasswordRequireDigit       bool   `json:"password_require_digit"`
-	PasswordRequireSymbol      bool   `json:"password_require_symbol"`
-	ResetTTLHours              int    `json:"reset_ttl_hours"`
-	ResetCooldownSeconds       int    `json:"reset_cooldown_seconds"`
-	ResetIPMaxRequests         int    `json:"reset_ip_max_requests"`
-	ResetAccountMaxRequests    int    `json:"reset_account_max_requests"`
-	ResetRateWindowMinutes     int    `json:"reset_rate_window_minutes"`
-	InvitationTTLDays          int    `json:"invitation_ttl_days"`
-	ActivationTTLDays          int    `json:"activation_ttl_days"`
-	SessionTTLHours            int    `json:"session_ttl_hours"`
-	IntrospectionCacheSeconds  int    `json:"introspection_cache_seconds"`
-	RevokeOtherSessionsOnReset bool   `json:"revoke_other_sessions_on_reset"`
+	OrganizationID              string `json:"org_id"`
+	MaxFailedAttempts           int    `json:"max_failed_attempts"`
+	LockMinutes                 int    `json:"lock_minutes"`
+	IPMaxAttempts               int    `json:"ip_max_attempts"`
+	IPWindowMinutes             int    `json:"ip_window_minutes"`
+	PasswordMinLength           int    `json:"password_min_length"`
+	PasswordMaxLength           int    `json:"password_max_length"`
+	PasswordRequireUppercase    bool   `json:"password_require_uppercase"`
+	PasswordRequireLowercase    bool   `json:"password_require_lowercase"`
+	PasswordRequireDigit        bool   `json:"password_require_digit"`
+	PasswordRequireSymbol       bool   `json:"password_require_symbol"`
+	ResetTTLHours               int    `json:"reset_ttl_hours"`
+	ResetCooldownSeconds        int    `json:"reset_cooldown_seconds"`
+	ResetIPMaxRequests          int    `json:"reset_ip_max_requests"`
+	ResetAccountMaxRequests     int    `json:"reset_account_max_requests"`
+	ResetRateWindowMinutes      int    `json:"reset_rate_window_minutes"`
+	InvitationTTLDays           int    `json:"invitation_ttl_days"`
+	ActivationTTLDays           int    `json:"activation_ttl_days"`
+	SessionTTLHours             int    `json:"session_ttl_hours"`
+	IntrospectionCacheSeconds   int    `json:"introspection_cache_seconds"`
+	RevokeOtherSessionsOnReset  bool   `json:"revoke_other_sessions_on_reset"`
+	MfaEnabled                  bool   `json:"mfa_enabled"`
+	MfaRequiredRoles            string `json:"mfa_required_roles"`
+	MfaPendingTTLMinutes        int    `json:"mfa_pending_ttl_minutes"`
+	MfaTotpPeriodSeconds        int    `json:"mfa_totp_period_seconds"`
+	MfaTotpDigits               int    `json:"mfa_totp_digits"`
+	MfaMaxAttempts              int    `json:"mfa_max_attempts"`
+	EmailVerificationTTLMinutes int    `json:"email_verification_ttl_minutes"`
 }
 
 // AuthPolicyResolver resolves the effective auth policy for an organization

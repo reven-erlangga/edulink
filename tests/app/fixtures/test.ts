@@ -9,6 +9,8 @@ import { UsersPage } from '../pages/UsersPage';
 import { EducationAttendancePage } from '../pages/EducationAttendancePage';
 import { EducationAttendanceDetailPage } from '../pages/EducationAttendanceDetailPage';
 import { TeacherAttendancePage } from '../pages/TeacherAttendancePage';
+import { MfaLoginPage } from '../pages/MfaLoginPage';
+import { SecurityPage } from '../pages/SecurityPage';
 
 type AppFixtures = {
   api: EdulinkApi;
@@ -20,6 +22,8 @@ type AppFixtures = {
   educationAttendancePage: EducationAttendancePage;
   educationAttendanceDetailPage: EducationAttendanceDetailPage;
   teacherAttendancePage: TeacherAttendancePage;
+  mfaLoginPage: MfaLoginPage;
+  securityPage: SecurityPage;
 };
 
 export const test = base.extend<AppFixtures>({
@@ -49,6 +53,12 @@ export const test = base.extend<AppFixtures>({
   },
   teacherAttendancePage: async ({ page }, use) => {
     await use(new TeacherAttendancePage(page));
+  },
+  mfaLoginPage: async ({ page }, use) => {
+    await use(new MfaLoginPage(page));
+  },
+  securityPage: async ({ page }, use) => {
+    await use(new SecurityPage(page));
   },
 });
 

@@ -123,6 +123,21 @@ func WithPolicy(policy SecurityPolicy) UsecaseOption {
 		if policy.IntrospectionCacheMax <= 0 {
 			policy.IntrospectionCacheMax = defaults.IntrospectionCacheMax
 		}
+		if policy.MFAPendingTTLMinutes <= 0 {
+			policy.MFAPendingTTLMinutes = defaults.MFAPendingTTLMinutes
+		}
+		if policy.MFATotpPeriodSeconds <= 0 {
+			policy.MFATotpPeriodSeconds = defaults.MFATotpPeriodSeconds
+		}
+		if policy.MFATotpDigits <= 0 {
+			policy.MFATotpDigits = defaults.MFATotpDigits
+		}
+		if policy.MFAMaxAttempts <= 0 {
+			policy.MFAMaxAttempts = defaults.MFAMaxAttempts
+		}
+		if policy.EmailVerificationTTLMinutes <= 0 {
+			policy.EmailVerificationTTLMinutes = defaults.EmailVerificationTTLMinutes
+		}
 		uc.policy = policy
 		uc.policySet = true
 		if uc.limiter != nil {
@@ -153,6 +168,16 @@ func WithLegacyJWT(secret, issuer string) UsecaseOption {
 func WithAuditSink(sink AuditSink) UsecaseOption {
 	return func(uc *Usecase) {
 		uc.auditSink = sink
+	}
+}
+
+// WithSecurityNotifier attaches the security-notification mailer (new login,
+// password changed, email verified, MFA enabled/disabled, OTP codes).
+// Notifications are best-effort: failures are audited, never fail the
+// triggering security event.
+func WithSecurityNotifier(notifier SecurityNotifier) UsecaseOption {
+	return func(uc *Usecase) {
+		uc.notifier = notifier
 	}
 }
 
@@ -243,11 +268,14 @@ type Usecase struct {
 	resetAccountLimiter *ipLimiter
 	cache               *introspectionCache
 	sessionSvc          *SessionService
+	mfaRepo             MfaRepository
+	notifier            SecurityNotifier
 	environment         string
-	refreshGrace        time.Duration
-	refreshMu           sync.Mutex
-	refreshInFlight     map[string]*refreshCall
-	refreshGraceMap     map[string]refreshGraceEntry
+
+	refreshGrace    time.Duration
+	refreshMu       sync.Mutex
+	refreshInFlight map[string]*refreshCall
+	refreshGraceMap map[string]refreshGraceEntry
 }
 
 // refreshCall is one in-flight upstream rotation shared by concurrent callers.
@@ -292,6 +320,9 @@ func NewUsecase(users UserRepository, hydra HydraClient, publicURL string, opts 
 	}
 	if store, ok := users.(AuditRepository); ok {
 		uc.audit = store
+	}
+	if store, ok := users.(MfaRepository); ok {
+		uc.mfaRepo = store
 	}
 	policy := DefaultSecurityPolicy()
 	uc.policy = policy
@@ -515,6 +546,21 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 		return nil, apperr.RoleNotAllowed()
 	}
 
+	// MFA second step: the password is accepted, but no Hydra session or
+	// tokens exist yet when the account has MFA active (or its role must
+	// enroll first). Completion happens in VerifyMFA/ConfirmMfaEnrollment.
+	if out, handled, err := uc.mfaLoginGate(ctx, user, role, in, now, policy); handled {
+		return out, err
+	}
+	return uc.finishLogin(ctx, user, role, in, ipKey, now, policy)
+}
+
+// finishLogin completes a fully authenticated login: Hydra authorization
+// flow, tracked session, login-state reset, success audit, and a
+// new-device security notification. Called directly by Login, or after
+// MFA verification completes the second step.
+func (uc *Usecase) finishLogin(ctx context.Context, user *User, role string, in LoginInput, ipKey string, now time.Time, policy effectiveAuthPolicy) (*LoginOutput, error) {
+	tenant := strings.ToLower(firstNonEmpty(user.Tenant, in.Tenant))
 	sessionID := ""
 	if uc.sessions != nil {
 		sessionID = newUUID()
@@ -555,6 +601,22 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 	if tokens.TokenType == "" {
 		tokens.TokenType = "bearer"
 	}
+	isNewLoginDevice := false
+	if uc.sessions != nil {
+		if prior, err := uc.sessions.ListSessions(ctx, user.ID); err == nil && len(prior) > 0 {
+			device := strings.TrimSpace(in.Device)
+			if device == "" && strings.TrimSpace(in.UserAgent) != "" {
+				device = shortDevice(in.UserAgent)
+			}
+			isNewLoginDevice = true
+			for _, priorSession := range prior {
+				if priorSession.Device == device && priorSession.IP == in.IP {
+					isNewLoginDevice = false
+					break
+				}
+			}
+		}
+	}
 	if uc.sessions != nil && sessionID != "" {
 		device := strings.TrimSpace(in.Device)
 		if device == "" && strings.TrimSpace(in.UserAgent) != "" {
@@ -588,8 +650,11 @@ func (uc *Usecase) Login(ctx context.Context, in LoginInput) (*LoginOutput, erro
 		Action: "login.success", ActorUserID: user.ID, TargetUserID: user.ID,
 		OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP, UserAgent: in.UserAgent,
 		After: map[string]any{"role": role, "session_id": sessionID},
-		Meta:  map[string]any{"device": in.Device},
+		Meta:  map[string]any{"device": in.Device, "new_device": isNewLoginDevice},
 	})
+	if isNewLoginDevice {
+		uc.notifySecurity(ctx, user, NotificationNewLogin, in.Device, in.IP, "")
+	}
 	return &LoginOutput{Tokens: tokens, User: *user, Role: role, SessionID: sessionID}, nil
 }
 
@@ -1009,6 +1074,7 @@ func (uc *Usecase) ResetPassword(ctx context.Context, in ResetPasswordInput) err
 			OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP,
 			Meta: map[string]any{"revoke_other_sessions": policy.revokeOnReset},
 		})
+		uc.notifySecurity(ctx, user, NotificationPasswordChanged, "", in.IP, "")
 	}
 	return nil
 }
@@ -1305,6 +1371,7 @@ func (uc *Usecase) ChangePassword(ctx context.Context, token string, in ChangePa
 		OrganizationID: user.OrganizationID, Tenant: user.Tenant, IP: in.IP, UserAgent: in.UserAgent,
 		Meta: map[string]any{"sessions_revoked": "others"},
 	})
+	uc.notifySecurity(ctx, user, NotificationPasswordChanged, "", in.IP, "")
 	return nil
 }
 

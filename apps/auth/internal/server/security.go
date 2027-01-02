@@ -82,6 +82,7 @@ var readOnlyAuthPaths = map[string]bool{
 	"/api/v1/auth/password-policy": true,
 	"/api/v1/auth/me":              true,
 	"/api/v1/auth/sessions":        true,
+	"/api/v1/auth/mfa/status":      true,
 	"/api/v1/auth/invitations":     true,
 	"/api/v1/auth/users":           true,
 	"/api/v1/auth/admin/users":     true,

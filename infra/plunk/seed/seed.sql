@@ -2,6 +2,7 @@
 -- IDs are shared with apps/auth config defaults and tests.
 \getenv api_key PLUNK_API_KEY
 \getenv template_body PLUNK_RESET_TEMPLATE_BODY
+\getenv notification_template_body PLUNK_NOTIFICATION_TEMPLATE_BODY
 \getenv admin_password PLUNK_ADMIN_PASSWORD
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -82,6 +83,35 @@ VALUES (
     'Template email lupa kata sandi akun EduLink (tenant-aware, sekali pakai)',
     'Atur Ulang Kata Sandi EduLink',
     :'template_body',
+    'noreply@edulink.local',
+    'EduLink',
+    NULL,
+    'TRANSACTIONAL'::"TemplateType",
+    '22222222-2222-4222-8222-222222222222',
+    now(),
+    now()
+)
+ON CONFLICT (id) DO UPDATE SET
+    name = EXCLUDED.name,
+    description = EXCLUDED.description,
+    subject = EXCLUDED.subject,
+    body = EXCLUDED.body,
+    "from" = EXCLUDED."from",
+    "fromName" = EXCLUDED."fromName",
+    "replyTo" = EXCLUDED."replyTo",
+    type = EXCLUDED.type,
+    "projectId" = EXCLUDED."projectId",
+    "updatedAt" = now();
+
+INSERT INTO templates (
+    id, name, description, subject, body, "from", "fromName", "replyTo", type, "projectId", "createdAt", "updatedAt"
+)
+VALUES (
+    '33333333-3333-4333-8333-333333333333',
+    'EduLink Security Notification',
+    'Template notifikasi keamanan akun EduLink (login baru, ganti kata sandi, verifikasi email, MFA)',
+    'Notifikasi Keamanan EduLink',
+    :'notification_template_body',
     'noreply@edulink.local',
     'EduLink',
     NULL,

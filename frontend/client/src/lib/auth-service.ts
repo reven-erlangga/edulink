@@ -47,6 +47,7 @@ export interface AuthMe {
   email?: string;
   phone?: string | null;
   photo_url?: string | null;
+  email_verified_at?: string | null;
   roles?: Array<string | { role: string; schoolId?: string | null }>;
   permissions?: string[];
 }
@@ -63,6 +64,22 @@ export interface LoginResult {
   organization_id?: string;
   role?: string;
   roles?: string[];
+  /** MFA second step pending: no session exists yet; complete with mfa_token. */
+  mfa_required?: boolean;
+  mfa_token?: string;
+  enrollment_required?: boolean;
+  mfa_expires_in?: number;
+}
+
+export interface MfaEnrollStartResult {
+  secret: string;
+  otpauth_uri: string;
+  account_name: string;
+}
+
+export interface MfaStatusResult {
+  enabled: boolean;
+  enrolled_at?: string;
 }
 
 export interface LogoutResult {
@@ -185,6 +202,77 @@ export async function changePassword(
     },
     token,
   );
+}
+
+export async function verifyMfaLogin(
+  mfaToken: string,
+  code: string,
+): Promise<{ ok: boolean; status: number; data?: LoginResult; error?: AuthServiceError }> {
+  return authFetch<LoginResult>('/api/v1/auth/mfa/verify', {
+    method: 'POST',
+    body: JSON.stringify({ mfa_token: mfaToken, code }),
+  });
+}
+
+export async function startMfaEnrollment(
+  token: string,
+  pendingToken?: string,
+): Promise<{ ok: boolean; status: number; data?: MfaEnrollStartResult; error?: AuthServiceError }> {
+  return authFetch<MfaEnrollStartResult>(
+    '/api/v1/auth/mfa/enroll/start',
+    { method: 'POST', body: JSON.stringify(pendingToken ? { mfa_token: pendingToken } : {}) },
+    token || undefined,
+  );
+}
+
+export async function confirmMfaEnrollment(input: {
+  token?: string;
+  pendingToken?: string;
+  code: string;
+}): Promise<{ ok: boolean; status: number; data?: LoginResult & { status?: string }; error?: AuthServiceError }> {
+  return authFetch<LoginResult & { status?: string }>(
+    '/api/v1/auth/mfa/enroll/confirm',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        code: input.code,
+        ...(input.pendingToken ? { mfa_token: input.pendingToken } : {}),
+      }),
+    },
+    input.token || undefined,
+  );
+}
+
+export async function disableMfa(
+  token: string,
+  password: string,
+): Promise<{ ok: boolean; status: number; data?: { status: string }; error?: AuthServiceError }> {
+  return authFetch('/api/v1/auth/mfa/disable', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  }, token);
+}
+
+export async function fetchMfaStatus(
+  token: string,
+): Promise<{ ok: boolean; status: number; data?: MfaStatusResult; error?: AuthServiceError }> {
+  return authFetch<MfaStatusResult>('/api/v1/auth/mfa/status', { method: 'GET' }, token);
+}
+
+export async function requestEmailVerification(
+  token: string,
+): Promise<{ ok: boolean; status: number; data?: { status: string }; error?: AuthServiceError }> {
+  return authFetch('/api/v1/auth/email/request-verification', { method: 'POST', body: '{}' }, token);
+}
+
+export async function verifyEmailCode(
+  token: string,
+  code: string,
+): Promise<{ ok: boolean; status: number; data?: { status: string }; error?: AuthServiceError }> {
+  return authFetch('/api/v1/auth/email/verify', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  }, token);
 }
 
 export async function logoutTokens(input: {

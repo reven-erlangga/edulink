@@ -211,6 +211,7 @@ services:
       - ./seed/seed.sh:/seed/seed.sh:ro
       - ./seed/seed.sql:/seed/seed.sql:ro
       - ./templates/password-reset.html:/templates/password-reset.html:ro
+      - ./templates/security-notification.html:/templates/security-notification.html:ro
     entrypoint: ["/bin/sh", "/seed/seed.sh"]
     depends_on:
       plunk:

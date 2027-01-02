@@ -51,6 +51,7 @@ const shell = shellDataFor(await fetchMe(accessToken));
     </div>
     <div class="mt-6 flex flex-wrap gap-3">
       <Button href="/settings/profile/change-password" variant="outline">{STR.changePassword}</Button>
+      <Button href="/settings/profile/security" variant="outline">{STR.security}</Button>
       <form method="POST" action="/api/auth/revoke-all">
         <input type="hidden" name="_csrf" value={csrfToken} />
         <Button type="submit" variant="outline">{STR.signOutAll}</Button>

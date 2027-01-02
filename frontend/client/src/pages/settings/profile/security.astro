@@ -1,0 +1,129 @@
+---
+/**
+ * PAGES · settings/profile/security — MFA enrollment/status and email
+ * verification. Pure SSR forms (zero-JS): enroll start → confirm code,
+ * disable with password, email OTP request/verify. Works with a full
+ * session, or with only a pending enroll challenge (required-role login).
+ */
+import DashboardShell from '@edulink/ui/templates/DashboardShell.astro';
+import { pageStrings } from '@/lib/i18n';
+import PageHeader from '@edulink/ui/organisms/page-header/PageHeader.svelte';
+import Button from '@edulink/ui/atoms/button/Button.svelte';
+import TextField from '@edulink/ui/molecules/text-field/TextField.svelte';
+import { fetchMe, shellDataFor } from '@/lib/me';
+import { fetchMeFromAuth, fetchMfaStatus } from '@/lib/auth-service';
+import {
+  AT_COOKIE,
+  MFA_PENDING_COOKIE,
+  MFA_SECRET_COOKIE,
+  ensureCsrfToken,
+} from '@/lib/session-cookies';
+
+const accessToken = Astro.cookies.get(AT_COOKIE)?.value;
+const pendingToken = Astro.cookies.get(MFA_PENDING_COOKIE)?.value;
+const enrollRequired = !accessToken && Boolean(pendingToken);
+if (!accessToken && !pendingToken) {
+  return Astro.redirect('/auth/login');
+}
+
+const tenant = Astro.locals.tenant;
+const locale = Astro.locals.locale ?? 'id';
+const STR = pageStrings(locale, 'settings-profile-security');
+const err = Astro.url.searchParams.get('error') ?? '';
+const ok = Astro.url.searchParams.get('ok') ?? '';
+const started = Astro.url.searchParams.get('started') === '1';
+const csrfToken = ensureCsrfToken(Astro.cookies);
+
+const shell = shellDataFor(await fetchMe(accessToken));
+const statusRes = accessToken ? await fetchMfaStatus(accessToken) : null;
+const mfaEnabled = Boolean(statusRes?.data?.enabled);
+const enrolledAt = statusRes?.data?.enrolled_at ?? '';
+const meRes = accessToken ? await fetchMeFromAuth(accessToken) : null;
+const emailVerified = Boolean(meRes?.data?.email_verified_at);
+
+let stash: { secret: string; uri: string; account: string } | null = null;
+const rawStash = Astro.cookies.get(MFA_SECRET_COOKIE)?.value;
+if (rawStash) {
+  try {
+    stash = JSON.parse(decodeURIComponent(rawStash)) as { secret: string; uri: string; account: string };
+  } catch {
+    stash = null;
+  }
+}
+const errMsg = err ? (STR[`errors.${err}`] ?? err) : '';
+const okMsg = ok ? (STR[`ok.${ok}`] ?? '') : '';
+---
+<DashboardShell title={STR.title} tenantName={tenant?.name ?? 'EduLink'} tenant={tenant} activePath={Astro.url.pathname} navSections={shell.nav.sections} mobileNav={shell.nav.mobile} user={shell.user}>
+  <div class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6 md:py-6">
+    <PageHeader title={STR.title} crumbs={[{ label: STR.dashboard, href: '/' }, { label: STR.profile, href: '/settings/profile' }, { label: STR.title }]} />
+    <p class="mt-2 text-sm text-neutral-500">{STR.desc}</p>
+
+    {enrollRequired && (
+      <p role="alert" class="mt-4 rounded-xl border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800 dark:border-warning-400 dark:bg-warning-900/30 dark:text-warning-200">
+        {STR.enrollRequired}
+      </p>
+    )}
+    {errMsg && <p role="alert" class="mt-3 text-sm text-danger-600 dark:text-danger-400">{errMsg}</p>}
+    {okMsg && <p role="status" class="mt-3 text-sm text-emerald-600 dark:text-emerald-400">{okMsg}</p>}
+
+    <section class="mt-6 w-full max-w-xl rounded-xl border border-neutral-200 bg-neutral-0 p-6" aria-labelledby="mfa-heading">
+      <h2 id="mfa-heading" class="text-base font-semibold text-neutral-900">{STR.mfaHeading}</h2>
+      {mfaEnabled ? (
+        <div class="mt-3 space-y-4">
+          <p data-testid="mfa-status" role="status" class="text-sm text-emerald-700 dark:text-emerald-300">
+            {STR.mfaActive}{enrolledAt ? ` ${enrolledAt}` : ''}
+          </p>
+          <form method="POST" action="/api/auth/mfa/disable" class="space-y-4">
+            <input type="hidden" name="_csrf" value={csrfToken} />
+            <TextField label={STR.disablePasswordLabel} name="password" type="password" autocomplete="current-password" required placeholder="••••••••" />
+            <Button type="submit" variant="danger">{STR.disable}</Button>
+          </form>
+        </div>
+      ) : (
+        <div class="mt-3 space-y-4">
+          <p class="text-sm text-neutral-500">{STR.mfaInactive}</p>
+          {started && stash ? (
+            <div class="space-y-3">
+              <p class="text-sm text-neutral-700 dark:text-neutral-300">{STR.enrollSecretLabel}</p>
+              <p data-testid="mfa-secret" class="rounded-lg bg-neutral-100 px-3 py-2 font-mono text-sm break-all text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100">{stash.secret}</p>
+              <p class="text-sm text-neutral-700 dark:text-neutral-300">{STR.enrollUriLabel}</p>
+              <p data-testid="mfa-uri" class="rounded-lg bg-neutral-100 px-3 py-2 font-mono text-xs break-all text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100">{stash.uri}</p>
+              <form data-testid="mfa-confirm-form" method="POST" action="/api/auth/mfa/enroll-confirm" class="space-y-4">
+                <input type="hidden" name="_csrf" value={csrfToken} />
+                <TextField label={STR.codeLabel} name="code" type="text" autocomplete="one-time-code" required placeholder="000000" />
+                <Button type="submit">{STR.confirm}</Button>
+              </form>
+            </div>
+          ) : (
+            <form method="POST" action="/api/auth/mfa/enroll-start">
+              <input type="hidden" name="_csrf" value={csrfToken} />
+              <Button type="submit">{STR.enrollStart}</Button>
+            </form>
+          )}
+        </div>
+      )}
+    </section>
+
+    {accessToken && (
+      <section class="mt-6 w-full max-w-xl rounded-xl border border-neutral-200 bg-neutral-0 p-6" aria-labelledby="email-heading">
+        <h2 id="email-heading" class="text-base font-semibold text-neutral-900">{STR.emailHeading}</h2>
+        <p data-testid="email-verification-status" role="status" class={emailVerified ? 'mt-2 text-sm text-emerald-600 dark:text-emerald-400' : 'mt-2 text-sm text-neutral-500'}>
+          {emailVerified ? STR.emailVerified : STR.emailUnverified}
+        </p>
+        <form method="POST" action="/api/auth/email/request-verification" class="mt-4">
+          <input type="hidden" name="_csrf" value={csrfToken} />
+          <Button type="submit" variant="outline">{STR.emailRequest}</Button>
+        </form>
+        <form data-testid="email-verify-form" method="POST" action="/api/auth/email/verify" class="mt-4 space-y-4">
+          <input type="hidden" name="_csrf" value={csrfToken} />
+          <TextField label={STR.emailCodeLabel} name="code" type="text" autocomplete="one-time-code" required placeholder="000000" />
+          <Button type="submit">{STR.emailVerify}</Button>
+        </form>
+      </section>
+    )}
+
+    <div class="mt-6 flex flex-wrap gap-3">
+      <Button href="/settings/profile/devices" variant="outline">{STR.back}</Button>
+    </div>
+  </div>
+</DashboardShell>

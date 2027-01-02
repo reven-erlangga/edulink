@@ -1,21 +1,14 @@
 import type { APIRoute } from 'astro';
 import { loginCredentials } from '@/lib/auth-service';
-import { issueHandoff } from '@/lib/handoff';
-import { surfaceAppUrl } from '@/lib/hydra';
 import { tenantSlugForHost } from '@/lib/tenant';
 import {
-  ACCESS_MAX_AGE,
-  AT_COOKIE,
-  RT_COOKIE,
-  SD_COOKIE,
-  AUTH_SRC_COOKIE,
-  AUTH_SURFACE_COOKIE,
-  HYDRA_EXP_COOKIE,
-  IDT_COOKIE,
+  MFA_PENDING_COOKIE,
   REFRESH_MAX_AGE,
+  SD_COOKIE,
   applyNoStore,
   sessionCookieOptions,
 } from '@/lib/session-cookies';
+import { completeLoginSuccess } from '@/lib/login-flow';
 
 export const POST: APIRoute = async ({ request, cookies, redirect }) => {
   const form = await request.formData();
@@ -29,43 +22,27 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
 
   const res = await loginCredentials({ tenant: subdomain, identifier, password, device: 'web-admin', host });
   const payload = res.data;
+
+  // MFA second step: password accepted but no session yet. Stash the
+  // pending token in an httpOnly cookie and continue at the MFA step
+  // (or mandatory enrollment for required roles).
+  if (res.ok && payload?.mfa_required && payload.mfa_token) {
+    cookies.set(
+      MFA_PENDING_COOKIE,
+      payload.mfa_token,
+      sessionCookieOptions(payload.mfa_expires_in && payload.mfa_expires_in > 0 ? payload.mfa_expires_in : 600),
+    );
+    cookies.set(SD_COOKIE, subdomain, sessionCookieOptions(REFRESH_MAX_AGE));
+    const dest = payload.enrollment_required
+      ? '/settings/profile/security?enroll=required'
+      : '/auth/mfa';
+    return applyNoStore(redirect(dest, 303));
+  }
+
   if (!res.ok || !payload?.access_token) {
     const code = res.error?.reason ?? 'LOGIN_FAILED';
     return redirect(`/auth/login?error=${encodeURIComponent(code)}`, 303);
   }
 
-  cookies.set(AT_COOKIE, payload.access_token, sessionCookieOptions(ACCESS_MAX_AGE));
-  cookies.set(RT_COOKIE, payload.refresh_token, sessionCookieOptions(REFRESH_MAX_AGE));
-  cookies.set(SD_COOKIE, subdomain, sessionCookieOptions(REFRESH_MAX_AGE));
-  if (payload.id_token) {
-    cookies.set(IDT_COOKIE, payload.id_token, sessionCookieOptions(REFRESH_MAX_AGE));
-  }
-  cookies.set(AUTH_SRC_COOKIE, 'hydra', sessionCookieOptions(REFRESH_MAX_AGE));
-  cookies.set(
-    HYDRA_EXP_COOKIE,
-    String(Math.floor(Date.now() / 1000) + (payload.expires_in ?? 900)),
-    sessionCookieOptions(REFRESH_MAX_AGE),
-  );
-
-  const roles = payload.roles ?? (payload.role ? [payload.role] : []);
-  // Cookie surface harus menamai client Hydra penerbit token — refresh BFF
-  // berikutnya memakai client yang sama (token Hydra terikat client).
-  const loginSurface = roles.includes('teacher')
-    ? 'teacher'
-    : roles.includes('student') || roles.includes('parent')
-      ? 'education'
-      : 'client';
-  cookies.set(AUTH_SURFACE_COOKIE, loginSurface, sessionCookieOptions(REFRESH_MAX_AGE));
-  // Surface SPA: access token hanya lewat code handoff sekali pakai di
-  // fragment (refresh tetap di cookie httpOnly BFF) — lihat
-  // docs/auth-bff-spa-unification.md. Surface client tetap redirect biasa.
-  if (roles.includes('teacher')) {
-    const code = issueHandoff('teacher', payload.access_token, payload.expires_in ?? 900);
-    return applyNoStore(redirect(`${surfaceAppUrl('teacher', new URL(request.url))}/auth/callback#handoff=${code}`, 303));
-  }
-  if (roles.includes('student') || roles.includes('parent')) {
-    const code = issueHandoff('education', payload.access_token, payload.expires_in ?? 900);
-    return applyNoStore(redirect(`${surfaceAppUrl('education', new URL(request.url))}/auth/callback#handoff=${code}`, 303));
-  }
-  return applyNoStore(redirect('/settings/profile', 303));
+  return completeLoginSuccess({ cookies, payload, subdomain, request, redirect });
 };

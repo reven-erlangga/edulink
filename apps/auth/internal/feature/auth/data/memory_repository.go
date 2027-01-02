@@ -28,6 +28,9 @@ type MemoryUserRepository struct {
 	invitations     map[string]*biz.Invitation
 	activationCodes map[string]*biz.ActivationCode
 	auditEvents     []biz.AuditEvent
+	mfaByUser       map[string]*biz.UserMfa
+	mfaChallenges   map[string]*biz.MfaLoginChallenge
+	emailVerifs     map[string]*biz.EmailVerification
 }
 
 // NewMemoryUserRepository builds a memory repository from seed users.
@@ -40,6 +43,9 @@ func NewMemoryUserRepository(users []biz.User) *MemoryUserRepository {
 		sessions:        map[string]*biz.Session{},
 		invitations:     map[string]*biz.Invitation{},
 		activationCodes: map[string]*biz.ActivationCode{},
+		mfaByUser:       map[string]*biz.UserMfa{},
+		mfaChallenges:   map[string]*biz.MfaLoginChallenge{},
+		emailVerifs:     map[string]*biz.EmailVerification{},
 	}
 }
 
@@ -358,6 +364,10 @@ func cloneUser(u biz.User) *biz.User {
 	if u.LastLoginAt != nil {
 		at := *u.LastLoginAt
 		clone.LastLoginAt = &at
+	}
+	if u.EmailVerifiedAt != nil {
+		at := *u.EmailVerifiedAt
+		clone.EmailVerifiedAt = &at
 	}
 	return &clone
 }
@@ -688,6 +698,137 @@ func (r *MemoryUserRepository) WriteAudit(_ context.Context, event *biz.AuditEve
 	}
 	r.auditEvents = append(r.auditEvents, *event)
 	return nil
+}
+
+// --- MFA / email verification (in-memory) ---
+
+func (r *MemoryUserRepository) GetUserMfa(_ context.Context, userID string) (*biz.UserMfa, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	rec, ok := r.mfaByUser[userID]
+	if !ok {
+		return nil, nil
+	}
+	clone := *rec
+	if rec.EnrolledAt != nil {
+		at := *rec.EnrolledAt
+		clone.EnrolledAt = &at
+	}
+	return &clone, nil
+}
+
+func (r *MemoryUserRepository) UpsertUserMfa(_ context.Context, rec *biz.UserMfa) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	clone := *rec
+	r.mfaByUser[rec.UserID] = &clone
+	return nil
+}
+
+func (r *MemoryUserRepository) DeleteUserMfa(_ context.Context, userID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.mfaByUser, userID)
+	return nil
+}
+
+func (r *MemoryUserRepository) CreateMfaChallenge(_ context.Context, challenge *biz.MfaLoginChallenge) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	clone := *challenge
+	r.mfaChallenges[challenge.TokenHash] = &clone
+	return nil
+}
+
+func (r *MemoryUserRepository) GetMfaChallengeByTokenHash(_ context.Context, tokenHash string) (*biz.MfaLoginChallenge, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	challenge, ok := r.mfaChallenges[tokenHash]
+	if !ok {
+		return nil, nil
+	}
+	clone := *challenge
+	if challenge.ConsumedAt != nil {
+		at := *challenge.ConsumedAt
+		clone.ConsumedAt = &at
+	}
+	return &clone, nil
+}
+
+func (r *MemoryUserRepository) ConsumeMfaChallenge(_ context.Context, tokenHash string, now time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if challenge, ok := r.mfaChallenges[tokenHash]; ok {
+		at := now
+		challenge.ConsumedAt = &at
+	}
+	return nil
+}
+
+func (r *MemoryUserRepository) RecordMfaChallengeAttempt(_ context.Context, tokenHash string, _ time.Time) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if challenge, ok := r.mfaChallenges[tokenHash]; ok {
+		challenge.Attempts++
+		return challenge.Attempts, nil
+	}
+	return 0, nil
+}
+
+func (r *MemoryUserRepository) IssueEmailVerification(_ context.Context, rec *biz.EmailVerification) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	clone := *rec
+	r.emailVerifs[rec.UserID] = &clone
+	return nil
+}
+
+func (r *MemoryUserRepository) GetEmailVerification(_ context.Context, userID string) (*biz.EmailVerification, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	rec, ok := r.emailVerifs[userID]
+	if !ok {
+		return nil, nil
+	}
+	clone := *rec
+	if rec.ConsumedAt != nil {
+		at := *rec.ConsumedAt
+		clone.ConsumedAt = &at
+	}
+	return &clone, nil
+}
+
+func (r *MemoryUserRepository) ConsumeEmailVerification(_ context.Context, userID string, now time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if rec, ok := r.emailVerifs[userID]; ok {
+		at := now
+		rec.ConsumedAt = &at
+	}
+	return nil
+}
+
+func (r *MemoryUserRepository) RecordEmailVerificationAttempt(_ context.Context, userID string, _ time.Time) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if rec, ok := r.emailVerifs[userID]; ok {
+		rec.Attempts++
+		return rec.Attempts, nil
+	}
+	return 0, nil
+}
+
+func (r *MemoryUserRepository) SetEmailVerified(_ context.Context, userID string, now time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.users {
+		if r.users[i].ID == userID {
+			at := now
+			r.users[i].EmailVerifiedAt = &at
+			return nil
+		}
+	}
+	return biz.ErrUserNotFound
 }
 
 // AuditEvents returns recorded audit events (tests/debug).

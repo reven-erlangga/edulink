@@ -25,6 +25,10 @@ export const AUTH_SURFACE_COOKIE = 'edulink_auth_surface';
 export const HYDRA_EXP_COOKIE = 'edulink_hydra_exp';
 /** ID token Hydra (id_token_hint) untuk RP-initiated logout. */
 export const IDT_COOKIE = 'edulink_idt';
+/** Pending second-step MFA token (between password and TOTP verification). */
+export const MFA_PENDING_COOKIE = 'edulink_mfa_pending';
+/** Just-issued TOTP enrollment secret stash (shown once on the security page). */
+export const MFA_SECRET_COOKIE = 'edulink_mfa_secret';
 
 export const SURFACES = ['client', 'teacher', 'education'] as const;
 export type SurfaceName = (typeof SURFACES)[number];
@@ -47,6 +51,8 @@ export const ALL_SESSION_COOKIES: readonly string[] = [
   AUTH_SURFACE_COOKIE,
   HYDRA_EXP_COOKIE,
   IDT_COOKIE,
+  MFA_PENDING_COOKIE,
+  MFA_SECRET_COOKIE,
   ...SURFACES.flatMap((s) => pkceCookieNames(s)),
 ];
 
@@ -137,6 +143,44 @@ export function clearSessionCookies(jar: CookieJar): void {
   for (const name of ALL_SESSION_COOKIES) {
     jar.delete(name, domain ? { path: '/', domain } : { path: '/' });
   }
+}
+
+export interface LoginCookieJar {
+  set(name: string, value: string, opts: SessionCookieOptions): void;
+}
+
+export interface LoginCookiePayload {
+  access_token: string;
+  refresh_token: string;
+  id_token?: string;
+  expires_in?: number;
+}
+
+/**
+ * Set the full post-login session cookie set (shared by password login and
+ * MFA verification completion so both paths issue identical cookies).
+ */
+export function applyLoginCookies(
+  jar: LoginCookieJar,
+  payload: LoginCookiePayload,
+  subdomain: string,
+  surface: string = 'client',
+): void {
+  jar.set(AT_COOKIE, payload.access_token, sessionCookieOptions(ACCESS_MAX_AGE));
+  jar.set(RT_COOKIE, payload.refresh_token, sessionCookieOptions(REFRESH_MAX_AGE));
+  jar.set(SD_COOKIE, subdomain, sessionCookieOptions(REFRESH_MAX_AGE));
+  if (payload.id_token) {
+    jar.set(IDT_COOKIE, payload.id_token, sessionCookieOptions(REFRESH_MAX_AGE));
+  }
+  jar.set(AUTH_SRC_COOKIE, 'hydra', sessionCookieOptions(REFRESH_MAX_AGE));
+  // Surface cookie must name the Hydra client that issued the token —
+  // BFF refresh presents it to the same client (tokens are client-bound).
+  jar.set(AUTH_SURFACE_COOKIE, surface, sessionCookieOptions(REFRESH_MAX_AGE));
+  jar.set(
+    HYDRA_EXP_COOKIE,
+    String(Math.floor(Date.now() / 1000) + (payload.expires_in ?? 900)),
+    sessionCookieOptions(REFRESH_MAX_AGE),
+  );
 }
 
 /** Terapkan header no-store pada respons (redirect login/logout, halaman SSR). */
